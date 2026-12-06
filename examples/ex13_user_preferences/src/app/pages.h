@@ -28,9 +28,6 @@
 #include "icons/rc_icons_user.h"
 #include "icons/rc_icons_x.h"
 
-static const char *const DATE_ITEMS[DATE_COUNT] = {
-    "2026-11-06", "Nov 6, 2026", "6 Nov 2026"
-};
 static const char *const PROPS_ITEMS[PROPS_COUNT] = { "Visible", "Hidden" };
 static const char *const SCHEME_ITEMS[SCHEME_COUNT] = { "Dark", "Light", "Adapt to system" };
 
@@ -82,9 +79,15 @@ static inline const char *path_shown(RC_App *app, const char *path) {
 }
 
 static inline void page_general(RC_App *app, AppState *st) {
-    Settings *set = &st->set;
-    RC_Style  s   = rcGetStyle();
-    Updater  *up  = &st->update;
+    Settings   *set = &st->set;
+    RC_Style    s   = rcGetStyle();
+    Updater    *up  = &st->update;
+    const Note *n   = &NOTES[st->tabCount > 0 ? st->tabs[st->activeTab] : 0];
+    const char *dates[DATE_COUNT];
+
+    /* Each format is shown on the open note's date, the one its status bar reads (Welcome's
+       when no note is open), so the list previews what a pick changes. */
+    for (int i = 0; i < DATE_COUNT; i++) dates[i] = note_date(rcAppArena(app), n, i).chars;
 
     pane_card() {
         pane_row() {
@@ -112,7 +115,7 @@ static inline void page_general(RC_App *app, AppState *st) {
     pane_section("Dates");
     pane_card() {
         pane_select("date_format", "Date format", "How a note's modified date reads.",
-                    &set->dateFormat, DATE_ITEMS, DATE_COUNT);
+                    &set->dateFormat, dates, DATE_COUNT);
     }
     pane_section("Your settings");
     pane_card() {
@@ -562,7 +565,7 @@ static inline void page_about(RC_App *app, AppState *st) {
     pane_card() {
         automatic_updates_row(app, st);
         pane_rule();
-        if (pane_button("rayclay_site", "Made with RayClay " RC_VERSION,
+        if (pane_button("rayclay_site", "Made with RayClay " RC_VERSION_SHORT,
                         "A C framework for desktop, mobile, and the web.", "Open website",
                         RC_BTN_DEFAULT))
             rcOpenUrl("https://github.com/impizulu/rayclay");
@@ -580,24 +583,25 @@ typedef struct {
     const char     *label;
     const char     *line;        /* what the page holds: the one-column root shows it */
     RC_IconCallback icon;
+    uint32_t        tint;        /* the one-column root's icon tile, as a phone's Settings has */
     void          (*draw)(RC_App *app, AppState *st);
 } Page;
 
 static const Page PAGES[PAGE_COUNT] = {
     { "cat_general", "General", "Updates, startup and your settings file",
-      rcIconSettings, page_general },
+      rcIconSettings, 0x8e8e93u, page_general },
     { "cat_reader", "Reader", "Line height, headings and what a note shows",
-      rcIconFileText, page_reader },
+      rcIconFileText, 0x0a84ffu, page_reader },
     { "cat_appearance", "Appearance", "Theme, accent color, font and zoom",
-      rcIconContrastFilled, page_appearance },
+      rcIconContrastFilled, 0x5e5ce6u, page_appearance },
     { "cat_hotkeys", "Hotkeys", "The chords of a hardware keyboard",
-      rcIconHash, page_hotkeys },
+      rcIconHash, 0xff9f0au, page_hotkeys },
     { "cat_account", "Account", "Your name, email and profile",
-      rcIconUser, page_account },
+      rcIconUser, 0x0a84ffu, page_account },
     { "cat_plugins", "Core plugins", "Daily notes, Outline, Word count and more",
-      rcIconGalleryVerticalEnd, page_plugins },
+      rcIconGalleryVerticalEnd, 0x30d158u, page_plugins },
     { "cat_about", "About", "Version, updates and developer options",
-      rcIconInfo, page_about },
+      rcIconInfo, 0x8e8e93u, page_about },
 };
 
 #endif /* APP_PAGES_H */

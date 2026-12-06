@@ -1,9 +1,9 @@
 # Getting started
 
-RayClay is a C framework for building complete apps: flexbox-style layouts, Tailwind-style
-classes, widgets and networking built in. Include `rayclay.h`; one C source builds for macOS,
-Windows, Linux, iOS, Android, and the web. Ship RayClay's `third_parties/LICENSES.txt` with your
-app: it holds every bundled library's notice.
+RayClay is a C framework for building complete apps: flexbox-style layouts, Tailwind-style classes,
+widgets and networking built in. Include `rayclay.h`; one C source builds for macOS, Windows, Linux,
+iOS, Android, and the web. Ship RayClay's `third_parties/LICENSES.txt`, every bundled library's
+notice, with your app.
 
 ## Your first app
 
@@ -40,33 +40,32 @@ int main(void) {
 - Your state is your struct, handed to every callback through `.userData`. A control's value (a
   checkbox's `bool`, a field's buffer) lives there too, by pointer.
 - `.layoutCallback` declares the UI; the optional `.updateCallback` runs before it each frame.
-- Load or parse slow data in `.updateCallback` on the second frame, as ex27 does (the layout
-  marks the first drawn and asks for another), never before `rcRunApp`.
-- `rcRunApp(NULL)` opens a welcome canvas: if none appears, suspect your toolchain or graphics
-  driver.
-- `rcAppCreate`, `rcRunFrame` and `rcAppDestroy` are `rcRunApp` taken apart, for a host owning its
-  loop and pacing; only `rcRunApp` runs unchanged on the web.
-- RayClay warns once per mistake in the platform's log (stderr, the browser console, logcat, the
-  iOS unified log); `rcSetLogSink` sends it elsewhere.
+- Load or parse slow data in `.updateCallback` on the second frame, as ex27 does (the layout marks
+  the first drawn, requesting another), never before `rcRunApp`.
+- `rcRunApp(NULL)` opens a welcome canvas: if none appears, suspect your toolchain or driver.
+- `rcAppCreate`, `rcRunFrame` and `rcAppDestroy` split `rcRunApp` for a host owning its loop and
+  pacing; only `rcRunApp` runs unchanged on the web.
+- RayClay warns once per mistake in the platform's log (stderr, browser console, logcat, iOS unified
+  log); `rcSetLogSink` redirects it, on the logging thread: lock what it writes.
 
 ## How a frame works
 
 - **The whole UI is declared every frame**, top to bottom, like a React render.
-- **An id names an element across frames**, as a React `key` does: hover, focus, a caret and a
-  scroll position stay with it. Build it from the data
-  (`rcFormat(rcAppArena(app), "row%d", item->key).chars`), never from a value that shifts. Two
-  elements with one id share one entry; only one gets clicks.
-- **Never jump out of an element body.** The `{ }` after `rcRow`, `rcColumn` or `rcBox` is a loop
-  the macro writes: `break` and `continue` end only that body (`break` warns), and `return` or
-  `goto` leaves the element unclosed. To stop your own loop early, test a flag in its condition.
+- **An id names an element across frames**, as a React `key` does: hover, focus, caret and scroll
+  position stay with it. Build it from the data (`rcFormat(rcAppArena(app), "row%d",
+  item->key).chars`), never a shifting value. Two elements with one id share one entry; only one
+  gets clicks.
+- **Never jump out of an element body.** The `{ }` after `rcRow`, `rcColumn` or `rcBox` is a macro's
+  loop: `break` and `continue` end only that body (`break` warns), and `return` or `goto` leaves the
+  element unclosed. To stop your own loop early, test a flag in its condition.
 - **RayClay draws only when something happens**: input, a resize, its timers, an answer to its
   request; otherwise the app sleeps. When state RayClay cannot see changes (a countdown, a worker's
   result), ask for a frame, as `requestAnimationFrame` does:
   - `rcWindowRequestFrame(rcAppMainWindow(app))`: one more frame; calls coalesce.
   - `rcWindowRequestFrameAfter(rcAppMainWindow(app), 1.0)`: one frame in a second. Only the
     earliest pending request is kept: re-arm a later one when it fires.
-  - `rcAppWake()`: from another thread, after handing its result over (an atomic, or a queue under
-    your lock). Make every other call on the main thread unless it says otherwise.
+  - `rcAppWake()`: from another thread, after handing its result over (an atomic or a locked
+    queue). Call everything else from the main thread unless it says otherwise.
   - `.renderMode = RC_RENDER_CONTINUOUS`: draw every display refresh, for a game or simulation.
 
 ## Strings and memory
@@ -75,7 +74,7 @@ int main(void) {
   returns: give `rcText`, `rcTextC` and `.id` a literal, storage you own or `rcFormat` text, never
   a callback's local array. A `.tooltip` is copied when declared.
 - `rcFormat(rcAppArena(app), ...)` writes into the frame arena, valid until the next frame: 16 KiB,
-  or the size `.scratchArenaBytes` sets. A full arena returns `""`.
+  or `.scratchArenaBytes`. A full arena returns `""`.
 - Strings RayClay hands you stay RayClay's: a response body until `rcFetchFree`, dialog paths until
   the next `rcFileDialogOpen`. Copy what you keep.
 
@@ -110,38 +109,37 @@ static void quote_view(void) {
   needs a user action: call it the frame a button is clicked.
 - A token is never 0; work RayClay refuses still gets one, already answered with the reason.
 - A response of any status reads `DONE`; `ok` means 200-299. `FAILED` means no usable one.
-- `rcFileDialogPoll` hands each answer over once (later polls read `NONE`): keep what it returns.
+- `rcFileDialogPoll` returns each answer once (later polls read `NONE`): keep it.
   `RC_FILE_DIALOG_OPENED_BY_OS` polls deep links and Open With ([mobile.md](mobile.md)).
-- The app holds at most 64 requests and 16 sockets (one it freed stops counting at the free) and
-  16 media at once; past that a token reads `UNAVAILABLE`, or `INVALID` for a request
-  `rcFetchCheck` refuses. Six buffered requests run at once, beside up to 16 streams; the rest
-  wait in line, their time limits running.
-- No request answers from an HTTP cache. A native one sends `User-Agent: RayClay/<version>` unless
-  you set one, no `Cookie`, and hides `Set-Cookie` (the web's uses the page's), so a cookie-only
-  server needs an adapter. Carry a session in a
+- The app holds at most 64 requests, 16 sockets and 16 media at once; past that a token reads
+  `UNAVAILABLE`, or `INVALID` for a request `rcFetchCheck` refuses. Six buffered requests run at
+  once, beside up to 16 streams; the rest queue, their time limits running.
+- No request answers from an HTTP cache. A native one sends `User-Agent: RayClay/<MAJOR.MINOR>`
+  unless you set one, no `Cookie`, and hides `Set-Cookie` (the web's uses the page's), so a
+  cookie-only server needs an adapter. Carry a session in a
   header such as `Authorization`, which every host
   sends: `.headerPairs = (RC_FetchHeaderPair[]){{"Authorization", key}, {0}}`. `{0}` ends that
   list; `NULL` ends `.headers` and `.protocols`.
 - Unlike `fetch()`, a buffered request fails `TIMEOUT` after 30 s and `TOO_LARGE` past 8 MiB unless
-  `.timeoutSeconds` or `.maxBytes` says otherwise, and a native request whose method is not GET or
-  HEAD is never resent when its kept-alive connection ends before any reply: it fails `NETWORK`.
+  `.timeoutSeconds` or `.maxBytes` says otherwise, and a native request other than GET or HEAD is
+  never resent when its kept-alive connection ends before any reply: it fails `NETWORK`.
 - A download to a file: a `.stream = true` request with `.idleSeconds` (a stream has no total
   timeout); each frame, before reading its state, `rcFetchRead` into `fwrite` until
-  `length` is 0. The file is whole only on `DONE` and `ok`. Time suspended counts toward
+  `length` is 0. The file is whole only on `DONE` and `ok`. A minimized window runs no frame
+  (unless `.renderWhileMinimized`), so the download waits. Time suspended counts toward
   `.idleSeconds`: resume a failed download with a `Range` header.
-- Linux, Android and Windows speak HTTP/1.1 only, a connection per request in flight; macOS, iOS
-  and the web speak what the system or the browser negotiates, HTTP/2 included.
+- Linux, Android and Windows speak HTTP/1.1, a connection per request in flight; macOS, iOS and
+  the web negotiate HTTP/2 too.
 
-## Not in v1.0
+## Not in v1.1
 
-- Accessibility, system text size, ruby text, `rotate`, `scale`, `position: sticky` and scroll
-  snapping: none.
+- Accessibility, ruby text, `rotate`, `scale`, `position: sticky` and scroll snapping: none.
 - Secure storage (Keychain, Keystore), notifications, purchases and platform sign-in: the
   system's API.
 
 ## Where to go next
 
-- [api.md](api.md): every call.
+- [api.md](api.md): every call; `CHANGELOG.md`, beside `docs/`: what changed.
 - [ui.md](ui.md): layout, classes, colors, fonts, images and controls.
-- [desktop.md](desktop.md), [mobile.md](mobile.md), [web.md](web.md): building and platform duties.
-- [examples.md](examples.md): complete programs to copy.
+- [desktop.md](desktop.md), [mobile.md](mobile.md), [web.md](web.md): building, platform duties.
+- [examples.md](examples.md): complete programs.

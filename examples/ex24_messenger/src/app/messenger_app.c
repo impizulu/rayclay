@@ -2948,8 +2948,13 @@ void messenger_layout(AppState *st, const AppCtx *ctx) {
     else
         st->store.openConv = st->openConv;
 
-    rcColumn(.id = "Root", .pt = safe.top, .pb = (float)bottom,
-             .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
+    /* The top and bottom insets (and the strip behind a soft keyboard) take the bar's color, so
+       a phone's status and home bands continue the header and the tabs or composer. They are
+       boxes of their own, not Root's ground: a ground behind the panes would hide the thread's
+       wallpaper, which floats under them at z -1 (msg_thread). */
+    rcColumn(.id = "Root", .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
+        if (safe.top > 0.0f)
+            rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(safe.top)) {}
         rcUnzoomed() {
             msg_bar(st, onePane, listShown, infoSheet && chatShown, barH, rootW * ctx->zoom, &pal);
         }
@@ -2971,6 +2976,8 @@ void messenger_layout(AppState *st, const AppCtx *ctx) {
         }
         if (onePane && listShown)
             msg_tabs(st, &pal);
+        if (bottom > 0.0f)
+            rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(bottom)) {}
     }
     settings_modal(st, modalAvail, &pal);
     attach_modal(st, modalAvail, &pal);

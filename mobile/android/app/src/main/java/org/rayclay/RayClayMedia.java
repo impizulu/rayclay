@@ -89,7 +89,14 @@
  * playing audible media (not muted, volume above 0) pauses (PAUSED), as
  * Android's media guide asks; a muted or silent one plays on: it sends nothing
  * to the speaker. The receiver is on the application context from the owner
- * thread's start to shutdown, so nothing hears the broadcast after it.
+ * thread's start to shutdown, so nothing hears the broadcast after it. The app is
+ * told after those pauses (OUTPUT_LOST: RC_APP_EVENT_AUDIO_OUTPUT_LOST), whether
+ * or not a media plays: the system sends that broadcast only while an app holds
+ * the audio focus, so from API 23 the word comes from an AudioDeviceCallback on
+ * the owner thread instead (the last headphones of any kind removed, as the
+ * broadcast counts them: while another stays an output the sound stays private,
+ * and nothing pauses or is told), which pauses the same way; below 23 from the
+ * broadcast.
  *
  * Rate needs API 23 (PlaybackParams, the pitch kept); below it the media plays
  * at 1 and the C side's log says so once. Sources: a path, an http(s),
@@ -107,6 +114,8 @@ import android.content.IntentFilter;
 import android.content.res.AssetFileDescriptor;
 import android.graphics.SurfaceTexture;
 import android.media.AudioAttributes;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
 import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.media.MediaCodecList;
@@ -133,9 +142,10 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
         MediaPlayer.OnSeekCompleteListener, MediaPlayer.OnVideoSizeChangedListener,
         SurfaceTexture.OnFrameAvailableListener {
     /* nativeReport's `what`: the C side's RCI_MEDIA_JNI_* (in rayclay.h). PAUSED's `a` is
-       1 for a play the platform refused (BLOCKED), 2 for a pause of every media (HALT). */
+       1 for a play the platform refused (BLOCKED), 2 for a pause of every media (HALT).
+       OUTPUT_LOST names no media (token 0): the output went (HEADPHONES). */
     static final int READY = 1, FAILED = 2, ENDED = 3, PAUSED = 4, WAITING = 5, SEEKED = 6,
-                     FRAME = 7, SIZE = 8, TIME = 9, NOTE = 10;
+                     FRAME = 7, SIZE = 8, TIME = 9, NOTE = 10, OUTPUT_LOST = 11;
 
     /* FAILED's `a`: RC_MediaError. */
     static final int UNAVAILABLE = 1, UNSUPPORTED = 2, NOT_FOUND = 3, DECODE = 4, NETWORK = 5;
@@ -175,6 +185,9 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
        registered on, from the owner thread's start to shutdown; null while none runs. */
     private static final BroadcastReceiver noisy = new Noisy();
     private static Context noisyOn;
+    /* Beside it from API 23 (an Outputs, kept as an Object as focusRequest is): MAIN writes
+       it, Noisy reads it on the app's main Looper. */
+    private static volatile Object outputs;
 
     private final int token;
     private final String src, alt;
@@ -238,6 +251,8 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
             context.registerReceiver(noisy,
                                      new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
             noisyOn = context;
+            if (sdk >= 23)
+                outputs = Outputs.register(context, h);
         }
         h.post(new Runnable() {
             public void run() {
@@ -308,6 +323,9 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
         }
         if (noisyOn != null) {
             noisyOn.unregisterReceiver(noisy);
+            if (outputs != null)
+                Outputs.unregister(noisyOn, outputs);
+            outputs = null;
             noisyOn = null;
         }
         if (t == null)
@@ -983,8 +1001,9 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
     }
 
     /* pauseAll, posted to the owner thread from any other (the platform's callbacks come on the
-       app's main Looper); nothing once it has shut down. */
-    private static void pauseAllSoon(final boolean audibleOnly) {
+       app's main Looper); nothing once it has shut down. With `lost`, then the C side's word that
+       the output went, after those PAUSED reports. */
+    private static void pauseAllSoon(final boolean audibleOnly, final boolean lost) {
         Handler h;
         synchronized (lock) {
             h = handler;
@@ -993,6 +1012,8 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
             h.post(new Runnable() {
                 public void run() {
                     pauseAll(audibleOnly);
+                    if (lost)
+                        nativeReport(0, OUTPUT_LOST, 0, 0, 0, 0, null);
                 }
             });
         }
@@ -1001,7 +1022,7 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
     /* The app's activities stop when it leaves the foreground. */
     private static final class Lifecycle implements Application.ActivityLifecycleCallbacks {
         public void onActivityStopped(Activity activity) {
-            pauseAllSoon(false);
+            pauseAllSoon(false, false);
         }
 
         public void onActivityCreated(Activity activity, Bundle state) { }
@@ -1012,11 +1033,86 @@ public final class RayClayMedia implements MediaPlayer.OnPreparedListener,
         public void onActivityDestroyed(Activity activity) { }
     }
 
-    /* The sound is about to move to the speaker (the class comment's HEADPHONES). */
+    /* The sound is about to move to the speaker (the class comment's HEADPHONES). With Outputs
+       registered the word is theirs: this one pauses only. */
     private static final class Noisy extends BroadcastReceiver {
         public void onReceive(Context context, Intent intent) {
             if (AudioManager.ACTION_AUDIO_BECOMING_NOISY.equals(intent.getAction()))
-                pauseAllSoon(true);
+                pauseAllSoon(true, outputs == null);
+        }
+    }
+
+    /* An output of AudioDeviceInfo's `type` is headphones of a kind whose removal makes the
+       system's becoming-noisy broadcast (AOSP's BECOMING_NOISY_INTENT_DEVICES_SET): wired, line,
+       Bluetooth, HDMI, USB, a dock, a hearing aid. Never the phone's own speaker or earpiece. */
+    static boolean headphones(int type) {
+        switch (type) {
+        case AudioDeviceInfo.TYPE_WIRED_HEADSET:
+        case AudioDeviceInfo.TYPE_WIRED_HEADPHONES:
+        case AudioDeviceInfo.TYPE_LINE_ANALOG:
+        case AudioDeviceInfo.TYPE_LINE_DIGITAL:
+        case AudioDeviceInfo.TYPE_BLUETOOTH_A2DP:
+        case AudioDeviceInfo.TYPE_HDMI:
+        case AudioDeviceInfo.TYPE_USB_DEVICE:
+        case AudioDeviceInfo.TYPE_USB_ACCESSORY:
+        case AudioDeviceInfo.TYPE_DOCK:
+        case AudioDeviceInfo.TYPE_USB_HEADSET:
+        case AudioDeviceInfo.TYPE_HEARING_AID:
+        case AudioDeviceInfo.TYPE_BLE_HEADSET:
+        case AudioDeviceInfo.TYPE_BLE_SPEAKER:
+        case AudioDeviceInfo.TYPE_BLE_BROADCAST:
+        case AudioDeviceInfo.TYPE_DOCK_ANALOG:
+            return true;
+        default:
+            return false;
+        }
+    }
+
+    /* API 23: an output device removed, heard whether or not anything plays (the class
+       comment's HEADPHONES), on the owner thread from register to unregister. Headphones
+       removed while another headphone-kind output stays are no loss: the system sends no
+       becoming-noisy broadcast then either. */
+    private static final class Outputs extends AudioDeviceCallback {
+        private final AudioManager am;
+
+        private Outputs(AudioManager am) {
+            this.am = am;
+        }
+
+        /* MAIN. */
+        static Object register(Context context, Handler owner) {
+            Outputs o = new Outputs((AudioManager) context.getSystemService(Context.AUDIO_SERVICE));
+            o.am.registerAudioDeviceCallback(o, owner);
+            return o;
+        }
+
+        static void unregister(Context context, Object o) {
+            ((AudioManager) context.getSystemService(Context.AUDIO_SERVICE))
+                .unregisterAudioDeviceCallback((AudioDeviceCallback) o);
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] removed) {
+            for (AudioDeviceInfo d : removed) {
+                if (d.isSink() && headphones(d.getType())) {
+                    if (!headphonesStay(removed))
+                        pauseAllSoon(true, true);
+                    return;
+                }
+            }
+        }
+
+        /* An output of a headphone kind is still listed; one in `removed` never counts. */
+        private boolean headphonesStay(AudioDeviceInfo[] removed) {
+            outer:
+            for (AudioDeviceInfo o : am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                for (AudioDeviceInfo r : removed)
+                    if (r.getId() == o.getId())
+                        continue outer;
+                if (headphones(o.getType()))
+                    return true;
+            }
+            return false;
         }
     }
 

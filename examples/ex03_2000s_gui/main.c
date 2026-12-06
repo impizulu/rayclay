@@ -140,10 +140,11 @@ static void bake_textures(void) {
         int   n = i / (ART * ART), p = i % (ART * ART);
         float u = (float)(p % ART) / (float)ART, v = (float)(p / ART) / (float)ART;
         float r = (u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f);   /* distance squared */
-        /* Each album its own art: waves, rings or bands, in its own two colors. */
-        float k = (float)n, w = n % 3 == 0 ? u * (5.0f + k) + 3.0f * sine(v * 6.0f + k)
-                            : n % 3 == 1 ? r * (40.0f + 9.0f * k) + 2.0f * u
-                                         : (u + v) * (5.0f + k) + 0.7f * sine(u * 11.0f);
+        /* Each album its own art: waves, rings or bands, in its own two colors, one or two
+           broad sweeps a sleeve. Finer, they read as a test card and shimmer once turned. */
+        float k = (float)n, w = n % 3 == 0 ? u * (4.0f + 0.4f * k) + 1.5f * sine(v * 4.0f + k)
+                            : n % 3 == 1 ? r * (14.0f + 2.0f * k) + u
+                                         : (u + v) * (2.5f + 0.3f * k) + 0.9f * sine(u * 5.0f);
         float t = 0.5f + 0.5f * sine(w);
         uint32_t a = ALBUMS[n].from, b = ALBUMS[n].to;
         g_coverPx[n][p] = RC_LIT(Px){ mix(a, b, 16, t), mix(a, b, 8, t), mix(a, b, 0, t), 255 };
@@ -519,7 +520,7 @@ static void song_row(RC_App *app, AppState *st, const Fit *fit, int i, int strip
     const char *id  = rcFormat(mem, "tk%d", i).chars;
     const char *dur = rcFormat(mem, "%d:%02d", TRACKS[i].secs / 60, TRACKS[i].secs % 60).chars;
     bool        sel = i == st->sel;
-    RC_Size     h   = RC_PX(fit->rowH - 2.0f * CELL_PAD);   /* a row is its cells and their pads */
+    RC_Size     h   = RC_PX(fit->rowH - 2 * CELL_PAD);   /* a row is its cells and their pads */
 
     rcTableRow(.id = id,
                .className = sel ? "bg-[#3875d7]" : stripe ? "stripe hover:bg-[#d5e2f8]"
@@ -567,7 +568,7 @@ static void song_table(RC_App *app, AppState *st, const Fit *fit) {
             if (r.index < st->shownCount) song_row(app, st, fit, st->shown[r.index], r.index % 2);
             else {
                 rcTableRow(.className = r.index % 2 ? "stripe" : "bg-white");
-                rcBox(.hType = RC_PX(fit->rowH - 2.0f * CELL_PAD)) {}
+                rcBox(.hType = RC_PX(fit->rowH - 2 * CELL_PAD)) {}
             }
         }
         rcEndTable();
@@ -645,13 +646,13 @@ static void status_bar(RC_App *app, AppState *st, const Fit *fit, float safeBott
 
 static void layout(RC_App *app, void *userData) {
     AppState  *st  = (AppState *)userData;
-    double     now = rcAppTime(app);
+    double     now = rcAppTime(app), then = st->last;   /* then: 0 on the first frame */
     /* Frames come a second apart while a song plays, so a longer gap is the app not
        running - asleep, suspended - and that is not playback. The readings stay double
        and only their difference is a float: a float holding the clock itself steps
        1/64 s after 36 hours and 1 s after 97 days, and the turn and the song would
        move in those steps. */
-    float      dt  = st->last > 0.0 ? clampf((float)(now - st->last), 0.0f, 2.0f) : 0.0f;
+    float      dt  = then > 0.0 ? clampf((float)(now - then), 0.0f, 2.0f) : 0.0f;
     float      gap = (float)st->flowTo - st->flowAt, secs = (float)TRACKS[st->track].secs;
 
     /* THE CLOCK runs first, so everything below reads this frame's song and flow. */
@@ -725,8 +726,10 @@ static void layout(RC_App *app, void *userData) {
         }
         status_bar(app, st, &fit, vp.safe.bottom);
     }
-    /* A new selection brings its row into view; filter_songs turns the flow to it. */
-    if (was.sel != st->sel) reveal_selection(st);
+    /* A new selection brings its row into view; filter_songs turns the flow to it. So does
+       the first frame, so the app opens on the playing song's row wherever fewer rows fit
+       than its place in the list. */
+    if (was.sel != st->sel || then == 0.0) reveal_selection(st);
     /* The flow asks for frames while it is short of its target. Asked here, after
        filter_songs set this frame's target, so a new selection never leaves it unturned. */
     if (st->flowAt != (float)st->flowTo) rcWindowRequestFrame(rcAppMainWindow(app));
@@ -761,7 +764,9 @@ int main(void) {
         /* The arena backs rcFormat's text. */
         .fontSizes = sizes, .fontCount = 1, .scratchArenaBytes = 32768,
         .frame = RC_WINDOW_FRAME_NONE, .layoutCallback = layout, .userData = &state,
-        .titlebar = { .height = 24 },
+        /* Any narrower clips the title. Any shorter and Cover Flow, its table head and the
+           status bar leave the songs fewer than three whole rows, or push the bar off. */
+        .titlebar = { .height = 24 }, .minWidth = 340, .minHeight = 360,
     };
 
     return rcRunApp(&opts);

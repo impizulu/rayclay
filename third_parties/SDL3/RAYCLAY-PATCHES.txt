@@ -433,3 +433,34 @@ every other file against it.
    (zero), as before. Measured 2026-11-16 on a private headless mutter 50.6,
    libdecor 0.2.5 (gtk plugin): see rci_window_sdl_fit_shown in rayclay.h.
    Upstreamable as it stands.
+
+17. SDL's clock on the web is CLOCK_MONOTONIC, not gettimeofday's wall clock.
+   Upstream version: SDL 3.4.20. Unfixed upstream in main as of 2026-11-02:
+   it and release 3.4.20 choose the clock the same way.
+   Files and functions:
+     src/timer/unix/SDL_systimer.c               SDL_MONOTONIC_CLOCK (the clock that
+                                                 CheckMonotonicTime and
+                                                 SDL_GetPerformanceCounter read)
+   Reason: SDL's unix timer, which the Emscripten build compiles, reads
+   CLOCK_MONOTONIC_RAW wherever <time.h> defines it, Android aside.
+   Emscripten's <time.h> defines it (musl's id 4), but its clock_gettime
+   serves only the ids 0 to 3 and refuses it with EINVAL, so
+   CheckMonotonicTime finds no monotonic clock and SDL_GetPerformanceCounter
+   falls back to gettimeofday, which Emscripten answers from Date.now(): a
+   wall clock in whole milliseconds. Measured with Emscripten 6.0.2 on the
+   web build's own libSDL3.a: clock_gettime(CLOCK_MONOTONIC_RAW) answered -1
+   with EINVAL and clock_gettime(CLOCK_MONOTONIC) 0,
+   SDL_GetPerformanceFrequency answered 1000000 (the gettimeofday branch), and
+   300 steps of SDL_GetTicksNS were all whole milliseconds. Every SDL tick and
+   event timestamp on a page so followed the user or NTP setting the system
+   clock, either way (and a step back past SDL's start wraps its unsigned tick
+   count). RayClay compares event timestamps with a cutoff taken from the same
+   clock when a window loses focus or is hidden, so a backward step dropped
+   pointer, key and text input until the clock passed that instant again. The
+   patch leaves CLOCK_MONOTONIC_RAW out on Emscripten, so SDL reads
+   CLOCK_MONOTONIC, which Emscripten serves from emscripten_get_now():
+   performance.now() (plus performance.timeOrigin on a page linked with
+   -pthread), monotonic, at the browser's resolution, in nanoseconds. The test
+   is SDL_PLATFORM_EMSCRIPTEN, which SDL_internal.h defines before this file's
+   code (the file already tests it for <emscripten.h>). Every other platform
+   chooses as upstream does. Upstreamable as it stands.

@@ -746,15 +746,16 @@ static void explore_root(RC_App *app, AppState *st, const NavScreen *sc) {
 }
 
 /* THE WIDE ARM'S PANE WITH NOTHING OPEN IN IT stays worth looking at, as a big social site's right
-   column does. These are Explore's own parts, so a tap here opens in this pane as anywhere else;
-   beside Explore itself, whose list already holds them, it shows the feed instead. */
+   column does, and stands as that column does: at ASIDE_W, beside the list. These are Explore's
+   own parts, so a tap here opens in this pane as anywhere else; beside Explore itself, whose list
+   already holds them, it shows the feed instead. */
 static void discover_pane(RC_App *app, AppState *st, const NavScreen *sc) {
     RC_Style s = rcGetStyle();
     int      i;
 
-    rcColumn(.id = sc->scrollId, .bg = s.background, .align = "tC", .scroll = "v", .w = "grow",
-             .h = "grow") {
-        rcColumn(.w = "grow", .wMax = RC_VAL(READ_W)) {
+    rcColumn(.id = sc->scrollId, .bg = s.background, .pl = GUTTER, .align = "tl", .scroll = "v",
+             .w = "grow", .h = "grow") {
+        rcColumn(.w = "grow", .wMax = RC_VAL(ASIDE_W)) {
             rcBox(.h = "12") {}
             if (st->nav.tab == TAB_SEARCH) {
                 section_label("From your feed");

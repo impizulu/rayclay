@@ -1,0 +1,140 @@
+RayClay patches to the vendored sokol
+=====================================
+
+rayclay.h carries sokol at upstream commit 546bf91908 (2026-05-28):
+sokol_gfx.h with the entries below applied and util/sokol_gl.h unaltered,
+both with their comments removed: no edit site there carries a marker, so
+each is found by the functions its entry names. An entry's Marker line
+names its family; sokol's license is in third_parties/LICENSES.txt.
+
+A vendor bump copies sokol's files from the new upstream commit, then, for
+each entry, reads upstream's version of the functions it names: an entry
+upstream has fixed is retired here, every other one is re-applied as its
+Reason describes. Then the edit sites are held to the entries here, and the
+arms an entry touches are built with warnings as errors.
+
+1. A GL driver that reports 4.3 or later does not take the texture-view path.
+   Marker: family "Mesa/llvmpipe black-render"
+   Upstream version: sokol 546bf91908.
+   Files and functions:
+     sokol_gfx.h              _sg_gl_init_caps_glcore, _sg_gl_init_caps_gles3
+   Reason: under SOKOL_EXTERNAL_GL_LOADER RayClay's glad is generated below
+   GL 4.3, so _SOKOL_GL_HAS_TEXVIEWS is undefined and no view->gl.tex_view is
+   ever created, while upstream sets features.gl_texture_views from the
+   reported version alone. A driver reporting 4.3 or later (Mesa's llvmpipe at
+   4.5) then bound the never-created view and every primitive sampled an
+   unbound texture: opaque black. The feature is set only where the code that
+   creates the views is compiled.
+
+2. The D3D11 blend loop is bounded by the attachment count too.
+   Marker: family "MinGW gcc 16 -O3 stringop-overflow"
+   Upstream version: sokol 546bf91908.
+   Files and functions:
+     sokol_gfx.h              _sg_d3d11_create_pipeline (the blend-state loop)
+   Reason: MinGW gcc 16 at -O3 reports a false -Wstringop-overflow on
+   RenderTarget[i], since it cannot see that color_count is validated against
+   SG_MAX_COLOR_ATTACHMENTS. The second bound changes no behavior.
+
+3. D3D11 texture creation takes its scratch from the stack, not a global.
+   Marker: family "D3D11 commit charge"
+   Upstream version: sokol 546bf91908.
+   Files and functions:
+     sokol_gfx.h              _sg_d3d11_backend_t (subres_data removed),
+                              _sg_d3d11_fill_subres_data,
+                              _sg_d3d11_create_image
+   Reason: upstream keeps D3D11_SUBRESOURCE_DATA subres_data[SG_MAX_MIPMAPS *
+   2048] in its state, 512 KiB of .bss every Direct3D 11 process commits for
+   scratch only texture creation reads. The function now fills a stack array
+   of SG_MAX_MIPMAPS x 6 entries (any 2D or cube texture) and takes an exact
+   heap block for an array texture past that, freed once the create call has
+   copied it.
+
+4. Metal sets a uniform block of 4 KB or less inline.
+   Marker: family "Metal inline uniforms"
+   Upstream version: sokol 546bf91908; checked against upstream master at
+   18567c48e6 (2026-11-02, sokol_gfx.h last changed 2026-10-27), which still
+   copies every block into the per-frame uniform buffer and has no inline path.
+   Files and functions:
+     sokol_gfx.h              _SG_MTL_MAX_INLINE_UB_SIZE (new),
+                              _sg_mtl_apply_uniforms
+   Reason: upstream copies each sg_apply_uniforms into a per-frame Metal buffer
+   at a 256-byte alignment on macOS, so uniform_buffer_size bounds how many
+   applications a frame makes: past it a Debug build asserts and a Release
+   build writes past the buffer. RayClay's packet renderer applies one 32-byte
+   block wherever the program or the texture's uv scale changes, so it sized
+   the buffer at 2,048 slots (512 KiB a frame) and cut the rest of a frame in
+   paint order past them: about 1,024 text and image alternations, or 682
+   thumbnail cards, on one screen, which GL and D3D11 draw whole. 16,384 slots
+   cost ex00 7 MiB of idle footprint on an M3 Pro (57.0 to 63.6-64.5 MB),
+   because the buffer is resident from setup. The patch sets a block of up to
+   _SG_MTL_MAX_INLINE_UB_SIZE bytes (4,096, the limit Apple documents for
+   setVertexBytes:length:atIndex:) with setVertexBytes, setFragmentBytes or the
+   compute encoder's setBytes at the same index, counted in upstream's
+   num_set_*_buffer_offset stats, so sg_frame_stats keeps its size on every
+   backend. Metal copies the bytes into the command buffer at
+   the call, so no frame in flight shares them. A larger block takes the
+   upstream copy into the buffer, but binds the buffer with its offset
+   (set*Buffer:offset:atIndex:) where upstream moves the offset alone: an
+   inline set earlier in the pass may hold that index, and indices 0..7 hold
+   uniform blocks only, which no binding cache tracks. RayClay's renderer sizes
+   the buffer at one byte (RCI_GFX_SOKOL_MTL_UB_SIZE), and a static assert
+   beside RayClay's sokol implementation holds _SG_MTL_MAX_INLINE_UB_SIZE
+   equal to the renderer's RCI_SOKOL_IMPL_MTL_INLINE_UB_MAX, so a re-vendor
+   that drops this entry stops the Metal build instead of writing past that
+   byte. Nothing changes off Metal. Added 2026-11-07.
+   Re-applying: put the inline branch before the buffer copy in
+   _sg_mtl_apply_uniforms, with upstream's ub_size assert moved under it, and
+   the three set*Buffer:offset:atIndex: calls in place of the offset-only ones.
+
+5. Metal pins no swapchain pass past a command buffer that retains it.
+   Marker: family "Metal retained swapchain"
+   Upstream version: sokol 546bf91908; checked against upstream master at
+   b92ae5cd75 (2026-11-10, sokol_gfx.h's last change), which still pins the
+   swapchain pass descriptor whatever the command buffer retains. Upstream has
+   no release tags to check beside it.
+   Files and functions:
+     sokol_gfx.h              _sg_mtl_begin_render_pass (the swapchain pin)
+   Reason: with unretained command buffers (upstream's default) sokol keeps
+   each frame's swapchain pass descriptor, and through it the frame's
+   CAMetalDrawable and multisampled target, alive for the next
+   SG_NUM_INFLIGHT_FRAMES + 1 commits. An app that goes idle commits nothing
+   more, so its last frames' drawables stayed pinned against a layer pool of
+   two: measured on macOS 27.2 (M3 Pro), four window
+   surfaces at rest where a plain CAMetalLayer driven alike keeps two, and a
+   covered window resized held three of its old size until uncovered. RayClay
+   asks for command buffers with retained references (rci_gfx_init sets
+   .metal.use_command_buffer_with_retained_references), which
+   hold every resource a frame uses until the GPU completes it, so the pin is
+   skipped under that flag and sokol's behavior without it is upstream's. With
+   both, the surfaces at rest went 4 -> 3 and
+   the covered ones 3 -> 1. Nothing changes off Metal.
+   Re-applying: wrap the two pin lines after the "pin the swapchain
+   resources" comment in _sg_mtl_begin_render_pass in
+   `if (!_sg.desc.metal.use_command_buffer_with_retained_references) { }`.
+
+6. Metal presents a frame at a new size with the layer's transaction.
+   Marker: family "present in step"
+   Upstream version: sokol 546bf91908; upstream's _sg_mtl_end_pass always
+   calls presentDrawable: on the command buffer (not re-checked against
+   upstream master for this entry).
+   Files and functions:
+     sokol_gfx.h              _sg_mtl_backend_t.step_drawable (new),
+                              _sg_mtl_end_pass, _sg_mtl_commit
+   Reason: presentDrawable: shows a frame at the next refresh whatever the
+   window is doing. A frame drawn for a NEW window size therefore reached the
+   screen a refresh after the window had taken that size: under a resize the
+   app animates itself (the macOS drag-restore flight) the layout trailed the
+   window (seen 2026-11-19 in two examples resized by hand; with the patch it
+   keeps step). When the swapchain's layer has presentsWithTransaction set
+   (rci_sokol_impl_present_follow sets it for the one frame whose target size
+   moved, macOS only), the pass's end keeps the drawable and
+   the commit presents it the documented way: commit, waitUntilScheduled,
+   [drawable present], then [CATransaction flush] so the picture and the
+   layer's new bounds reach the render server together and the drawable is
+   back in the layer's pool of two before the next frame asks for one.
+   Nothing changes for a layer that does not set the flag, nor off Metal.
+   Re-applying: in _sg_mtl_end_pass, when cur_drawable.layer
+   .presentsWithTransaction, store the drawable in step_drawable instead of
+   calling presentDrawable:; in _sg_mtl_commit, after the commit, if
+   step_drawable is set: waitUntilScheduled, present, CATransaction flush,
+   clear it.

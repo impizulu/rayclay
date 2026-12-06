@@ -63,7 +63,7 @@
 #define PROF_SCOPES     48
 #define PROF_STACK      16
 #define BUDGET_MS       (1000.0f / 60.0f)
-#define METRIC_HIST     120     /* 10 Hz: twelve seconds of FPS and frame work */
+#define METRIC_HIST     120     /* 10 Hz: twelve seconds of FPS and frame time */
 #define HEAP_HIST       240     /* 2 Hz: two minutes of resident memory and CPU */
 #define MEM_SNAPS       8
 #define RETAIN_BYTES    (16 * 1024 * 1024)
@@ -1492,7 +1492,7 @@ static void frame_bars(RC_App *app, AppState *st, const Palette *pal) {
         top = TOPS[i];
     RC_Series series[2] = {
         { .y = st->barMs, .x = st->barX, .count = st->ringLen, .kind = RC_SERIES_BAR,
-          .color = pal->barOk, .label = "Work", .colors = st->barColor },
+          .color = pal->barOk, .label = "Frame time", .colors = st->barColor },
         { .y = st->budget, .x = st->barX, .count = st->ringLen, .kind = RC_SERIES_LINE,
           .color = rcWithAlpha(s.textMuted, 0.627f), .label = "60 fps budget", .thickness = 1.0f },
     };
@@ -1675,7 +1675,7 @@ static void summary_view(RC_App *app, AppState *st, const Palette *pal) {
     static const char *const NAME[CAT_COUNT] = { "Update", "Declare layout",
                                                  "Solve, draw, present", "Idle" };
 
-    /* Self time per category, which sums to the frame's work exactly. */
+    /* Self time per category, which sums to the frame's time exactly. */
     for (int i = 0; i < f->count; i++) {
         float own = f->scope[i].durMs;
 
@@ -1704,7 +1704,7 @@ static void summary_view(RC_App *app, AppState *st, const Palette *pal) {
         }
         rcColumn(.gap = 2, .pt = 8, .w = "grow", .className = "border-t") {
             if (picked) {
-                rcText(rcFormat(mem, "%s: %.3f ms total, %.3f ms self, %.1f%% of the frame's work",
+                rcText(rcFormat(mem, "%s: %.3f ms total, %.3f ms self, %.1f%% of the frame's time",
                                 picked->name, picked->durMs, self,
                                 f->workMs > 0.0f ? picked->durMs / f->workMs * 100.0f : 0.0f),
                        .color = s.text);
@@ -1845,9 +1845,11 @@ static void monitor_tile(const char *id, const char *label, RC_String value, con
 static void monitor_cpu_heap(RC_App *app, const AppState *st, const Palette *pal) {
     RC_Arena *mem = rcAppArena(app);
 
-    /* This process's, as a percentage of ONE core, like top. No trend where no reading comes. */
-    monitor_tile("sp_cpu", "App CPU", st->cpuNow < 0.0f ? rcStringFromCStr("n/a")
-                                                        : rcFormat(mem, "%.0f%%", st->cpuNow),
+    /* This process's, as a percentage of ONE core, like top. No figure until a reading has
+       come (the first sample is the baseline), and n/a once three samples brought none, as a
+       browser's do. No trend where no reading comes. */
+    monitor_tile("sp_cpu", "App CPU", st->cpuNow >= 0.0f ? rcFormat(mem, "%.0f%%", st->cpuNow)
+                                      : rcStringFromCStr(st->heapLen >= 3 ? "n/a" : ""),
                  st->cpuPct, st->cpuReads ? st->heapLen : 0, pal->cat[CAT_SCRIPT]);
     monitor_tile("sp_heap", "Resident",
                  rcFormat(mem, "%.1f MiB", st->heapLen ? st->heapMb[st->heapLen - 1] : 0.0f),
@@ -1909,7 +1911,7 @@ static void perf_panel(RC_App *app, AppState *st, float panelW, float sideW, boo
             monitor_tile("sp_fps", st->continuous ? "FPS" : "Wake rate",
                          rcFormat(mem, "%.0f", st->fpsShown), st->fpsHist,
                          st->metricLen, pal.ok);
-            monitor_tile("sp_work", "Frame work", rcFormat(mem, "%.2f ms", st->shown.workMs),
+            monitor_tile("sp_work", "Frame time", rcFormat(mem, "%.2f ms", st->shown.workMs),
                          st->workHist, st->metricLen, pal.cat[CAT_LAYOUT]);
             if (panelW >= 620.0f)
                 monitor_cpu_heap(app, st, &pal);
@@ -1935,7 +1937,7 @@ static void perf_panel(RC_App *app, AppState *st, float panelW, float sideW, boo
             rcText(rcFormat(mem, "Frame %lu", st->shown.index), .font = rcFontSemibold(12.0f),
                    .color = s.text, .wrap = "n");
             if (panelW >= 360.0f)
-                rcText(rcFormat(mem, "%.2f ms work", st->shown.workMs), .font = monoFont,
+                rcText(rcFormat(mem, "%.2f ms frame", st->shown.workMs), .font = monoFont,
                        .color = s.text, .wrap = "n");
             if (panelW >= 520.0f)
                 rcText(rcFormat(mem, "%.2f ms idle", st->shown.idleMs), .font = monoFont,
@@ -2702,8 +2704,10 @@ static void metrics_sample(RC_App *app, AppState *st) {
         st->readoutNext = st->now + 1.0;
     }
     /* rcProcessCpuPercent accounts CPU since the previous call with the same sampler,
-       so it runs on this one cadence; main() took the baseline. false is a platform
-       with no reading: cpuNow below zero shows n/a, and the trend stays undrawn. */
+       so it runs on this one cadence, and its first call, on the first frame, takes the
+       baseline: no reading then, whatever the clock did since main(), so every run's first
+       frames read alike. Later false answers are a platform with no reading: cpuNow below
+       zero, and the trend stays undrawn. */
     if (st->now >= st->heapNext) {
         size_t rss = 0;
         bool   cpu = rcProcessCpuPercent(&st->cpuSince, &st->cpuNow);
@@ -2803,9 +2807,6 @@ int main(void) {
     rcSetStyle(app_style(state.dark));
     /* Before rcRunApp, so diagnostics from the window coming up reach the console too. */
     rcSetLogSink(on_log, &state);
-    /* The CPU baseline, taken here so the first sample is already a reading. */
-    (void)rcProcessCpuPercent(&state.cpuSince, NULL);
-
     RC_AppOptions opts = {
         .width             = 1280,
         .height            = 820,

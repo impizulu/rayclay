@@ -81,10 +81,11 @@ static const Column COLUMN[C_COUNT] = {
 };
 
 /* The order columns stay in as the table narrows: what a reader asks of an order
-   first is which one, who, how much and when. Picking a hidden column moves it up
-   this list, so the list lives in state and the reader can change it. */
+   first is which one, who, how much, when and where it stands, as Shopify's Orders
+   list keeps its status badges. Picking a hidden column moves it up this list, so the
+   list lives in state and the reader can change it. */
 static const uint8_t COLUMN_IMPORTANCE[C_COUNT] = {
-    C_ORDER, C_CUSTOMER, C_REVENUE, C_DATE, C_PRODUCT, C_STATUS, C_CATEGORY, C_UNITS,
+    C_ORDER, C_CUSTOMER, C_REVENUE, C_DATE, C_STATUS, C_PRODUCT, C_CATEGORY, C_UNITS,
     C_REGION, C_CHANNEL, C_DISCOUNT, C_PAYMENT
 };
 

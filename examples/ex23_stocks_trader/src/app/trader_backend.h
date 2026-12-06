@@ -182,10 +182,6 @@ typedef struct {
 } TrStore;
 
 /* -- queries ---------------------------------------------------------------- */
-static inline int tr_count(const TrStore *s) {
-    return s->count;
-}
-
 static inline const TrInstrument *tr_at(const TrStore *s, int i) {
     return (i >= 0 && i < s->count) ? &s->inst[i] : NULL;
 }

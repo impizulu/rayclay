@@ -70,9 +70,10 @@ static Palette ui;
    finger, whose title bar is 22px taller and whose 44px flag button makes the LCD row 14px
    taller. */
 #define MINE_H(cell) (9.0f * (cell) + (COARSE ? 128.0f : 92.0f))
-/* Its width is its nine columns of cells and 22px more, and never under 192px: the counter
-   row needs that with a finger's flag button in it, where a short desk shrinks the cells. */
-#define MINE_W(cell) (9.0f * (cell) + 22.0f < 192.0f ? 192.0f : 9.0f * (cell) + 22.0f)
+/* Its width is its nine columns of cells and 22px more, and never under 210px: the counter
+   row needs that with a finger's flag button and its 6px gaps, where a short desk shrinks
+   the cells. */
+#define MINE_W(cell) (9.0f * (cell) + 22.0f < 210.0f ? 210.0f : 9.0f * (cell) + 22.0f)
 
 /* A 1995 control depresses under the press instead of lighting up under the pointer, and
    pops up when the pointer is dragged off it. rcShowsActive is the pressed look and asks
@@ -114,6 +115,9 @@ static Palette ui;
    sized for its tallest page, Screen Saver's, where the Preview button makes the combo's row
    taller, so OK, Cancel and Apply keep their place on every tab. */
 #define SHEET_H 330.0f
+/* The sheet's window on a desk `h` tall, title bar in: 70px taller under a finger, whose
+   rows and buttons are 44px, and its title bar 22px taller. */
+#define SHEET_WH(h) (((h) >= SHEET_H + 22.0f ? SHEET_H : 190.0f) + (COARSE ? 114.0f : 22.0f))
 
 /* The 1995 glyphs, pixel for pixel: one row of bits per pixel row, leftmost in bit 0. */
 typedef uint16_t Bitmap[12];
@@ -417,9 +421,12 @@ static void mines_body(RC_App *app, AppState *st, bool again) {
 
     if (m->state == 1) rcWindowRequestFrameAfter(rcAppMainWindow(app), 1.0);
     rcColumn(.gap = 6, .p = 6, .align = "tc", .w = "grow", .h = "grow") {
-        SUNKEN(NULL, ui.face, .w = "grow") rcRow(.p = 4, .align = "cl", .w = "grow") {
+        SUNKEN(NULL, ui.face, .w = "grow") rcRow(.gap = 6, .p = 4, .align = "cl", .w = "grow") {
             lcd(m->state == 2 ? 0 : 10 - m->flags);
-            rcBox(.align = "cc", .w = "grow")
+            /* The pad matches the flag button and its gap, so the smile sits on the row's
+               center line; a board too small to spare it (a phone on its side) keeps it left
+               of center. */
+            rcBox(.pl = COARSE && st->cell >= 27.0f ? 50.0f : 0.0f, .align = "cc", .w = "grow")
             BUTTON("smile", HELD("smile"), .w = "28px", .h = "28px")
             rcBox(.bg = rcHex(0xffe000), .align = "cc", .w = "20px", .h = "20px",
                   .className = "rounded-full border border-black")
@@ -457,9 +464,8 @@ static void window(RC_App *app, AppState *st, int n, bool active, RC_Insets safe
     const WinInfo *i     = &WINS[n];
     Win           *w     = &st->win[n];
     float          capH  = COARSE ? 44.0f : 22.0f;
-    float          sheet = (st->deskH >= SHEET_H + 22.0f ? SHEET_H : 190.0f) + COARSE * 70.0f;
     float          ww    = clamp0(n == W_MINE ? MINE_W(st->cell) : 406.0f, st->deskW);
-    float          wh    = clamp0(n == W_MINE ? MINE_H(st->cell) : sheet + capH, st->deskH);
+    float          wh    = clamp0(n == W_MINE ? MINE_H(st->cell) : SHEET_WH(st->deskH), st->deskH);
     bool           press = rcPointerPressed(RC_POINTER_LEFT);
     /* Read only in the gesture: a frame that reads the pointer draws every move after it. */
     RC_Vec2        at    = press || st->drag == n ? rcPointer() : RC_LIT(RC_Vec2){ 0 };
@@ -624,20 +630,25 @@ static void layout(RC_App *app, void *userData) {
        on its side) would cut the board: then the cells share what Minesweeper leaves of the
        desk, in whole pixels so that nine fill a row exactly. */
     st->cell  = COARSE ? clamp0((float)((int)(st->deskH - MINE_H(0.0f)) / 9), 34.0f) : 24.0f;
-    /* The narrowest desk starts on Minesweeper alone: the sheet opens from the Display icon. */
-    if (st->deskW < 360.0f && !st->phone) st->win[W_DISP].open = false;
-    st->phone = st->deskW < 360.0f;
+    /* A phone starts on Minesweeper alone, as does the narrowest desk under a mouse: a
+       finger's board leaves no room below it for the sheet, which opens from the Display
+       icon. Under a finger that holds once, so turning the phone keeps an opened sheet. */
+    if (st->deskW < (COARSE ? 648.0f : 360.0f) && !st->phone) st->win[W_DISP].open = false;
+    st->phone = st->deskW < 360.0f || (COARSE && (st->phone || st->deskW < 648.0f));
     /* A desk too narrow for the two side by side stacks them each time its width changes:
        Minesweeper 8px from the right edge, beside the icons where it clears their 104px and
        under them where it does not, and the sheet 6px below it. On a desk too short for
-       both, window's clamp keeps the sheet on the desk, so it slides up behind Minesweeper.
-       That is why Minesweeper goes in front: the larger window shows around the smaller
-       one, never the reverse. A drag puts them anywhere until the desk's width changes. */
+       both (a zoomed window), the sheet starts at the desk's top behind Minesweeper,
+       covering the icons whole: slid up only as far as the clamp in window() takes it, it
+       would leave a sliver of an icon above its title bar. That is why Minesweeper goes in
+       front: the larger window shows around the smaller one, never the reverse. A drag puts
+       them anywhere until the desk's width changes. */
     if (st->deskW < 648.0f && st->deskW != lastW) {
         st->win[W_MINE].x = st->deskW - MINE_W(st->cell) - 8.0f;
         st->win[W_MINE].y = st->win[W_MINE].x < 104.0f ? 148.0f : 8.0f;
         st->win[W_DISP].x = 8.0f;
-        st->win[W_DISP].y = st->win[W_MINE].y + MINE_H(st->cell) + 6.0f;
+        float below       = st->win[W_MINE].y + MINE_H(st->cell) + 6.0f;
+        st->win[W_DISP].y = below + SHEET_WH(st->deskH) > st->deskH ? 0.0f : below;
         st->top           = W_MINE;
     }
     /* Read once the desk has had its say above, and held for the frame: a press may raise

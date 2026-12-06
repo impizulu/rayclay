@@ -1030,7 +1030,7 @@ static inline void reading_stat(const AppState *st, RC_Arena *mem, const Reading
 
     d->spark   = r->hist + first;
     d->count   = HISTORY - first;
-    d->caption = r->absent ? "Not reported here" : caption;
+    d->caption = r->absent ? "Not shared with apps here" : caption;
     if (r->count > 0)
         d->value = rcFormat(mem, "%.*f", decimals, (double)reading_now(r)).chars;
 }
@@ -1043,6 +1043,9 @@ static inline void device_row(RC_App *app, AppState *st, RC_Arena *mem, int perR
     RC_Style       s   = rcGetStyle();
     Palette        pal = app_palette();
     StatValue      d[DEV_COUNT] = { { 0 } };
+    const bool     absent[DEV_COUNT] = { dev->machineCpu.absent, dev->machineMem.absent,
+                                         dev->appCpu.absent, dev->appMem.absent, false, false };
+    int            order[DEV_COUNT], n = 0;
     float          cpuPeak;
     int            row, i;
 
@@ -1082,20 +1085,36 @@ static inline void device_row(RC_App *app, AppState *st, RC_Arena *mem, int perR
     d[DEV_APP_MEM].max   = series_peak(d[DEV_APP_MEM].spark, d[DEV_APP_MEM].count) * 1.5f;
     d[DEV_APP_MEM].kind  = RC_SERIES_LINE;
 
-    d[DEV_ELEMENTS].value = rcFormat(mem, "%u", (unsigned)fc.declared).chars;
-    d[DEV_ELEMENTS].color = s.text;
-    d[DEV_ELEMENTS].tip   = rcFormat(mem, "Declared by the layout; %u reach the screen as draw "
-                                     "commands", (unsigned)fc.drawCommands).chars;
-    d[DEV_FRAMES].value = rcFormat(mem, "%llu", (unsigned long long)ss.admitted).chars;
-    d[DEV_FRAMES].color = s.text;
-    d[DEV_FRAMES].tip   = rcFormat(mem, "The window parked %llu times: it draws only when a "
-                                   "sample, an input or an animation asks",
-                                   (unsigned long long)ss.waits).chars;
+    /* A phone shows no tip, so the caption carries the figure the tip explains. */
+    d[DEV_ELEMENTS].value   = rcFormat(mem, "%u", (unsigned)fc.declared).chars;
+    d[DEV_ELEMENTS].caption = rcFormat(mem, "%u reach the screen",
+                                       (unsigned)fc.drawCommands).chars;
+    d[DEV_ELEMENTS].color   = s.text;
+    d[DEV_ELEMENTS].tip     = rcFormat(mem, "Declared by the layout; %u reach the screen as draw "
+                                       "commands", (unsigned)fc.drawCommands).chars;
+    d[DEV_FRAMES].value   = rcFormat(mem, "%llu", (unsigned long long)ss.admitted).chars;
+    d[DEV_FRAMES].caption = rcFormat(mem, "slept %llu time%s", (unsigned long long)ss.waits,
+                                     ss.waits == 1 ? "" : "s").chars;
+    d[DEV_FRAMES].color   = s.text;
+    d[DEV_FRAMES].tip     = rcFormat(mem, "The window parked %llu times: it draws only when a "
+                                     "sample, an input or an animation asks",
+                                     (unsigned long long)ss.waits).chars;
 
+    /* A reading the platform does not give (the machine's CPU on Android, three of the four
+       in a browser) goes to the end, so the row opens on a figure, not on the note that there
+       is none. A reading is judged absent a few samples in, so the order settles once then. */
+    for (i = 0; i < DEV_COUNT; i++) {
+        if (!absent[i])
+            order[n++] = i;
+    }
+    for (i = 0; i < DEV_COUNT; i++) {
+        if (absent[i])
+            order[n++] = i;
+    }
     for (row = 0; row < DEV_COUNT; row += perRow) {
         rcRow(.gap = GUTTER, .w = "grow", .hType = RC_PX(STAT_H)) {
             for (i = row; i < row + perRow && i < DEV_COUNT; i++)
-                stat_panel(st, &DEV_DEF[i], &d[i], 30);
+                stat_panel(st, &DEV_DEF[order[i]], &d[order[i]], 30);
         }
     }
 }

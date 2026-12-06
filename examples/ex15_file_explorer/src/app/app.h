@@ -324,7 +324,7 @@ static inline void sidebar_drawer(RC_App *app, AppState *st, RC_Insets safe) {
     rcBox(.id = "drawer_scrim", .bg = rcRgb(0, 0, 0, 60 / 255.0f), .w = "100vw", .h = "100vh",
           .floating = { .to = RC_ATTACH_ROOT, .zIndex = 20 }) {
         rcColumn(.bg = ui.sidebarBg, .pt = safe.top, .pb = safe.bottom, .pl = safe.left,
-                 .h = "grow", .wType = RC_PX(SIDE_W + safe.left)) {
+                 .h = "grow", .wType = RC_PX((float)SIDE_W + safe.left)) {
             sidebar(app, st);
         }
     }

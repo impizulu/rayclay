@@ -153,13 +153,14 @@ static void app_classes(const Palette *p) {
    first, and in update() when the theme flips. */
 static Palette ui;
 
-/* Geometry that is a choice. COMPACT_W sits above a phone on its side, so a
-   phone keeps the one arm in both orientations and turning it changes nothing
-   but the arrangement. CTRL_H is what a 14 px label makes of a menu button, so
-   the fields and buttons beside one take the same number: h-8 in a class, as
-   HIT_MIN is h-11. BAND_TABS_W is what the band needs to hold the tabs and still
-   keep the window's own controls, and BAR_LINE_W what the list's header needs to
-   hold everything on one line. */
+/* Geometry that is a choice. Below COMPACT_W a window gets the compact arm. A
+   phone on its side can be wider (868 px usable on one), so is_compact() gives
+   the arm to a finger on a screen under SHORT_H too: a phone keeps the one arm in
+   both orientations and turning it changes nothing but the arrangement. CTRL_H
+   is what a 14 px label makes of a menu button, so the fields and buttons beside
+   one take the same number: h-8 in a class, as HIT_MIN is h-11. BAND_TABS_W is
+   what the band needs to hold the tabs and still keep the window's own controls,
+   and BAR_LINE_W what the list's header needs to hold everything on one line. */
 enum { BAR_H = 56, TABS_H = 44, CTRL_H = 32, HIT_MIN = 44 };
 enum { ROW_H = 62, ROW_H_TALL = 104, ROW_WIDE_W = 700, ROW_MID_W = 500 };
 enum { SPLIT_MIN = 1100, COMPACT_W = 860, SHORT_H = 500, BAND_TABS_W = 760, BAR_LINE_W = 860 };
@@ -1040,14 +1041,23 @@ static void file_issue(AppState *st) {
 
 /* The panes. Compared against rcViewport(), the space the layout actually has,
    so a desktop window dragged narrow gets the compact arm for the same reason a
-   phone does. */
+   phone does. A finger on a short screen is a phone on its side and gets it at
+   any width; a short window under a mouse keeps the framed list and its picks. */
 static float usable_width(void) {
     RC_Viewport v = rcViewport();
 
     return v.width - v.safe.left - v.safe.right;
 }
 
-static bool is_compact(void) { return usable_width() < (float)COMPACT_W; }
+static bool is_compact(void) {
+    return usable_width() < (float)COMPACT_W ||
+           (rcPointerIsCoarse() && rcViewport().height < (float)SHORT_H);
+}
+
+/* Rows take picks (their boxes, the header's pick-all, the x key and the bulk bar)
+   only in a framed list under a mouse: the bulk bar needs the width, and a finger
+   has no x key. One rule, so the header's box never shows without the rows'. */
+static bool rows_pick(void) { return !is_compact() && !rcPointerIsCoarse(); }
 
 /* The bottom safe band, where a page spends it itself: compact, a page runs to the
    bottom edge, under a phone's home indicator, and pads the END of its content, as
@@ -1466,7 +1476,7 @@ static void titlebar(RC_Arena *m, AppState *st, bool tabsInBand, float bandW) {
     rcUnzoomed() {
         rcRow(.id = RC_ID_WINDOW_DRAG, .bg = ui.subtle, .gap = 12, .pt = safe.top,
               .pl = 16.0f + safe.left, .pr = endPad + safe.right, .align = "cl",
-              .w = "grow", .hType = RC_PX(BAR_H + safe.top)) {
+              .w = "grow", .hType = RC_PX((float)BAR_H + safe.top)) {
             /* The narrowest window gives the mark's width to its close button. */
             if (bandW >= 360.0f) rcIconRayClayLogo(24.0f);
             rcRow(.gap = 4, .align = "cl") {
@@ -2489,11 +2499,12 @@ static void compact_header(RC_Arena *m, AppState *st, bool shortWindow) {
     rcScrollbar(shortWindow ? "bar1" : "bar2");
 }
 
-/* The framed arm: the pick-all box, then Open and Closed or the count of picks, then
-   the menus on the same line where they fit and on their own where they do not.
-   The picks swap one line's contents and never its height, and the bar holds the
-   height it had before the first tick, so the rows stay under the pointer. */
-static void list_header(RC_Arena *m, AppState *st, bool compact, bool shortWindow, double now) {
+/* The framed arm: the pick-all box where the rows have theirs, then Open and Closed or
+   the count of picks, then the menus on the same line where they fit and on their own
+   where they do not. The picks swap one line's contents and never its height, and the
+   bar holds the height it had before the first tick, so the rows stay under the pointer. */
+static void list_header(RC_Arena *m, AppState *st, bool compact, bool picks, bool shortWindow,
+                        double now) {
     const bool oneLine = rows_width(st) >= (float)BAR_LINE_W;
     bool       all     = st->count > 0 && st->picked == st->count;
 
@@ -2507,14 +2518,15 @@ static void list_header(RC_Arena *m, AppState *st, bool compact, bool shortWindo
             compact_header(m, st, shortWindow);
         } else {
             rcRow(.gap = 8, .align = "cl", .w = "grow", .hType = RC_PX(control_h())) {
-                if (rcCheckbox("pick_all", "", &all)) pick_all(st, all);
+                if (picks && rcCheckbox("pick_all", "", &all)) pick_all(st, all);
                 if (st->picked) {
                     rcText(rcFormat(m, "%s selected", rcFormatInt(m, st->picked, NULL).chars),
                            .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
                 } else {
                     /* The bar's 8 px gap and this 4 set Open's glyph 12 px after the
-                       pick-all box, where the rows set theirs after their own boxes. */
-                    rcRow(.gap = 20, .pl = 4, .align = "cl") {
+                       pick-all box, where the rows set theirs after their own boxes;
+                       with no boxes both glyphs start 12 px in. */
+                    rcRow(.gap = 20, .pl = (float)(picks ? 4 : 0), .align = "cl") {
                         state_tab(m, st, false);
                         state_tab(m, st, true);
                     }
@@ -2557,12 +2569,10 @@ static void fly_bubble(RC_Arena *m, const AppState *st) {
     }
 }
 
-static void list_rows(RC_Arena *m, AppState *st, bool compact) {
+static void list_rows(RC_Arena *m, AppState *st, bool picks) {
     const int  shape  = row_shape(st);
     const int  pitch  = row_pitch(st);
     const bool cursor = two_panes(st) || st->cursorShown;
-    /* The bulk bar needs the width of a framed list, and a finger has no x key. */
-    const bool picks  = !compact && !rcPointerIsCoarse();
 
     rcColumn(.id = "list", .pb = (float)page_foot(), .scroll = "v", .w = "grow", .h = "grow") {
         if (!st->count)
@@ -2593,6 +2603,7 @@ static void pro_tip(RC_Arena *m, const AppState *st) {
 static void list_pane(RC_Arena *m, AppState *st, double now) {
     const bool compact     = is_compact();
     const bool shortWindow = rcViewport().height < (float)SHORT_H;
+    const bool picks       = rows_pick();
 
     rcColumn(.bg = ui.canvas, .gap = 8, .pt = compact ? 8.0f : 16.0f,
              .pb = compact ? 0.0f : 8.0f, .px = compact ? 0.0f : 16.0f, .w = "grow",
@@ -2605,10 +2616,10 @@ static void list_pane(RC_Arena *m, AppState *st, double now) {
                  .border = { .color = ui.border, .width = compact ? 0.0f : 1.0f },
                  .w = "grow", .h = "grow") {
             if (compact) hrule();
-            list_header(m, st, compact, shortWindow, now);
+            list_header(m, st, compact, picks, shortWindow, now);
             hrule();
             rcColumn(.w = "grow", .h = "grow") {
-                list_rows(m, st, compact);
+                list_rows(m, st, picks);
                 fly_bubble(m, st);
             }
         }
@@ -2990,7 +3001,7 @@ static void shortcuts(AppState *st, bool keysFree, double now) {
         if (rcKeyPressed(RC_KEY_ESCAPE)) go_page(st, PAGE_ISSUES);
         return;
     }
-    if (rcKeyPressed(RC_KEY_X) && st->selRow >= 0 && !is_compact()) toggle_pick(st, st->selRow);
+    if (rcKeyPressed(RC_KEY_X) && st->selRow >= 0 && rows_pick()) toggle_pick(st, st->selRow);
     if (rcKeyPressed(RC_KEY_E) && i >= 0) {
         set_open(st, i, !st->issue[i].open, now);
         st->stayAt = true;

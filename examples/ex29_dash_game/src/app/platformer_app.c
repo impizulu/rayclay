@@ -1078,7 +1078,9 @@ static void screen_title(AppState *st, const PlView *v, const PlPalette *p, bool
             coin_icon(16.0f, true);
             rcTextC(st->statBuf[1], .color = RC_WHITE, .size = 14, .select = RC_SELECT_NONE);
         }
-        rcTextC(st->statBuf[2], .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+        /* A fresh install has no tries to tell, so "0 attempts" stays off its first screen. */
+        if (attempts > 0)
+            rcTextC(st->statBuf[2], .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
         if (!finger && v->stageW >= 860.0f) {
             rcBox(.bg = rcWithAlpha(RC_WHITE, 0.157f), .wType = RC_PX(1), .hType = RC_PX(20)) {}
             key_hint("SPACE", "Play", p);

@@ -152,10 +152,6 @@ static inline bool msg_text_matches(const char *text, const char *query) {
     return false;
 }
 
-static inline const MsgConversation *msg_conversation_at(const MsgStore *st, int i) {
-    return (i >= 0 && i < st->convCount) ? &st->conv[i] : NULL;
-}
-
 static inline const MsgMessage *msg_last(const MsgConversation *c) {
     return c->count > 0 ? &c->items[c->count - 1] : NULL;
 }
@@ -171,14 +167,6 @@ static inline const char *msg_snippet(const MsgMessage *m) {
     if (m->kind == MSG_KIND_EVENT && !m->textLen)
         return m->who;
     return m->text;
-}
-
-static inline const char *msg_presence_label(uint8_t presence) {
-    switch (presence) {
-    case MSG_PRESENCE_AWAY:    return "away";
-    case MSG_PRESENCE_OFFLINE: return "offline";
-    default:                   return "online";
-    }
 }
 
 static inline const char *msg_unread_badge(const MsgStore *st) { return st->totalBadge; }

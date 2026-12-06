@@ -13,7 +13,8 @@
  * Everything else is SDLActivity's, unchanged, but for the launch screen
  * (THE LAUNCH SCREEN below), the display's rotation (RCSurface, THE ROTATION),
  * the watch that stops sounds in the background, the URL the system opened
- * the app with, a soft input mode where the manifest names none and a keyboard
+ * the app with, the note that the user's font size may have moved
+ * (rcPreferredTextScale), a soft input mode where the manifest names none and a keyboard
  * another app left up (RCSurface's insets). Without it every
  * rcFileDialogOpen and rcFileDialogSave is answered UNSUPPORTED, and RayClay's
  * log says why, once; and sounds (rcPlaySound) play on while the app is in
@@ -89,23 +90,21 @@
  *
  * THE LAUNCH SCREEN. The system takes it down when the activity's window
  * reports its first draw, and SDL's surface stays black until RayClay
- * presents its first frame. So that report waits until the C side calls
- * rcFirstFrame, after its first frame is presented (an empty one too), or
- * LAUNCH_CAP_MS pass (LaunchHold). From Android 8 (API 26) the window draws at
- * once and only its report waits: at that draw SDL's surface view asks
- * RCSurface for a redraw (SurfaceHolder.Callback2.surfaceRedrawNeededAsync),
- * and the system shows the window, launch screen gone, when RCSurface says the
- * redraw is done, which it says at the first frame. The window's own first
- * draw so runs while the C side starts instead of after its first present (a
- * Pixel 8a, Android 17: shown 4 ms after the first present, was 20). Below 26
- * the activity holds its draws themselves. From Android 14 the system waits 1 s
- * at most for that report (its SurfaceSyncGroup timeout, logged as "Failed to
- * receive transaction ready in 1000ms"), so a first frame later than that finds
- * the window already shown: the surface view cuts through the window only once
- * its redraw is done, so until the frame the window shows its theme's
- * background (the launch screen's color), not black, and the launch screen
- * goes at that second, not with the frame (a Pixel 8a, Android 17: shown at
- * 1.11 s for a first frame at 1.56 s).
+ * presents its first frame. So the activity holds its draws, on every API,
+ * until the C side calls rcFirstFrame, after its first frame is presented (an
+ * empty one too), or LAUNCH_CAP_MS pass (LaunchHold: a pre-draw listener that
+ * answers false). The window then draws once, at its next frame, launch
+ * screen gone, cut through to SDL's surface, which already shows that frame:
+ * one buffer for the window's own drawing at launch. A window that drew while
+ * the C side started (RayClay did so from Android 8 for a while) had to draw
+ * again for its cut once the frame came, while its first draw was still on
+ * screen, and kept a second window buffer from the launch on (10.4 MiB of GPU
+ * memory on a Pixel 8a, Android 17) for a launch the system reported 6 to
+ * 12 ms sooner, with RayClay's frame on screen no sooner. A later window draw
+ * while one is on screen (a soft keyboard's) still adds that buffer. By this
+ * code's reading a first frame later than 1 s keeps the launch screen until it
+ * comes or the cap passes (no draw, so no draw report for the system to time
+ * out); that run did not measure it.
  *
  * THE EARLY START. SDL starts its thread, and so the C side, when the surface
  * is ready; onPostCreate starts it instead, once the activity (a subclass too)
@@ -157,7 +156,6 @@ import android.system.ErrnoException;
 import android.system.Os;
 import android.system.OsConstants;
 import android.util.Log;
-import android.view.SurfaceHolder;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.view.Window;
@@ -227,9 +225,8 @@ public class RCActivity extends SDLActivity {
 
     /* The longest the launch screen waits for RayClay's first frame, so an app
        that presents none (a long start, a surface that never comes) is shown
-       late, never held for good. From Android 14 the system's own 1 s comes
-       first for the held report (THE LAUNCH SCREEN); this cap still ends the
-       pre-draw hold below Android 8 and releases what is held. */
+       late, never held for good: it ends the pre-draw hold on every API (THE
+       LAUNCH SCREEN). */
     private static final long LAUNCH_CAP_MS = 4000;
 
     private static final String TAG = "RayClay";
@@ -325,6 +322,19 @@ public class RCActivity extends SDLActivity {
         }
     }
 
+    /* THE USER'S FONT SIZE (rcPreferredTextScale): the C side reads the configuration's
+       fontScale itself; this tells it the configuration moved. It registers
+       nativeTextScaleMoved and calls textScaleWatch at its first ask, so an app that never
+       asks makes no call, and it compares, so a rotation or a theme change announces
+       nothing. The C side reads after textScaleWatch, so a change before the flag is in
+       that read. */
+    private static volatile boolean textScaleWatched;
+    private static native void nativeTextScaleMoved();
+
+    private static void textScaleWatch() {
+        textScaleWatched = true;
+    }
+
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
@@ -380,56 +390,35 @@ public class RCActivity extends SDLActivity {
 
     /* Holds the launch screen until the C side's first frame is on screen or
        LAUNCH_CAP_MS pass (THE LAUNCH SCREEN), one per activity: SDL ends the
-       process rather than create a second. From API 26 it holds the window's
-       draw REPORTS, each Runnable SDL's surface view hands RCSurface at a draw
-       (hold), and release runs them; the system calls hold on the UI thread and
-       takes a report's Runnable from any thread. Below 26 a pre-draw listener
-       that answers false cancels the draws themselves and ViewRootImpl tries
-       again next frame; the listener removes itself on the UI thread, as the
-       view tree is no other thread's. Either way SDL's surface is created at
-       the window's first layout, so the C side draws its first frame under
-       the launch screen. */
+       process rather than create a second. It holds the window's draws (a
+       pre-draw listener answering false cancels each, and ViewRootImpl tries
+       again next frame) on every API; the listener removes itself on the UI
+       thread, as the view tree is no other thread's. SDL's surface is created
+       at the window's first layout all the same, so the C side draws its first
+       frame under the launch screen. SDL's surface view asks for no held redraw
+       (SDLSurface is a SurfaceHolder.Callback, not a Callback2), so the one
+       window draw is reported at once, with its cut. */
     private static final class LaunchHold implements ViewTreeObserver.OnPreDrawListener, Runnable {
         private static volatile LaunchHold current;
-        private final View content;   /* the view whose draws are held, below 26 only */
+        private final View content;   /* the view whose draws are held */
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final long start = SystemClock.uptimeMillis();
-        private final ArrayList<Runnable> reports = new ArrayList<Runnable>();   /* under this */
         private boolean shown;   /* the first frame is up, or the cap passed (under this) */
 
         LaunchHold(View content) {
-            this.content = Build.VERSION.SDK_INT < 26 ? content : null;
+            this.content = content;
             current = this;
-            if (this.content != null)
-                this.content.getViewTreeObserver().addOnPreDrawListener(this);
+            content.getViewTreeObserver().addOnPreDrawListener(this);
             handler.postDelayed(this, LAUNCH_CAP_MS);
         }
 
-        /* A window draw's report, held until release; at once when none is
-           held (a later draw, or no hold at all). */
-        static void hold(Runnable report) {
-            LaunchHold h = current;
-            if (h != null) {
-                synchronized (h) {
-                    if (!h.shown) {
-                        h.reports.add(report);
-                        return;
-                    }
-                }
-            }
-            report.run();
-        }
-
-        /* The first frame is on screen (byFrame) or the cap passed: every held
-           report runs, and the next pre-draw draws. Once. */
+        /* The first frame is on screen (byFrame) or the cap passed: the next
+           pre-draw draws. Once. */
         void release(boolean byFrame) {
-            Runnable[] held;
             synchronized (this) {
                 if (shown)
                     return;
                 shown = true;
-                held = reports.toArray(new Runnable[0]);
-                reports.clear();
             }
             handler.removeCallbacks(this);
             if (byFrame)
@@ -438,8 +427,6 @@ public class RCActivity extends SDLActivity {
             else
                 Log.w(TAG, "launch screen released by its " + LAUNCH_CAP_MS + " ms cap: no frame "
                            + "was on screen by then");
-            for (Runnable report : held)
-                report.run();
         }
 
         @Override
@@ -460,8 +447,8 @@ public class RCActivity extends SDLActivity {
     }
 
     /* Called by the C side, on SDL's thread, once its first frame is on
-       screen: the window is shown, launch screen gone, at once from API 26
-       and at the next frame below it. */
+       screen: the window draws at its next traversal, launch screen gone, cut
+       through to it. */
     static void rcFirstFrame() {
         LaunchHold h = LaunchHold.current;
         if (h != null)
@@ -493,8 +480,7 @@ public class RCActivity extends SDLActivity {
        listener takes its place (SDL's own, should the system give no display
        manager), and the rotation is read again at each resume, so a turn
        while paused reaches SDL as SDL's first reading did. */
-    static final class RCSurface extends SDLSurface implements DisplayManager.DisplayListener,
-            SurfaceHolder.Callback2 {
+    static final class RCSurface extends SDLSurface implements DisplayManager.DisplayListener {
         private final DisplayManager displays;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private boolean listening;
@@ -519,18 +505,6 @@ public class RCActivity extends SDLActivity {
             } else {
                 displays.unregisterDisplayListener(this);
             }
-        }
-
-        /* THE LAUNCH SCREEN: the window's draw reports when this redraw is
-           done, from API 26 (the asynchronous form, which the system calls in
-           place of the one below). */
-        @Override
-        public void surfaceRedrawNeeded(SurfaceHolder holder) {
-        }
-
-        @Override
-        public void surfaceRedrawNeededAsync(SurfaceHolder holder, Runnable drawingFinished) {
-            LaunchHold.hold(drawingFinished);
         }
 
         /* A KEYBOARD THE APP DID NOT RAISE IS NOT ITS OWN. SDL takes any keyboard
@@ -577,12 +551,15 @@ public class RCActivity extends SDLActivity {
         }
     }
 
-    /* The system's appearance moved: AUTO's icons follow it while the C side
+    /* The configuration moved: the C side's font size is told (THE USER'S FONT SIZE).
+       The system's appearance moved: AUTO's icons follow it while the C side
        has not resolved AUTO from a frame, on either bar. The icons only: the
        status bar stays shown or hidden as it is. */
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        if (textScaleWatched)
+            nativeTextScaleMoved();
         int style = statusBar;
         if (style == BAR_AUTO || (style >= 0 && navigationBar == BAR_AUTO))
             applyIcons(this, style);

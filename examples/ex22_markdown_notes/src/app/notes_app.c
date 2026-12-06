@@ -1485,6 +1485,47 @@ static void notes_keys(AppState *st, bool onePane) {
     }
 }
 
+/* -- the safe insets --------------------------------------------------------------- */
+
+/* One column's piece of a phone's status and home bands, x from the screen's left edge.
+   A float, so the panes keep their places inside the safe area; it covers only an inset,
+   where nothing but Root's ground is drawn, and takes no touch. */
+static void inset_column(RC_Color color, float x, float w, RC_Insets safe) {
+    if (safe.top > 0.0f)
+        rcBox(.bg = color, .wType = RC_PX(w), .hType = RC_PX(safe.top),
+              .floating = { .to = RC_ATTACH_PARENT, .offset = { x, 0.0f },
+                            .capture = RC_CAPTURE_PASSTHROUGH }) {}
+    if (safe.bottom > 0.0f)
+        rcBox(.bg = color, .wType = RC_PX(w), .hType = RC_PX(safe.bottom),
+              .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_LEFT,
+                            .element = RC_ANCHOR_BOTTOM_LEFT, .offset = { x, 0.0f },
+                            .capture = RC_CAPTURE_PASSTHROUGH }) {}
+}
+
+/* Root's ground is the last pane's, so each pane before it carries its own color through
+   the bands above and below it, and the first one through the left inset too: the panes
+   run to the screen's edges, with no frame of a third color around the list. */
+static void notes_inset_columns(const NotesPalette *t, const NotesArms *a, RC_Insets safe) {
+    float x = 0.0f, w = safe.left;
+
+    if (a->onePane)
+        return;
+    if (safe.left > 0.0f)
+        rcBox(.bg = a->sidebar ? t->sidebar : t->list, .h = "100vh", .wType = RC_PX(safe.left),
+              .floating = { .to = RC_ATTACH_PARENT, .capture = RC_CAPTURE_PASSTHROUGH }) {}
+    if (a->sidebar) {
+        w += a->sidebarW;
+        inset_column(t->sidebar, x, w, safe);
+        x += w;
+        w  = 0.0f;
+    }
+    if (a->list) {
+        w += a->listW;
+        inset_column(t->list, x, w, safe);
+        inset_column(t->rule, x + w, 1.0f, safe);
+    }
+}
+
 /* -- the four-function contract ---------------------------------------------------- */
 
 void notes_seed(AppState *st, unsigned seed) {
@@ -1536,6 +1577,7 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
     float        innerW = app_view_w(ctx) - safe.left - safe.right;
     NotesArms    a;
     Note        *open;
+    RC_Color     ground;
 
     /* A theme for every caller, so the demo and the bench render the same app. */
     notes_install_theme(st->dark);
@@ -1573,7 +1615,12 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
     a.editorW = innerW - (a.sidebar && !a.onePane ? a.sidebarW : 0.0f) -
                 (a.list && !a.onePane ? a.listW + 1.0f : 0.0f);
 
-    rcColumn(.id = "Root", .bg = t.paper, .pt = safe.top, .pb = safe.bottom,
+    /* Root's ground shows only in the safe insets, so it is the ground of the last pane,
+       the one at the screen's right edge: a phone's bands continue that pane, not a third
+       color, and notes_inset_columns carries the panes before it out to theirs. The reader
+       is paper whichever pane opened it. */
+    ground = (st->reader && open) || a.editor ? t.paper : (a.list ? t.list : t.sidebar);
+    rcColumn(.id = "Root", .bg = ground, .pt = safe.top, .pb = safe.bottom,
              .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
         if (st->reader && open) {
             /* The rail stays only while the page beside it still holds its measure. */
@@ -1582,6 +1629,7 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
             notes_reader_band(st, &t, &a, open, rail);
             notes_reader(st, &t, open, innerW, rail, &a);
         } else {
+            notes_inset_columns(&t, &a, safe);
             notes_band(st, &t, &a);
             rcRow(.id = "Body", .w = "grow", .h = "grow") {
                 if (a.sidebar)

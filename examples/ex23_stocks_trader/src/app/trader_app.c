@@ -2755,13 +2755,14 @@ static void top_bar(AppState *st, TrArm arm, float viewW) {
             chart_toolbar(st, viewW >= 1000.0f);
         }
         rcSpacer() {}
-        if (viewW >= 480.0f) {
-            rcRow(.bg = rcWithAlpha(s.primary, 0.157f), .gap = 6, .px = 8, .align = "cl",
-                  .borderRadius = "all-sm", .noDrag = true, .h = "22px",
-                  .tooltip = "A simulated market and simulated money") {
-                rcBox(.bg = s.success, .borderRadius = "all-full", .w = "6px", .h = "6px") {}
-                run("Paper account", 12, pal.accent);
-            }
+        /* Every width says the money is simulated. Only a narrow window, whose controls take
+           the room a phone has, shortens the word. */
+        rcRow(.bg = rcWithAlpha(s.primary, 0.157f), .gap = 6, .px = 8, .align = "cl",
+              .borderRadius = "all-sm", .noDrag = true, .h = "22px",
+              .tooltip = "A simulated market and simulated money") {
+            rcBox(.bg = s.success, .borderRadius = "all-full", .w = "6px", .h = "6px") {}
+            run(viewW < 480.0f && rcWindowControlsWidth() > 0.0f ? "Paper" : "Paper account", 12,
+                pal.accent);
         }
         if (arm != TR_ARM_PHONE) {
             rcRow(.gap = 2, .align = "cl", .noDrag = true) {
@@ -2944,12 +2945,17 @@ static void phone_watchlist(AppState *st, bool shortWindow, bool finger) {
                     const char *id = TR_SPANS[r].id;
                     const bool on = span == (int)r;
                     const RC_Color ink = on ? tr_dir(change) : control_ink(id, false);
+                    /* The target is a finger tall, the pill it holds stays 28 px on every arm,
+                       and the focus ring takes the pill's round ends. */
                     rcBox(.align = "cc", .w = "grow") {
-                        rcBox(.id = id, .focusable = true, .px = 8, .align = "cc",
-                              .borderRadius = "all-sm", .hType = RC_PX(finger ? TR_FINGER_H : 28),
-                              .className = !on ? control_class(false)
-                                           : change >= 0 ? "bg-success/16" : "bg-danger/16") {
-                            run(TR_SPANS[r].label, 13, ink);
+                        rcBox(.id = id, .focusable = true, .align = "cc",
+                              .borderRadius = "all-full",
+                              .hType = RC_PX(finger ? TR_FINGER_H : 28)) {
+                            rcBox(.px = 12, .align = "cc", .borderRadius = "all-full", .h = "28px",
+                                  .className = !on ? control_class(false)
+                                               : change >= 0 ? "bg-success/16" : "bg-danger/16") {
+                                run(TR_SPANS[r].label, 13, ink);
+                            }
                         }
                     }
                     if (rcClicked(id))
@@ -3519,13 +3525,15 @@ void trader_layout(AppState *st, const AppCtx *ctx) {
     const int panelH = panel_height(vh, finger ? TR_FINGER_H : TR_ROW_H);
     const int watchRowH = finger ? TR_FINGER_H : 30;
 
-    rcColumn(.id = "root", .bg = s.background, .pt = safe.top,
+    /* The root's ground shows only in the safe insets. On a phone they continue the top bar and
+       the tab bar (one panel color), so the page between them takes the chart ground itself. */
+    rcColumn(.id = "root", .bg = phone ? s.surface : s.background, .pt = safe.top,
              .pb = safe.bottom, .pl = safe.left, .pr = safe.right,
              .w = "grow", .h = "grow") {
         top_bar(st, arm, vw);
         hline();
         if (phone) {
-            rcBox(.w = "grow", .h = "grow") {
+            rcBox(.bg = s.background, .w = "grow", .h = "grow") {
                 const int page = phone_page(st, vh < 520.0f);
 
                 if (page == TR_PAGE_WATCHLIST)

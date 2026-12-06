@@ -445,8 +445,8 @@ static void list_pane(RC_App *app, AppState *st, RC_Viewport vp, bool chipsNav) 
     float shown = eased(st->now - st->snackStart) * eased(st->snackUntil - st->now);
     float room  = chipsNav ? SNACK_H * shown : 0.0f;   /* what the snackbar takes from the list */
     bool  any   = false;
-    /* Narrow, the list reaches the window's sides, its band as the bar does, and its content
-       spends the side insets; beside the drawer the page spends them (layout). */
+    /* Narrow, the list's band reaches the window's sides and its content spends the side
+       insets, which the bar keeps out of; beside the drawer the page spends them (layout). */
     RC_Insets side = chipsNav ? vp.safe : RC_LIT(RC_Insets){ 0 };
 
     st->animating = st->animating || (shown > 0.0f && shown < 1.0f);
@@ -583,7 +583,7 @@ static void layout(RC_App *app, void *userData) {
        over its last row. */
     bool        chipsNav = vp.width < 840.0f || vp.height < 480.0f;
     /* Beside the drawer the page spends the side insets, once; narrow, list_pane's content
-       does, so its indigo band runs on to the window's sides under the bar. */
+       does, so its indigo band runs on to the window's sides. */
     RC_Insets   page     = chipsNav ? RC_LIT(RC_Insets){ 0 } : vp.safe;
 
     st->now       = rcAppTime(app);
@@ -681,8 +681,8 @@ int main(void) {
        hairline's pixel out of the field's padding, so the class writes the field's own 6 px
        above the text and 10 px after it. An icon button's ink is its text color, which
        bg-current reads: under the pointer it washes in that ink at 12%. The FAB's class is
-       named too, as its string runs past the 95 bytes one cached .className holds: the accent
-       and its hover shade, and Material's elevation, deeper under the pointer. */
+       named too, so the box reads one word where it is drawn: the accent and
+       its hover shade, and Material's elevation, deeper under the pointer. */
     rcDefineClass("chip", "bg-[#eeeeee] hover:bg-[#e0e0e0] select-none");
     rcDefineClass("underlined",
                   "pl-0 pt-1.5 pr-2.5 border-0 border-b rounded-none focus:border-b-2");

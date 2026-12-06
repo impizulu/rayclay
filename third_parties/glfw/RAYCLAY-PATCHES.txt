@@ -1,12 +1,12 @@
 RayClay patches to the vendored GLFW
 ====================================
 
-This tree is GLFW 3.5.1 (include/GLFW/glfw3.h, GLFW_VERSION_*), vendored with
-the entries below applied. Each edit site in the sources carries a comment
-that starts with the marker (the words "RayClay patch", in capitals) followed
-by " - " and the entry's family name as its Marker line gives it; a block
-closes with "end RAYCLAY PATCH". A vendor bump re-applies every entry, then
-holds the markers in the tree and the entries here to the same set.
+rayclay.h's GLFW part is GLFW 3.5.1 (GLFW_VERSION_*) with the entries below
+applied, its comments removed: no edit site there carries a marker, so each
+is found by the files and functions its entry names, given as paths in
+GLFW's own source tree. An entry's Marker line names its family. A vendor
+bump re-applies every entry, then holds the edit sites and the entries here
+to the same set.
 
 1. A drag from outside the application is reported while it is over a window.
    Marker: RAYCLAY PATCH - drag-over
@@ -701,3 +701,88 @@ holds the markers in the tree and the entries here to the same set.
    50.6, libdecor 0.2.5 (gtk plugin): see
    rci_window_glfw_fit_shown in rayclay.h.
    Upstreamable as it stands.
+
+24. glfwInit maps no joystick library on Windows.
+   Marker: RAYCLAY PATCH - joystick libraries on demand
+   Upstream version: GLFW 3.5.1.
+   Files and functions:
+     src/win32_init.c         loadLibraries (the dinput8 and XInput loads,
+                              moved)
+     src/win32_joystick.c     _glfwInitJoysticksWin32 (loads them, once)
+   Reason: glfwInit loaded dinput8.dll and an XInput library (xinput1_4.dll
+   on Windows 11) for every application, though only the joystick
+   functions read them and those start the joystick API at their first call
+   (input.c's initJoysticks). RayClay has no joystick or gamepad API and calls
+   none, so every RayClay window on Windows carried both libraries and the
+   four modules they bring (coremessaging, cryptbase, devobj, inputhost):
+   measured 2026-11-27 on an i5-1135G7 with Windows 11, MSVC 19.51 Release
+   ex00_hello, two interleaved sets of three launches each, 56 -> 50 modules,
+   0.27 to 0.39 MiB of private commit and 0.96 to 1.09 MiB of working set
+   at rest, in use and at the resize peaks.
+   _glfwInitJoysticksWin32 now loads them before it creates the DirectInput
+   interface, each only while it is not loaded yet, because a failed joystick
+   init is retried at the next joystick call and must not take a reference
+   each time. _glfwTerminateWin32 frees both as before (a library never
+   loaded is a NULL handle there), and the device notification stays
+   registered at init: its handler ignores devices until joysticks start.
+
+25. glfwInit does not clear the library state it finds clear.
+   Marker: RAYCLAY PATCH - library state left untouched
+   Upstream version: GLFW 3.5.1.
+   Files and functions:
+     src/init.c               glfwInit
+   Reason: glfwInit cleared all of _glfw (143,840 bytes on Linux, most of it
+   the sixteen joystick slots' state) before it filled it, so every page of
+   it became private dirty memory in every process, though RayClay starts no
+   joystick. _glfw is already zero at every glfwInit that gets that far:
+   static storage before the first, terminate()'s own clear after every
+   glfwTerminate and every failed init that reaches the platform, and the
+   one exit before it, a platform that cannot be selected or connected (it
+   leaves the hints, the allocator and what a connect wrote), now clears it
+   there. Measured 2026-11-27 on Fedora 44 (GCC 16.2.1, RelWithDebInfo, a
+   private Xvfb, three launches each): 31 pages (124 KiB) fewer of the
+   executable's writable data present at rest, ex00_hello and
+   ex23_stocks_trader alike, the same in every launch. A program
+   reading every byte of _glfw at each of those points over six init,
+   window, joystick and terminate cycles and the X11, Wayland and invalid
+   platform failures finds it zero.
+
+26. A macOS window offers no text input context while no text field has it.
+   Marker: RAYCLAY PATCH - text context on demand
+   Upstream version: GLFW 3.5.1 (upstream's master 92dcf4ce has no input
+   method API, so its view is always a text client).
+   Files and functions:
+     src/cocoa_window.m       GLFWContentView inputContext, glfwTextContext
+                              (new), textContext (new), commitPreedit,
+                              _glfwUpdatePreeditCursorRectangleCocoa,
+                              _glfwResetPreeditTextCocoa
+   Reason: GLFW's content view is an NSTextInputClient and the key window's
+   first responder, so AppKit activated its input context in every window,
+   and macOS then started its AutoFill helper
+   (com.apple.SafariPlatformSupport.Helper, 11.0 to 12.3 MB resident, with
+   its own CPU at rest) for an application with no text field at all.
+   Measured 2026-11-27 on an M3 Pro with macOS 27.2: a bare Cocoa and Metal
+   window starts none, the same view first responder in an active
+   application starts it, and the same view answering no context starts
+   none. Entry 17 already detaches the input method while no text field has
+   the keyboard (glfwSetTextInputFocus FALSE), and keyDown: then hands keys
+   to no context. While detached the view's -inputContext now answers nil,
+   so the text system activates nothing, and the helper starts only once a
+   text field first takes the keyboard. A focus change needs no activation
+   of its own: by the end of the frame that attached the view's context
+   AppKit has made it the current one, and none by the end of the frame that
+   detached it, so a key posted from that frame's end, with no event
+   between, finds the same context current as under an explicit activate and
+   deactivate. The preedit hooks reach the view's own context through
+   textContext, because glfwSetTextInputFocus moves the flag before it calls
+   them. Key names still follow a keyboard layout switch made while no
+   context is offered: AppKit posts
+   NSTextInputContextKeyboardSelectionDidChangeNotification, which
+   cocoa_init.m observes, on HIToolbox's distributed
+   kTISNotifySelectedKeyboardInputSourceChanged also in a key window whose
+   view offers none and with no context current. A window this was never set
+   for keeps upstream's context. RayClay's GLFW host detaches every window
+   at creation, so a RayClay window with no focused field starts no helper:
+   in a small application with no text field (three launches each,
+   interleaved) the helpers it starts went from 12.7-13.0 to 2.0 MiB and its
+   process tree at rest from 48.4-48.9 to 36.5-37.6 MiB.

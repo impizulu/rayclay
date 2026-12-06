@@ -33,12 +33,14 @@
    and MARGIN taken off each side, still fills the selector's table layout, so a modal
    never shows the phone's list. Below it, or on a window too short for a modal's
    margins, the selector is the screen, and keeps SHEET_INSET off the window's edges
-   whenever it lays out as a panel. */
+   whenever it lays out as a panel. A short screen under a finger from FOOT_AT wide puts
+   the note and Browse in the panel's foot, which has room for them there. */
 enum {
     MODAL_PAD   = 20,
     SHEET_W     = FS_TABLE_AT + 2 * (MARGIN + MODAL_PAD),
     SHEET_H     = 500,
-    SHEET_INSET = 16
+    SHEET_INSET = 16,
+    FOOT_AT     = 720
 };
 
 /* The file-type list's choices. Folders always show, whichever is chosen. */
@@ -220,19 +222,31 @@ static inline void browse_answer(AppState *st) {
     }
 }
 
-/* Said where the panel starts, so it is never taken for the system's dialog. It stands at the
-   right, beside Browse, so the panel's title is the first thing at the left. */
-static inline void own_picker_note(AppState *st) {
-    RC_Style s = rcGetStyle();
+/* Said beside Browse, so the panel is never taken for the system's dialog. */
+static inline void own_picker_controls(AppState *st) {
+    rcTextL("Files this app keeps.", .color = rcGetStyle().textMuted, .size = 13);
+    if (!st->noDialog
+        && rcButton("browse_panel", PLATFORM_BROWSE_LABEL, .disabled = st->browse != 0,
+                    .className = FS_CONTROL(""), .leadingIcon = rcIconHardDrive))
+        browse(st);
+}
 
+/* The two in a row over the panel, at its right. A modal's row is its header, as an open
+   panel's is: @p titled puts the title at its left, and the selector then draws none of its
+   own (FileSelector.titled). */
+static inline void own_picker_note(AppState *st, bool titled) {
     rcRow(.gap = 12, .pb = 12, .align = "cl", .w = "grow") {
+        if (titled)
+            rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE),
+                    .color = rcGetStyle().text);
         rcSpacer() {}
-        rcTextL("Files this app keeps.", .color = s.textMuted, .size = 13);
-        if (!st->noDialog
-            && rcButton("browse_panel", PLATFORM_BROWSE_LABEL, .disabled = st->browse != 0,
-                        .className = FS_CONTROL(""), .leadingIcon = rcIconHardDrive))
-            browse(st);
+        own_picker_controls(st);
     }
+}
+
+/* The two in the panel's foot, after its lists (FileSelector.accessory). */
+static inline void own_picker_foot(void *user) {
+    rcRow(.gap = 12, .pl = 4, .align = "cl") { own_picker_controls((AppState *)user); }
 }
 
 /* ---- The page ---- */
@@ -244,7 +258,7 @@ static inline void top_bar(AppState *st, bool name, RC_Insets safe) {
     RC_Style s = rcGetStyle();
 
     rcRow(.gap = 12, .pt = safe.top, .pl = 16 + safe.left, .pr = 16 + safe.right, .align = "cl",
-          .w = "grow", .hType = RC_PX(BAR_H + safe.top),
+          .w = "grow", .hType = RC_PX((float)BAR_H + safe.top),
           .className = "bg-surface border-b border-border") {
         rcBox(.bg = s.primary, .align = "cc", .borderRadius = "all-md", .wType = RC_PX(28),
               .hType = RC_PX(28)) {
@@ -417,7 +431,8 @@ static inline void narrow_footer(RC_App *app, AppState *st, RC_Insets safe) {
         if (st->opened[st->current].infoOk)
             rcText(fs_size_text(rcAppArena(app), st->opened[st->current].info.size),
                    .color = s.textMuted, .size = 13, .wrap = "n");
-        if (rcButton("close_file", "", .className = FS_CONTROL(""), .leadingIcon = rcIconX))
+        if (rcButton("close_file", "", .className = FS_CONTROL(""), .variant = RC_BTN_GHOST,
+                     .leadingIcon = rcIconX))
             st->closing = true;
     }
 }
@@ -429,6 +444,10 @@ static inline void layout(RC_App *app, void *userData) {
     float       w       = vp.width - safe.left - safe.right;
     float       h       = vp.height - safe.top - safe.bottom;
     bool        sheet   = w < (float)SHEET_W || h < (float)SHEET_H;
+    /* A finger's rows and controls are 44 px, so on a short screen (a phone on its side) a
+       band of its own for the note and Browse would leave the list under two rows: they sit in
+       the panel's foot instead, where it has room for them (FOOT_AT). */
+    bool        foot    = h < (float)SHEET_H && w >= (float)FOOT_AT && rcPointerIsCoarse();
     /* The screen ends where a soft keyboard begins, so the selector's buttons stay
        above it while the search is being typed in. */
     float       bottom  = safe.bottom > vp.keyboard.bottom ? safe.bottom : vp.keyboard.bottom;
@@ -448,11 +467,18 @@ static inline void layout(RC_App *app, void *userData) {
     if (sheet && st->picker.open) {
         /* THE PHONE'S SHEET: the selector is the screen. It hides itself on Cancel,
            on Android's Back and on a pick, and the page is back. */
-        st->picker.inset = SHEET_INSET;
+        st->picker.inset         = SHEET_INSET;
+        st->picker.titled        = false;
+        st->picker.accessory     = foot ? own_picker_foot : NULL;
+        st->picker.accessoryUser = st;
         rcColumn(.id = "root", .bg = rcGetStyle().surface, .pt = safe.top,
                  .pb = (float)bottom, .pl = safe.left, .pr = safe.right,
                  .w = "grow", .h = "grow") {
-            rcColumn(.pt = SHEET_INSET, .px = SHEET_INSET, .w = "grow") { own_picker_note(st); }
+            if (!foot) {
+                rcColumn(.pt = SHEET_INSET, .px = SHEET_INSET, .w = "grow") {
+                    own_picker_note(st, false);
+                }
+            }
             picked = file_selector(app, &st->picker, st->picked, (int)sizeof st->picked);
         }
     } else {
@@ -486,10 +512,12 @@ static inline void layout(RC_App *app, void *userData) {
                Open, from start() or back from the sheet): typing goes there anyway, and Enter
                and the up and down arrows still reach the list. */
             if (!st->panelUp) rcSetFocus("fs_filter");
-            st->picker.inset = 0.0f;
+            st->picker.inset     = 0.0f;
+            st->picker.titled    = true;
+            st->picker.accessory = NULL;
             rcColumn(.wType = RC_PX(pw < (float)PANEL_W ? pw : (float)PANEL_W),
                      .hType = RC_PX(ph < (float)PANEL_H ? ph : (float)PANEL_H)) {
-                own_picker_note(st);
+                own_picker_note(st, true);
                 picked = file_selector(app, &st->picker, st->picked, (int)sizeof st->picked);
             }
             rcEndModal();

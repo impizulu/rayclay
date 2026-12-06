@@ -36,6 +36,9 @@ file (`C_EXTENSIONS ON`; under Metal, a `.m` without `-fobjc-arc`) holding only:
 #include "rayclay.h"
 ```
 
+Without RayClay's CMake, GLFW needs a second such file defining `RAYCLAY_GLFW_IMPLEMENTATION`
+(macOS: a `.m` without ARC).
+
 C++ needs C++20, which linking RayClay sets when `project()` names CXX, and designated
 initializers in declaration order.
 
@@ -60,20 +63,18 @@ static void layout(RC_App *app, void *user) {
 ```
 
 `rcAppOpenWindow` returns a record: read `rcWindowState`. The user's close (the X, Alt+F4, Cmd+Q,
-the titlebar's close chip, a Windows log-off) asks first, unlike `rcAppRequestClose(app)` and a stop
-signal: the app's event handler hears `RC_APP_EVENT_CLOSE_REQUESTED`, and
-`rcWindowCancelClose(rcAppMainWindow(app))` keeps the app open while you ask "Save changes?"; a child's own close asks its
-`stateCallback` with `RC_WINDOW_CLOSING`. Wayland refuses window placement, always-on-top and
-taskbar hiding; give every window there the same kind of `.frame` (the OS's, or RayClay's).
+Windows log-off) asks first, unlike `rcAppRequestClose(app)` and a stop signal: the event handler
+hears `RC_APP_EVENT_CLOSE_REQUESTED`, and `rcWindowCancelClose(rcAppMainWindow(app))` keeps the app
+open while you ask "Save changes?"; a child's close asks its `stateCallback` with
+`RC_WINDOW_CLOSING`. Wayland refuses window placement, always-on-top and taskbar hiding; give every
+window there one kind of `.frame` (the OS's, or RayClay's).
 
-`RC_AppOptions.frame = RC_WINDOW_FRAME_TITLEBAR` swaps the system frame (a Mac's traffic lights
-too) for RayClay's titlebar, its controls at the right unless `titlebar.controlsLeft`.
-`titlebar.className` styles the band and its title, which follows `rcWindowSetTitle` unless
-`titlebar.title` is set. With `RC_WINDOW_FRAME_NONE` you draw the band: `titlebar.height` tall
-inside `rcUnzoomed()`, tagged `.id = RC_ID_WINDOW_DRAG`, holding `rcWindowControls()`, with
-`.noDrag` on your widgets in it. `iconBytes` or
-`iconPath` sets the taskbar, window or Dock icon; Wayland desktops mostly use the installed
-`.desktop` file's.
+`RC_AppOptions.frame = RC_WINDOW_FRAME_TITLEBAR` swaps the system frame for RayClay's titlebar, its
+controls at the right unless `titlebar.controlsLeft`. `titlebar.className` styles the band and its
+title, which follows `rcWindowSetTitle` unless `titlebar.title` is set. With `RC_WINDOW_FRAME_NONE`
+you draw the band: `titlebar.height` tall inside `rcUnzoomed()`, tagged `.id = RC_ID_WINDOW_DRAG`,
+holding `rcWindowControls()`, with `.noDrag` on your widgets in it. `iconBytes` or `iconPath` sets
+the taskbar, window or Dock icon; Wayland desktops mostly use the installed `.desktop` file's.
 
 ## What each system needs
 
@@ -85,22 +86,23 @@ inside `rcUnzoomed()`, tagged `.id = RC_ID_WINDOW_DRAG`, holding `rcWindowContro
   later (unset, the build Mac's own).
 - Windows: MSVC or MinGW-w64; `rcFetch` and `rcWebSocket` need Windows 8.1.
 
-Linux networking builds only for x86-64 with GCC or Clang. When the configure prints
-`rayclay_netprofile: not built`, a program calling `rcFetch`, `rcWebSocket` or `rcUpdateCheck` needs
-`RC_NO_NET` on its target, set under `if(NOT TARGET rayclay_netprofile)`. From macOS 15.4
-a program with no Info.plist is refused plain `http://` to a public or `.localhost` name
-(`localhost` passes): use https, or embed an Info.plist allowing the host. `rcMediaOpen` plays
-through the system player on macOS and Windows 8+ (H.264/AAC MP4, MP3, M4A, WAV; a Windows N edition needs
-its Media Feature Pack). Linux plays files, not URLs: WAV, MP3, FLAC, Ogg Vorbis and WebM (8-bit
-VP8 or VP9 with Opus). For a video every desktop plays, open the MP4 with `.alt` naming its WebM.
+Linux networking builds only for x86-64 with GCC or Clang. If configure prints `rayclay_netprofile:
+not built`, a program calling `rcFetch`, `rcWebSocket` or `rcUpdateCheck` sets `RC_NO_NET` on its
+target under `if(NOT TARGET rayclay_netprofile)`. From macOS 15.4 a program with no Info.plist is
+refused plain `http://` to a public or `.localhost` name (`localhost` passes): use https, or embed
+an Info.plist allowing the host. `rcMediaOpen` plays through the system player on macOS and Windows
+8+ (H.264/AAC MP4, MP3, M4A, WAV; a Windows N edition needs its Media Feature Pack). Linux plays
+files, not URLs: WAV, MP3, FLAC, Ogg Vorbis and WebM (8-bit VP8 or VP9 with Opus). For a video every
+desktop plays, open the MP4 with `.alt` naming its WebM.
 
 A relative path reads the working directory, then the executable's folder or a Mac bundle's
 `Contents/Resources`. To ship a Windows app without its console, set `WIN32_EXECUTABLE ON` on
 `myapp`, and with MSVC link `/ENTRY:mainCRTStartup`. There, and in a Mac app opened from Finder,
-stderr reaches no one: keep diagnostics with `rcSetLogSink`. From Windows 10 1903, linking
-`rayclay` makes the process code page UTF-8, so `fopen` and `argv` take RayClay's paths; a MinGW
-app embedding its own manifest opts out with target property `RC_NO_UTF8_MANIFEST`. On macOS, a C
-app whose plugins link against it, that calls `dlsym` on itself or that passes its own
+stderr reaches no one: keep diagnostics with `rcSetLogSink`. For a Mac `.app`, add `MACOSX_BUNDLE`
+to `add_executable`; an icon its Info.plist names replaces RayClay's Dock icon. From Windows 10
+1903, linking `rayclay` makes the process code page UTF-8, so `fopen` and `argv` take RayClay's
+paths; a MinGW app embedding its own manifest opts out with target property `RC_NO_UTF8_MANIFEST`.
+On macOS, a C app whose plugins link against it, that calls `dlsym` on itself or that passes its own
 `-exported_symbols_list` sets target property `ENABLE_EXPORTS ON`.
 
 `rcUpdateCheck` reads a manifest you host and sign with `rc-update-publish.py` (beside ex13).
@@ -119,14 +121,17 @@ It runs on Linux, macOS, Windows and the web, and builds for Android and iOS.
 | `rayclay::json` | Base, JSON |
 | `rayclay::net` | Base, networking |
 
+`rayclay.h` declares the whole library: a GUI call, `rcStringFromCStr`, a process or machine call,
+or one into an unlinked target compiles but fails to link.
+
 Without CMake, define `RAYCLAY_NO_GUI` beside `RAYCLAY_IMPLEMENTATION`. On Android a relative path
 reads the working directory only, not `assets/`, and your loop lends networking the process's
 `JavaVM *` (never a `JNIEnv *`) with `rcFetchAttach(.javaVm = vm)` on the thread that calls
 `rcFetch`, before its first request.
 
-Wait for an answer with `rcFetchWait`, and call `rcFetchShutdown()` before the program ends:
-`while (rcFetchResult(t).state == RC_FETCH_PENDING && rcFetchWait(10) >= 0) {}`. On the web it
-returns -1 at once: return to the browser instead.
+Wait for an answer with `rcFetchWait`; call `rcFetchShutdown()` before exiting: `while
+(rcFetchResult(t).state == RC_FETCH_PENDING && rcFetchWait(10) >= 0) {}`. On the web it returns -1
+at once: return to the browser.
 
 ## Headless and CI runs
 
@@ -139,7 +144,7 @@ RAYCLAY_FIXED_DT=0.016 ./build/myapp            # rcAppTime advances per frame, 
 RAYCLAY_SAFE_INSETS=44,0,34,0 ./build/myapp     # top,right,bottom,left, to try a phone's insets
 ```
 
-A test reads `rcGetElementBox` and posts input with OS tools (`xdotool`).
+A test reads `rcGetElementBox`, then `rcInjectPointer`, `rcInjectKey` and `rcInjectText` post input.
 
 With no display `rcRunApp` returns 1. RayClay logs mistakes and runs on, so fail a run
 on its warnings (the window system's excepted):

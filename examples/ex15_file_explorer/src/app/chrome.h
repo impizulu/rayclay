@@ -270,7 +270,7 @@ static inline void toolbar(AppState *st, const Shell *s) {
 
     rcUnzoomed() {
         rcRow(.id = RC_ID_WINDOW_DRAG, .bg = ui.barBg, .align = "cl", .w = "grow",
-              .hType = RC_PX(BAR_H + safe.top)) {
+              .hType = RC_PX((float)BAR_H + safe.top)) {
             if (s->sidebar) {
                 rcBox(.bg = ui.sidebarBg, .h = "grow",
                       .wType = RC_PX((float)SIDE_W * s->zoom + safe.left)) {}

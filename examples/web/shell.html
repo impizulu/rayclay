@@ -130,7 +130,7 @@
         rcBootFail(e && e.reason && e.reason.message ? String(e.reason.message) : '');
       });
 
-      // A lost WebGL context is fatal in v1.0: RayClay frees CPU-side image
+      // A lost WebGL context is fatal in v1.1: RayClay frees CPU-side image
       // pixels after GPU upload and never re-runs sg_setup, so its resources
       // cannot be rebuilt (context restore is not handled; supporting it means
       // preventDefault() + a 'webglcontextrestored' handler). Without

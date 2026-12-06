@@ -971,7 +971,8 @@ static void rail(bool compact) {
             rail_nav();
         }
         rcScrollbar("nav");
-        rcColumn(.gap = 10, .p = 16, .w = "grow", .className = "border-t border-border") {
+        rcColumn(.gap = 10, .p = 16, .pb = 16.0f + rcViewport().safe.bottom, .w = "grow",
+                 .className = "border-t border-border") {
             rcTextL("Appearance", .font = rcFontSemibold(13.0f));
             rcRow(.gap = 8, .align = "cl") {
                 for (int i = 0; i < 5; i++) {
@@ -1110,7 +1111,8 @@ static void page(bool compact) {
         st.jump = -1;
     }
     rcBox(.w = "grow", .h = "grow") {
-        rcColumn(.id = "page", .gap = GAP, .p = pad, .scroll = "v", .w = "grow", .h = "grow") {
+        rcColumn(.id = "page", .gap = GAP, .p = pad, .pb = pad + v.safe.bottom, .scroll = "v",
+                 .w = "grow", .h = "grow") {
             rcColumn(.gap = 4, .pb = 8) {
                 rcTextC(st.query[0] ? "Search results" : PAGES[st.page].name,
                         .font = rcFontSemibold(24.0f));
@@ -1159,7 +1161,9 @@ static void layout(RC_App *app, void *userData) {
     bool compact = v.width < 760.0f || v.height < 440.0f;   /* a phone either way up */
 
     (void)userData;
-    rcColumn(.bg = s->background, .pt = v.safe.top, .pb = v.safe.bottom,
+    /* No bottom inset here: the page and the rail run to the screen's foot, under a phone's home
+       indicator, and each pads its own end clear of it. */
+    rcColumn(.bg = s->background, .pt = v.safe.top,
              .pl = v.safe.left, .pr = v.safe.right, .w = "grow", .h = "grow") {
         /* Unzoomed, the band keeps the on-screen height the OS drag strip was given. */
         rcUnzoomed() { band(compact); }

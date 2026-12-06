@@ -4,14 +4,15 @@
 
 **Android.** Copy `third_parties/SDL3/android-project`, then RayClay's `mobile/android` over it
 once: its manifest is SDL's with `org.rayclay.RCActivity` as the activity and
-`android:glEsVersion="0x00030000"`, its `mipmap-*` folders are the RayClay launcher icon (put
-yours there), and `RCActivity.java` and `RayClayMedia.java` land in `java/org/rayclay/`, beside
-SDL's Java in `java/org/libsdl/app/`; an app with its own manifest copies only `app/src/main/res`
-and `app/src/main/java`. `app/jni/CMakeLists.txt` becomes yours:
+`android:glEsVersion="0x00030000"`, its `app/build.gradle` targets API 36, which Google Play
+requires, its `mipmap-*` folders are the RayClay launcher icon (put yours there), and
+`RCActivity.java` and `RayClayMedia.java` land in `java/org/rayclay/`, beside SDL's
+`java/org/libsdl/app/`; an app with its own manifest copies only `app/src/main/res` and
+`app/src/main/java` and targets API 36 itself. `app/jni/CMakeLists.txt` becomes yours:
 `add_subdirectory(<RayClay> rayclay)`, then `add_library(main SHARED ...)` linked to `rayclay`.
-Recopy both Java folders at each RayClay update (a mismatched `SDLActivity.java` stops the app at
-launch), or have `app/build.gradle` copy them each build (then delete the project's
-`java/org/libsdl` and `java/org/rayclay`):
+Recopy both Java folders at each RayClay update (a mismatched `SDLActivity.java` fails at launch),
+or have `app/build.gradle` copy them each build (then delete the project's `java/org/libsdl` and
+`java/org/rayclay`):
 
 ```groovy
 def rayclayDir = rootProject.file("vendor/rayclay")   // where you unpacked RayClay
@@ -29,24 +30,25 @@ tasks.named("preBuild") { dependsOn("copyRayClayJava") }
 
 Build with JDK 17 or 21: `sh gradlew -PBUILD_WITH_CMAKE assembleDebug`. Under R8, add
 `third_parties/SDL3/android-project/app/proguard-rules.pro` and keep both `org.rayclay` classes
-whole. A relative path also reads the APK's `assets/` (`rcMediaOpen` needs it uncompressed).
-`adb logcat --pid=$(adb shell pidof -s <package>)` shows the app's log. To set a `RAYCLAY_*`
-variable, an `RCActivity` subclass calls `android.system.Os.setenv` before `super.onCreate`.
+whole. A relative path also reads the APK's `assets/` (`rcMediaOpen` needs it uncompressed). `adb
+logcat --pid=$(adb shell pidof -s <package>)` shows the app's log. A crash backtrace from the
+stripped `libmain.so` names no RayClay function: pipe it to `ndk-stack -sym` with the unstripped
+one's folder under `app/build/intermediates`. To set a `RAYCLAY_*` variable, an `RCActivity`
+subclass calls `android.system.Os.setenv` before `super.onCreate`.
 
 **iOS.** Configure (CMake 3.24+) with `cmake -G Xcode -DCMAKE_SYSTEM_NAME=iOS`
 `-DCMAKE_OSX_DEPLOYMENT_TARGET=17.0`, build `add_executable(myapp MACOSX_BUNDLE ...)`, set its
 `MACOSX_BUNDLE_GUI_IDENTIFIER`, `XCODE_ATTRIBUTE_PRODUCT_BUNDLE_IDENTIFIER` (same id),
 `MACOSX_BUNDLE_BUNDLE_NAME`, `MACOSX_BUNDLE_BUNDLE_VERSION` and
-`MACOSX_BUNDLE_SHORT_VERSION_STRING`, call `rc_ios_app(myapp)` and sign in Xcode or, with the
-team's account there, pass `-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE=Automatic`
-`-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=<team>` too, then
-`cmake --build <build> -- -allowProvisioningUpdates`. `rc_ios_app` fills
-`mobile/ios/Info.plist.in` and adds RayClay's icon; off iOS it does nothing.
-`rc_ios_app(myapp ICONS <dir>)` packages PNGs named like the template's. A target's own
-`MACOSX_BUNDLE_INFO_PLIST` stays: start it from the template, whose `UILaunchScreen` stops
-letterboxing. App Store builds add `PrivacyInfo.xcprivacy` declaring the file timestamp and system
-boot time API categories. Relative paths read the bundle. On an iPhone 15, Metal, the default, uses
-under half the in-use memory of OpenGL ES 3 (`-DRC_GFX_BACKEND=gl`).
+`MACOSX_BUNDLE_SHORT_VERSION_STRING`, call `rc_ios_app(myapp)` and sign in Xcode or, with the team's
+account there, pass `-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE=Automatic`
+`-DCMAKE_XCODE_ATTRIBUTE_DEVELOPMENT_TEAM=<team>` too, then `cmake --build <build> --
+-allowProvisioningUpdates`. `rc_ios_app` fills `mobile/ios/Info.plist.in` and adds RayClay's icon;
+off iOS it does nothing. `rc_ios_app(myapp ICONS <dir>)` packages PNGs named like the template's. A
+target's own `MACOSX_BUNDLE_INFO_PLIST` stays: start it from the template, whose `UILaunchScreen`
+stops letterboxing. App Store builds add `PrivacyInfo.xcprivacy` declaring the file timestamp and
+system boot time API categories. Relative paths read the bundle. A C app exports nothing with
+`XCODE_ATTRIBUTE_LD_EXPORT_SYMBOLS NO`, unless an XCTest bundle loads it.
 
 **Both.** Phones take the launcher icon from the app package, never `.iconBytes`. SDL calls
 a phone's `main(int argc, char *argv[])`; include `<SDL3/SDL_main.h>`:
@@ -82,10 +84,10 @@ int main(int argc, char *argv[]) {
 
 ## Screen and lifecycle
 
-- **Orientation.** `.orientation` applies once the window opens, so also declare a lock where the
-  phone reads it at launch, or the app starts as held and turns: Android's
-  `android:screenOrientation="portrait"` or `"userLandscape"`; iOS's
-  `rc_ios_app(myapp ORIENTATION portrait)` or `landscape`.
+- **Orientation.** `.orientation` applies once the window opens, so also declare a lock the phone
+  reads at launch, or the app starts as held and turns: Android's
+  `android:screenOrientation="portrait"` or `"userLandscape"`; iOS's `rc_ios_app(myapp ORIENTATION
+  portrait)` or `landscape`.
 - **Safe area.** Spend `rcViewport().safe` once, at the root; a scrolling root spends the bottom
   inset at its content's end, like `env(safe-area-inset-bottom)`.
 - **Status bar.** Its icons, and Android's navigation bar's, follow the colors under them; over a
@@ -97,9 +99,10 @@ int main(int argc, char *argv[]) {
   `rcViewport().keyboard.bottom`. Leave the manifest's soft input mode unset: `RCActivity` sets
   `adjustResize`. An input method's text shows on iOS once committed, on Android as typed text.
 - **Finger sizes.** Under a coarse pointer, buttons, menu items, combos and their rows, fields and
-  the rows of checkboxes, radios and toggles are at least 44 px tall. A `min-h-*` in the control's
-  `.className` (`.itemClassName` for a combo's rows) replaces that floor; an `h-*` is exact. On a
-  checkbox, radio or toggle `min-h-*` sizes the row and `h-*` or `size-*` the box.
+  the rows of checkboxes, radios, toggles and sliders are at least 44 px tall. A `min-h-*` in the
+  control's `.className` (`.itemClassName` for a combo's rows) replaces that floor; an `h-*` is
+  exact. On a checkbox, radio, toggle or slider `min-h-*` sizes the row; `h-*` or `size-*` the box,
+  `h-*` a slider's track.
 - **Drags.** A finger dragging in a `.scroll` box pans it, canceling the press; a handle you drag
   yourself keeps the finger with `.captureTouch = RC_TOUCH_AXIS_X` (`_Y`, `_BOTH`).
 - **Back.** Android's Back arrives as `RC_KEY_ESCAPE`: it closes an open dialog, combo or menu or
@@ -107,14 +110,15 @@ int main(int argc, char *argv[]) {
   Read Escape only where Back does something; `rcKeyPressedOn(id, RC_KEY_ESCAPE)` owns Back only
   while that stop holds focus.
 - **Background.** Save on `RC_APP_EVENT_SUSPENDED` (`rcSetAppEventHandler`):
-  `RC_APP_EVENT_TERMINATING` is not guaranteed.
+  `RC_APP_EVENT_TERMINATING` is not guaranteed. Media pauses there, or as headphones go
+  (`RC_APP_EVENT_AUDIO_OUTPUT_LOST`), until `rcMediaPlay`.
 - **Storage.** `rcAppDataPath` is backed up (iCloud, Android's Auto Backup); keep re-downloadable
   media in `rcAppCachePath`, which neither backs up and either may empty.
 - **Sound on iOS.** The audio session is Playback while audible media plays, else Ambient; to set
   your own category, call `rcAudioSession(RC_AUDIO_SESSION_APP)` before the first `rcMediaPlay`.
 - **Deep links.** Declare the scheme (an intent filter on the activity, `CFBundleURLTypes` on iOS)
-  and poll `rcFileDialogPoll(RC_FILE_DIALOG_OPENED_BY_OS)` each frame: its `paths` hold the URL as
-  the system gave it, at launch or later (on iOS, a file URL's path).
+  and poll `rcFileDialogPoll(RC_FILE_DIALOG_OPENED_BY_OS)` each frame: its `paths` hold the URL
+  verbatim, at launch or later (on iOS, a file URL's path).
 - **Networking.** On Android declare `android.permission.INTERNET` and build `arm64-v8a` alone (NDK
   r28+, `minSdk` 21+). Plain `http://` fails `SECURITY` unless Android's network security config or
   iOS's App Transport Security allows its host; that config also trusts a named test CA. On iOS a

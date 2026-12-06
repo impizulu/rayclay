@@ -1109,14 +1109,14 @@ static inline void minimap_row(const Doc *d, int ln) {
             bool blank = true;
             int  i;
 
-            for (i = a; i < b; i++)
-                blank = blank && is_blank(s[i]);
+            for (i = a; i < b && blank; i++)
+                blank = is_blank(s[i]);
             while (tk + 1 < l.n && toks[tk + 1].end - toks[tk + 1].start < 2) {
                 tk++;
                 b = toks[tk].end;
             }
             rcBox(.bg = blank ? RC_UNSET_COLOR : rcWithAlpha(t->syntax[kind], 0.59f),
-                  .wType = RC_PX((float)(b - a) * MINI_CELL), .hType = RC_PX(2)) {}
+                  .wType = RC_PX((float)(b - a) * (float)MINI_CELL), .hType = RC_PX(2)) {}
         }
     }
 }

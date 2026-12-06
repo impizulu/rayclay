@@ -115,15 +115,17 @@ static inline void columns_tip(int count, RC_Arena *a) {
    each heading stays over its column. The Name heading's label stands over the rows' icons,
    which a short row sets past its inset and triangle and a tall row past its padding alone.
    @p side holds the safe insets at the view's sides: the band runs into them and pads its
-   headings by them, as the rows' box pads the rows. */
+   headings by them, as the rows' box pads the rows. A finger's list has no header, as a
+   phone's Files app has none: the toolbar's Sort menu sorts, and the rows take the room. */
 static inline void list_header(AppState *st, uint64_t hidden, bool tall, RC_Arena *a,
                                RC_Insets side) {
-    bool band  = !finger() && rcGetScrollInfo("list").maxOffsetY > 0.0f;
+    bool band  = rcGetScrollInfo("list").maxOffsetY > 0.0f;
     int  count = 0, k;
 
+    if (finger()) return;
     for (k = 1; k < 4; k++) count += (int)(hidden >> k & 1u);
     rcRow(.bg = ui.barBg, .pl = 8 + side.left, .pr = (float)(band ? 20 : 8) + side.right,
-          .align = "cl", .w = "grow", .hType = RC_PX(finger() ? HIT : 26)) {
+          .align = "cl", .w = "grow", .hType = RC_PX(26)) {
         rcRow(.pl = (float)(tall ? 2 : 16), .w = "grow", .h = "grow") {
             list_heading(st, "sort_name", "Name", SORT_NAME, 0, false);
             if (count) columns_tip(count, a);

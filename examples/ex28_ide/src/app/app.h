@@ -543,7 +543,7 @@ static inline void about_dialog(AppState *st) {
                 label("RayClay IDE", SZ_HEAD, t->bright);
                 rcText(rcFormat(st->arena,
                                 "RayClay %s. One C source for desktop, mobile, and the web.",
-                                RC_VERSION),
+                                RC_VERSION_SHORT),
                        .color = t->text, .size = SZ_UI, .select = RC_SELECT_NONE);
                 rcText(rcFormat(st->arena, "%d files in %s, %d open.", st->ws.files,
                                 st->ws.rootName, st->nDocs),

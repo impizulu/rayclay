@@ -998,7 +998,7 @@ static GalBandInk band_ink(const GalFrame *f) {
     GalBandInk b;
     if (f->over) {
         b.ink = RC_WHITE;
-        b.muted = rcWithAlpha(RC_WHITE, 0.843f);
+        b.muted = rcWithAlpha(RC_WHITE, 0.92f);
         b.fill = "glass";
         b.hover = "glass-hover";
         b.button = "glass glass-hover";
@@ -1119,7 +1119,7 @@ static void wall_band(AppState *st, const GalFrame *f) {
 
     if (f->over) {
         rcBox(.id = "band_scrim", .w = "grow", .hType = RC_PX(f->bandH + f->bandFoot),
-              .gradient = { .from = rcWithAlpha(RC_BLACK, 0.51f), .to = rcWithAlpha(RC_BLACK, 0),
+              .gradient = { .from = rcWithAlpha(RC_BLACK, 0.66f), .to = rcWithAlpha(RC_BLACK, 0),
                             .dir = "v" },
               .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                             .element = RC_ANCHOR_TOP_LEFT, .zIndex = 2,

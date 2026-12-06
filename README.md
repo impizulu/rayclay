@@ -2,6 +2,8 @@
 
 **Make the world a better place and build your JavaScript application in C.**
 
+![One RayClay app running on Linux, macOS, Windows, Android, iOS and the web](docs/rayclay-showcase.webp)
+
 RayClay aims to be the most developer-friendly framework for creating native desktop and mobile applications. It handles all the DIY aspects of C for you while retaining all the performance benefits of using a low-level programming language.
 
 **Why not use React Native or Electron?** Because your users can feel when an app is 10x more responsive, or when their device is almost out of memory and your app is the only process not lagging, or when the install size is 1 MB instead of 100 MB. The user experience is straight up better. The lure of popular JavaScript frameworks is the developer experience; it's so much easier to ship something fast. And it is undeniable that the unholy trinity (HTML, CSS, JS) produces some beautiful UIs that are tricky to replicate in lower-level languages. Enter RayClay.

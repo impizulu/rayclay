@@ -252,7 +252,7 @@ static int format_x(double v, char *out, int cap, void *user) {
                                             "Aug", "Sep", "Oct", "Nov", "Dec" };
     const AppState *st   = (const AppState *)user;
     const double    days = st->range == RANGE_24H ? 1.0 : (st->range == RANGE_7D ? 7.0 : 30.0);
-    const double    at   = st->endsAt - (POINTS - 1 - v) * days * 86400.0 / POINTS;
+    const double    at   = st->endsAt - (POINTS - 1 - v) * days * 86400.0 / (double)POINTS;
     RC_LocalTime    t;
 
     if (st->endsAt <= 0.0 || !rcLocalTime(at, &t)) return -1;   /* -1: the built-in text */
@@ -573,9 +573,9 @@ static void deploy_columns(uint64_t cut, const char *const *cells, bool table) {
     }
 }
 
-/* The values' separator, a middle dot with a no-break space after it: a line that wraps
-   breaks before a dot, so a dot never ends a line. */
-#define SEP " \xc2\xb7\xc2\xa0"
+/* The values' separator, a middle dot with a no-break space before it: a line that wraps
+   breaks after a dot, so a dot never starts a line, where it would read as a bullet. */
+#define SEP "\xc2\xa0\xc2\xb7 "
 
 /* One deployment as a list row, as Vercel's: its status, the message and under it what names
    the build, plus every column the width could not hold, so nothing is lost to a narrow

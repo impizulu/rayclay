@@ -1,6 +1,6 @@
 # RayClay API
 
-> **v1.0.x quick reference card**: every public symbol, one line each.
+> **v1.1.x quick reference card**: every public symbol.
 
 Guides: [getting-started.md](getting-started.md), [ui.md](ui.md), [desktop.md](desktop.md),
 [mobile.md](mobile.md), [web.md](web.md).
@@ -142,7 +142,7 @@ rcVirtualList(row, containerId, count, rowHeight, ...) { }             // Loop o
 // Controls
 bool rcButton(const char *id, const char *label, ...);                           // Button; true when clicked
 bool rcCheckbox(const char *id, const char *label, bool *value, ...);            // Checkbox; true when changed
-bool rcToggle(const char *id, const char *label, bool *value, ...);  // Switch, its label before it; true when changed
+bool rcToggle(const char *id, const char *label, bool *value, ...);              // Switch, its label before it; true when changed
 bool rcSlider(const char *id, float *value, float min, float max, ...);          // Slider; true when changed
 bool rcRadio(const char *id, const char *label, int *selected, int index, ...);  // Radio option; true when chosen
 bool rcCombo(const char *id, int *selected, const char *const *items, int count, ...);  // Dropdown; true when changed
@@ -195,9 +195,12 @@ void rcSetCursor(RC_Cursor cursor);      // Set cursor this frame
 
 // Pointer and keyboard
 RC_Vec2 rcPointer(void);                          // Pointer position; reading it draws every move
-bool rcPointerDown(RC_PointerButton button);      // Check button is held
+bool rcPointerDown(RC_PointerButton button);      // Check button is held; true asks a frame
 bool rcPointerPressed(RC_PointerButton button);   // Check button went down
 bool rcPointerReleased(RC_PointerButton button);  // Check button went up
+bool rcInjectPointer(RC_Vec2 at, RC_PointerButton button, bool down);  // Test: move, press, release
+bool rcInjectKey(RC_Key key, bool down);          // Test: key down or up
+bool rcInjectText(const char *utf8);              // Test: type text
 bool rcPointerIsCoarse(void);                     // Check pointer is a finger
 RC_Vec2 rcWheelDelta(void);                       // Wheel notches: +y down, +x right
 bool rcKeyDown(RC_Key key);                       // Check key is held
@@ -275,8 +278,9 @@ const RC_Style *rcGetStylePtr(void);  // Borrow active theme
 ## module: platform
 
 ```c
-void rcSetAppEventHandler(RC_AppEventCallback handler, void *userData);   // Watch lifecycle events
-RC_ColorScheme rcPreferredColorScheme(void);                          // Light or dark preference
+void rcSetAppEventHandler(RC_AppEventCallback handler, void *userData);   // Lifecycle events
+RC_ColorScheme rcPreferredColorScheme(void);                          // Light or dark
+float rcPreferredTextScale(void);                                     // User's text size, 1 = default
 int rcPreferredLocales(const char **tags, int max);                   // User's languages; take the first you have
 RC_Viewport rcViewport(void);                                         // Viewport and breakpoint
 RC_Insets rcGetSafeAreaInsets(void);                                  // Safe area, window px
@@ -297,7 +301,7 @@ RC_FileStatus rcSaveFile(const char *path, const void *bytes, size_t length, uns
 RC_FileStatus rcPathInfo(const char *path, RC_PathInfo *out);                     // File info
 RC_FileStatus rcMakeDirectory(const char *path, unsigned flags);                  // Make folder
 RC_FileStatus rcRemovePath(const char *path, unsigned flags);                     // Remove file or folder
-RC_FileStatus rcListDirectory(const char *path, RC_DirectoryEntryCallback callback, void *userData);  // List folder
+RC_FileStatus rcListDirectory(const char *path, RC_DirectoryEntryCallback callback, void *userData);  // List folder, unsorted
 const char *rcAppDataPath(const char *org, const char *app);                      // App data folder
 RC_SaveCheckpoint rcSaveCheckpoint(void);                                         // Mark saves so far
 RC_SaveStatus rcSavePoll(RC_SaveCheckpoint checkpoint);                           // Check they are stored
@@ -372,7 +376,7 @@ double rcMediaNextDeadline(void);                     // Seconds until update
 void rcMediaShutdown(void);                           // Close all media
 
 // Sounds
-RC_Sound rcLoadSound(const char *path);                         // Load sound file
+RC_Sound rcLoadSound(const char *path);                         // Load WAV file
 RC_Sound rcLoadSoundFromMemory(const void *bytes, size_t len);  // Same, from memory
 RC_Voice rcPlaySound(RC_Sound sound, float volume, ...);        // Play sound
 RC_MediaInfo rcSoundRead(RC_Sound sound);                       // Sound state
@@ -399,7 +403,7 @@ RC_String rcJsonKey(RC_Json v, int i);                                        //
 const char *rcJsonString(RC_Json v, const char *path, const char *fallback);  // String at path
 RC_String rcJsonText(RC_Json v, const char *path);                            // Text with its length
 double rcJsonNumber(RC_Json v, const char *path, double fallback);            // Number at path
-int64_t rcJsonInt64(RC_Json v, const char *path, int64_t fallback);           // Exact integer at path
+int64_t rcJsonInt64(RC_Json v, const char *path, int64_t fallback);           // Integer at path; 3.0 reads fallback
 uint64_t rcJsonUint64(RC_Json v, const char *path, uint64_t fallback);        // Exact unsigned integer
 bool rcJsonBool(RC_Json v, const char *path, bool fallback);                  // Bool at path
 
@@ -436,35 +440,36 @@ void rcUpdateFree(RC_Update update);               // Release check
 // Memory and strings
 RC_Arena rcArenaInit(size_t size);                                             // Create arena
 void *rcArenaAlloc(RC_Arena *arena, size_t size);                              // Allocate
-void rcArenaReset(RC_Arena *arena);                                            // Rewind, keeping the memory
+void rcArenaReset(RC_Arena *arena);                                            // Rewind, keeping memory
 void rcArenaFree(RC_Arena *arena);                                             // Destroy arena
 RC_String rcFormat(RC_Arena *arena, const char *format, ...);                  // printf into arena
 RC_String rcFormatV(RC_Arena *arena, const char *format, va_list args);        // vprintf into arena
 RC_String rcFormatInt(RC_Arena *arena, int64_t value, const char *separator);  // Group digits: 1,234,567
 size_t rcFormatIntTo(char *buffer, size_t capacity, int64_t value, const char *separator);  // Group digits into buffer
 RC_String rcStringFromCStr(const char *cstr);                                  // Wrap C string, no copy
-void rcStrCopy(char *dst, const char *src, size_t dstsize);                    // Copy string, always terminated
+void rcStrCopy(char *dst, const char *src, size_t dstsize);                    // Copy, always terminated
 RC_PRINTF_FMT(fmt_pos, args_pos)                                               // Check printf-style helper's format
 
 // Logs, time and crypto
-void rcSetLogSink(RC_LogCallback sink, void *userData);                         // Send logs to callback
+void rcSetLogSink(RC_LogCallback sink, void *userData);                     // Send logs to callback
 void rcLogWrite(RC_LogLevel level, const char *tag, const char *message);   // Write to platform log
 double rcMonotonicSeconds(void);                                            // performance.now() in seconds
 double rcUnixTimeSeconds(void);                                             // Seconds since 1970, UTC
 bool rcLocalTime(double unixSeconds, RC_LocalTime *out);                    // Local date and time
-bool rcTimeParse(const char *text, size_t length, double *unixSeconds);     // Parse RFC 3339 time
+bool rcTimeParse(const char *text, size_t length, double *unixSeconds);     // Parse RFC 3339; 0, (size_t)-1 = strlen
 size_t rcTimeFormatUtc(char *buffer, size_t capacity, double unixSeconds);  // Format as toISOString()
 bool rcRandomBytes(void *buffer, size_t length);                            // Secure random bytes
 void rcSha256(const void *data, size_t length, uint8_t digest[32]);         // SHA-256 digest
-void rcSha256Begin(RC_Sha256 *sha);                                         // Start streamed digest
+void rcSha256Begin(RC_Sha256 *sha);                                         // Start streaming
 void rcSha256Add(RC_Sha256 *sha, const void *data, size_t length);          // Add bytes
-void rcSha256End(RC_Sha256 *sha, uint8_t digest[32]);                       // Finish it
+void rcSha256End(RC_Sha256 *sha, uint8_t digest[32]);                       // Finish
+bool rcEd25519Verify(const uint8_t publicKey[32], const uint8_t signature[64], const void *data, size_t length);  // Ed25519 signature check
 
 // Process and machine
-bool rcProcessMemoryBytes(size_t *current, size_t *peak);         // Resident memory and its peak
-bool rcProcessCpuPercent(RC_CpuSampler *since, float *percent);   // CPU % of one core since the last call
+bool rcProcessMemoryBytes(size_t *current, size_t *peak);         // Resident memory, peak
+bool rcProcessCpuPercent(RC_CpuSampler *since, float *percent);   // CPU % of a core since last call
 bool rcMachineMemoryBytes(size_t *total, size_t *available);      // Machine RAM
-bool rcMachineCpuPercent(RC_CpuSampler *since, float *percent);   // Machine CPU since sampler's last call
+bool rcMachineCpuPercent(RC_CpuSampler *since, float *percent);   // Machine CPU since last call
 ```
 
 ## structs
@@ -494,7 +499,7 @@ RC_TextElementConfig   // One text run's config
 // Handles
 RC_App RC_Window                                            // App and window handles
 RC_Fetch RC_WebSocket RC_Media RC_Sound RC_Voice RC_Update  // Handles, 0 is none
-RC_ClipboardToken RC_FileDialogToken                        // Request tokens
+RC_ClipboardToken RC_FileDialogToken RC_SaveCheckpoint      // Request tokens, checkpoint
 
 // App and windows
 RC_AppOptions            // width height title clearColor fontPath fontSizes fontCount fontOversample scratchArenaBytes debugToggleKey maxFrames startLayoutElements
@@ -524,14 +529,14 @@ RC_Float               // to toId parent element offset zIndex capture clip
 RC_TextOptions         // className font color size lineHeight letterSpacing wrap textAlign select lineClamp wordBreak
 RC_Style               // background surface surfaceAlt chrome text textMuted primary primaryHover danger dangerHover success successHover warning warningHover border radius
 RC_ScrollbarOptions    // className
-RC_ScrollInfo          // offsetX offsetY maxOffsetX maxOffsetY found
+RC_ScrollInfo          // offsetX offsetY maxOffsetX maxOffsetY found userMoving
 RC_VirtualRow          // index
 RC_VirtualListOptions  // overscan
 
 // Widgets
 RC_CheckboxOptions RC_ToggleOptions RC_RadioOptions  // disabled className
 RC_ButtonOptions                                     // disabled className variant select leadingIcon
-RC_SliderOptions                                     // disabled className thumbClassName fillClassName step
+RC_SliderOptions                                     // disabled className thumbClassName fillClassName step thumbInset
 RC_ComboOptions                                      // disabled className popupClassName itemClassName placeholder
 RC_TextInputOptions                                  // disabled className placeholder rows leadingIcon inputKind readOnly clearButton
 RC_FieldSelection                                    // anchor caret found
@@ -545,8 +550,8 @@ RC_TableOptions                                      // className headerClassNam
 RC_TableRowOptions                                   // id className focusable
 RC_SplitOptions                                      // className minFraction maxFraction handleThickness
 RC_Series                                            // y x count kind color label thickness axis points colors
-RC_Axis                                              // min max label ticks grid hide decimals unit labels format formatUserData readoutFormat
-RC_ChartOptions                                      // className x y y2 legend tooltip tooltipPlace tooltipAnchor tooltipOffsetX tooltipOffsetY barWidth locale
+RC_Axis                                              // min max label ticks grid hide ticksExact decimals unit labels format formatUserData readoutFormat
+RC_ChartOptions                                      // className x y y2 legend tooltip tooltipPlace tooltipAnchor tooltipOffsetX tooltipOffsetY tooltipClassName barWidth barRadius gridColor locale
 RC_SparklineOptions                                  // className kind color min max thickness
 
 // Files, network, media, updates
@@ -582,11 +587,11 @@ typedef void (*RC_WindowUpdateCallback)(RC_Window *window, void *userData);     
 typedef void (*RC_WindowLayoutCallback)(RC_Window *window, void *userData);      // Layout, extra window
 typedef void (*RC_WindowFrameEndCallback)(RC_Window *window, void *userData);    // Frame end, extra window
 typedef void (*RC_WindowStateCallback)(RC_Window *window, RC_WindowState state, void *userData);  // Window state change
-typedef void (*RC_AppEventCallback)(RC_AppEvent event, void *userData);              // Lifecycle event
+typedef void (*RC_AppEventCallback)(RC_AppEvent event, void *userData);          // Lifecycle event
 typedef void (*RC_LogCallback)(RC_LogLevel level, const char *msg, void *userData);  // Receive log message
 typedef void (*RC_CustomDrawCallback)(RC_BoundingBox bounds, RC_Color color, const void *userData);  // Custom drawing
 typedef void (*RC_IconCallback)(float size, RC_Color color);                     // Draw one glyph
-typedef void (*RC_FetchWakeCallback)(void *userData);                                // Wake your loop, any thread
+typedef void (*RC_FetchWakeCallback)(void *userData);                            // Wake your loop, any thread
 typedef bool (*RC_DirectoryEntryCallback)(const char *name, bool isDirectory, void *userData);  // One folder entry, false stops
 ```
 
@@ -611,7 +616,7 @@ RC_SplitAxis          // RC_SPLIT_ROW/COLUMN
 RC_InputKind          // RC_INPUT_TEXT/EMAIL/NUMBER/URL/TEL/USERNAME/PASSWORD/SHOWN_PASSWORD/ONE_TIME_CODE/DECIMAL
 RC_Modality           // RC_MODALITY_MODAL/NON_MODAL
 RC_SeriesKind         // RC_SERIES_LINE/BAR/AREA/SCATTER
-RC_ChartTooltipPlace  // RC_CHART_TOOLTIP_PLACE_POINT/CURSOR/CORNER/FIXED
+RC_ChartTooltipPlace  // RC_CHART_TOOLTIP_PLACE_POINT/CURSOR/CORNER/FIXED/EDGE
 RC_Breakpoint         // RC_BP_BASE/SM/MD/LG/XL/2XL
 
 // Windows, input and lifecycle
@@ -632,7 +637,7 @@ RC_Mod                // RC_MOD_PRIMARY/SHIFT/ALT/CTRL/SUPER
 RC_Key                // RC_KEY_NONE/A..Z/0..9/F1..F24/LEFT/RIGHT/UP/DOWN/HOME/END/PAGE_UP/PAGE_DOWN/INSERT/DELETE/BACKSPACE/TAB/ENTER/ESCAPE/SPACE/LEFT_SHIFT/RIGHT_SHIFT/LEFT_CTRL
                       // RIGHT_CTRL/LEFT_ALT/RIGHT_ALT/LEFT_SUPER/RIGHT_SUPER/CAPS_LOCK/NUM_LOCK/SCROLL_LOCK/PRINT_SCREEN/PAUSE/MENU/APOSTROPHE/COMMA/MINUS/PERIOD/SLASH/SEMICOLON
                       // EQUAL/LEFT_BRACKET/BACKSLASH/RIGHT_BRACKET/GRAVE/KP_0..9/KP_DECIMAL/KP_DIVIDE/KP_MULTIPLY/KP_SUBTRACT/KP_ADD/KP_ENTER/KP_EQUAL/COUNT
-RC_AppEvent           // RC_APP_EVENT_SUSPENDED/RESUMED/CONTEXT_LOST/CONTENT_SCALE_CHANGED/TERMINATING/COLOR_SCHEME_CHANGED/CLOSE_REQUESTED
+RC_AppEvent           // RC_APP_EVENT_SUSPENDED/RESUMED/CONTEXT_LOST/CONTENT_SCALE_CHANGED/TERMINATING/COLOR_SCHEME_CHANGED/CLOSE_REQUESTED/TEXT_SCALE_CHANGED/AUDIO_OUTPUT_LOST
 RC_ColorScheme        // RC_COLOR_SCHEME_NO_PREFERENCE/LIGHT/DARK
 RC_StatusBar          // RC_STATUS_BAR_AUTO/LIGHT_ICONS/DARK_ICONS/HIDDEN
 RC_Orientation        // RC_ORIENTATION_ANY/PORTRAIT/LANDSCAPE
@@ -673,14 +678,13 @@ RC_CHART_MAX_SERIES                    // Series per chart: 16
 RC_SVG_CACHE_MAX                       // rcSvg paths held: 1,024
 RC_ICON_MAX_PTS                        // Fill points ear-clipped once: 256
 RC_CLASS_DEFINE_MAX RC_CLASS_NAME_MAX  // Classes: 32, name bytes: 24
-RC_CLASS_CACHE_MAX RC_CLASS_KEY_MAX    // Class cache: 44, key bytes: 96
+RC_CLASS_CACHE_MAX RC_CLASS_KEY_MAX    // Class cache: 128, key bytes: 160
 RC_CLASS_NEST_MAX                      // Class nesting depth: 4
 RC_FONT_LAST_CODEPOINT                 // Last codepoint of direct glyph table: 255
 
 // Version
 RC_VERSION RC_VERSION_SHORT                         // "MAJOR.MINOR.PATCH", "MAJOR.MINOR"
 RC_VERSION_MAJOR RC_VERSION_MINOR RC_VERSION_PATCH  // Version numbers
-RC_VERSION_COMMIT                                   // Reserved; ""
 ```
 
 ## colors
@@ -699,7 +703,7 @@ RC_VIOLET_* RC_PURPLE_* RC_FUCHSIA_* RC_PINK_* RC_ROSE_*
 ## build options
 
 ```text
-// NOTE: set a knob on the library and your code alike
+// NOTE: set a knob on library and code alike
 RC_NO_UI_HELPERS RC_NO_STYLE RC_NO_COLOR_PALETTE             // Your code only: hide elements and widgets, theme, palette
 RC_NO_IMAGE RC_NO_WEBP RC_NO_SVG RC_NO_FILE_DIALOG           // Drop images, WebP, SVG, dialogs
 RC_NO_NET RC_NO_JSON RC_NO_UPDATE RC_NO_MEDIA                // Drop module, keep stubs
@@ -712,10 +716,10 @@ RC_PERF_COUNTERS                                             // 1 adds rcWindowP
 RC_GFX_MSAA_SAMPLES                                          // Antialias samples: 1, 2 or 4 (default)
 RC_FONT_ATLAS_W RC_FONT_ATLAS_H                              // Glyph atlas px, power of two: 2048
 RC_GFX_BACKEND_GL RC_GFX_BACKEND_D3D11 RC_GFX_BACKEND_METAL  // Single header: pick renderer
-RAYCLAY_IMPLEMENTATION                                       // Single header: one C11/.m file
+RAYCLAY_IMPLEMENTATION RAYCLAY_GLFW_IMPLEMENTATION           // Single header: one C11/.m file each
 RAYCLAY_NO_GUI                                               // Single header: base, JSON, network; no rcStringFromCStr, process, machine
 -DRC_WINDOW_BACKEND=GLFW|SDL3                                // CMake: desktop window host
 -DRC_GFX_BACKEND=gl|d3d11|metal                              // CMake: renderer
 -DRC_SIZE_OPT=ON                                             // CMake: smallest binary
--DRC_NO_NET=ON -DRC_NO_WEBP=ON -DRC_SOUND=OFF                // CMake: drop networking, WebP, sounds
+-DRC_NO_NET=ON -DRC_NO_WEBP=ON -DRC_SOUND=OFF -DRC_GUI=OFF   // CMake: drop networking, WebP, sounds, GUI
 ```

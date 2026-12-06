@@ -1,13 +1,13 @@
 RayClay patches to the vendored media profile decoders
 ======================================================
 
-This directory is dr_mp3 0.7.4, dr_flac 0.13.4 and stb_vorbis 1.22, each pinned
-by commit, size, sha256 and git blob id in PINS, with its license text in
-LICENSES/, and libwebp 1.6.0's decoder and demux under libwebp/, each of its
-87 files pinned by size and sha256 in PINS (with the signed release tarball
-they came from), its COPYING, PATENTS and AUTHORS at libwebp/'s root; and
-nestegg's WebM demuxer under nestegg/ and libopus 1.6.1's decoder under opus/,
-each file pinned the same way. dr_mp3, libwebp, nestegg and libopus are
+The media profile vendors dr_mp3 0.7.4, dr_flac 0.13.4 and stb_vorbis 1.22,
+each pinned by commit, size, sha256 and git blob id in PINS, with its license
+text in LICENSES/, and libwebp 1.6.0's decoder and demux under libwebp/, each
+of its 87 files pinned by size and sha256 in PINS (with the signed release
+tarball they came from), its COPYING, PATENTS and AUTHORS at libwebp/'s root;
+and nestegg's WebM demuxer under nestegg/ and libopus 1.6.1's decoder under
+opus/, each file pinned the same way. dr_mp3, libwebp, nestegg and libopus are
 vendored PRISTINE. dr_flac.h and stb_vorbis.c carry the twelve
 patches under "Patches" below, and no other edit (2026-11-05).
 Patches 1 to 7 and 11 each fix undefined behavior or an assert that a
@@ -15,15 +15,19 @@ fuzzed file reached in these files; 8 to 10 close the overflows a
 review of those found beside them, which upstream had closed already; 12 ends
 a data race ThreadSanitizer found between two streams opened at once. Each
 takes upstream's own fix where upstream has one (its commit named), and each is
-marked "RayClay patch N" at its site. Each of 1 to 7 was reached by a file;
-those for 1 and 3 to 6 were replayed against the patched files (clean) and
-the pristine ones (each fails at its site); 8 to 10 were found by reading,
-not by a file. PINS pins the shipped,
+marked "RayClay patch N" at its site in the vendored file. A release pastes
+dr_mp3, dr_flac, stb_vorbis, nestegg's demuxer and libwebp's sources into
+rayclay.h with comments removed (README.md), so no marker survives there: each
+patch site is found by the file and function its entry names.
+Each of 1 to 7 was reached by a file; those for 1 and 3 to 6 were replayed
+against the patched files (clean) and the pristine ones (each fails at its
+site); 8 to 10 were found by reading, not by a file. PINS pins the vendored,
 patched file (size, sha256) beside upstream's download (upstream_size,
-upstream_sha256). Every file must match its PINS sha256 (README.md's list,
-`shasum -a 256 -c`), so an edit not listed here shows as a mismatch, and PINS
-lists every file under libwebp/. A version bump re-applies each patch upstream
-has not taken, and drops each it has.
+upstream_sha256). Every vendored file must match its PINS sha256, so an edit
+not listed here shows as a mismatch (README.md lists each file a release ships
+as a file, for `shasum -a 256 -c`), and PINS lists every file under libwebp/.
+A version bump re-applies each patch upstream has not taken, and drops each it
+has.
 
 Patches (each: the site in upstream 1.22 / 0.13.4, what a hostile file did,
 the fix, its source):
@@ -95,8 +99,9 @@ the fix, its source):
      start_decoder no longer calls it. Ours: upstream master (v1.24,
      9f755b604db3, 2026-11-12) still calls it at every open.
 
-How RayClay builds them without editing them beyond those, all in its own bridge
-(rc_media_profile.c, RayClay's own code beside this file):
+How RayClay builds them without editing them beyond those, all in its own audio
+bridge (RayClay's own code; a release's rayclay.h carries it, with these files
+and nestegg's pasted into it, as the header's media part):
   - One translation unit includes the three with their implementation macros
     (DR_MP3_IMPLEMENTATION, DR_FLAC_IMPLEMENTATION, stb_vorbis.c whole).
   - DRMP3_API and DRFLAC_API are defined `static` before the includes, so no
@@ -106,10 +111,11 @@ How RayClay builds them without editing them beyond those, all in its own bridge
     collide with an application's own stb_vorbis.
   - The warnings the three would raise under RayClay's warning flags are left
     to the compiler's defaults by naming this directory a SYSTEM include
-    directory (the profile's CMakeLists.txt), never by an edit: RayClay's rule
-    ("a pragma at its include, never an edit") applied to whole files. The
-    bridge's own code still takes every flag (gcc 16 and clang 22, -Werror:
-    0 diagnostics on import).
+    directory (the profile's CMakeLists.txt), and by a pragma bracket around
+    their includes that names each warning (for the pasted text of a release),
+    never by an edit: RayClay's rule ("a pragma at its include, never an edit")
+    applied to whole files. The bridge's own code still takes every flag (gcc 16
+    and clang 22, -Werror: 0 diagnostics on import).
   - STB_VORBIS_NO_PUSHDATA_API and STB_VORBIS_NO_INTEGER_CONVERSION compile out
     what the profile does not call; DR_MP3_NO_STDIO and DR_FLAC_NO_STDIO drop
     the two decoders' own file openers (the bridge hands them its reads);
@@ -129,29 +135,44 @@ How RayClay builds them without editing them beyond those, all in its own bridge
     (rci_media_profile_vorbis_comments). A version bump re-reads
     start_decoder's comment parse and its page reader against it.
 
-How RayClay builds libwebp without editing it (the WebP bridge,
-rc_image_webp_profile.c, RayClay's own code beside this file, and the
-profile's CMakeLists.txt):
-  - Each of its .c files is its own object in the profile archive, compiled
-    as upstream's CMake compiles it (its root the include directory, no
-    config.h), with the compiler's warnings off (-w, /w): upstream's code is
-    held to upstream's own warning set, as the SYSTEM directory holds the
-    three decoders above. Its SIMD code compiles where the target's baseline
-    has it (SSE2 on x86-64, NEON on Arm64; MSVC also its SSE4.1 and AVX2,
-    which cpu.c checks at run time), and no file needs flags of its own.
+How RayClay builds libwebp without editing it (the WebP bridge, RayClay's
+own code, and the profile's CMakeLists.txt):
+  - In RayClay's tree each of its .c files is its own object in the profile
+    archive, compiled as upstream's CMake compiles it (its root the include
+    directory, no config.h), with the compiler's warnings off (-w, /w):
+    upstream's code is held to upstream's own warning set, as the SYSTEM
+    directory holds the three decoders above.
+  - In a release, rayclay.h carries its sources and headers (each pinned
+    in_header in PINS), comments removed, with the renames below and the
+    bridge after them, as the header's WebP part (RCI_IMPL_PART_WEBP): one
+    translation unit, which the profile's CMakeLists.txt compiles. The part
+    defines the knobs below as the objects get them, renames the seven static
+    names two of its files would otherwise share (demux.c's MemBuffer,
+    ParseVP8X, RemapMemBuffer, InitMemBuffer and MemDataSize, filters_neon.c's
+    GradientPredictor_C, quant_levels_dec_utils.c's clip_8b), and undefines
+    after each file every macro that file defines, so each file's code is
+    what its own object compiles (2026-12-03: preprocessed for nine targets,
+    every declaration and function of the part is token for token one of the
+    objects'; its decodes of the fuzz corpus are theirs on x86-64, arm64 and
+    MinGW). Its text raises no warning at -Wall -Wextra with gcc, clang,
+    MinGW, emcc or the NDK, so only cl.exe's warnings are turned off around
+    it.
+  - Its SIMD code compiles where the target's baseline has it (SSE2 on
+    x86-64, NEON on Arm64; MSVC also its SSE4.1 and AVX2, which cpu.c checks
+    at run time), and no file needs flags of its own.
     Each function is its own section (-ffunction-sections), and each datum
     too except on MinGW, whose GCC would store every zero-initialized one in
     the EXE (RayClay's own build has the same rule).
   - Every name libwebp gives external linkage is renamed into RayClay's
-    space, rci_image_webp_lib_<name>, by rc_image_webp_names.h, which the
-    profile force-includes into each libwebp object and the bridge (-include,
-    /FI): an application that links its own libwebp links beside the profile,
-    never against it. The list is generated
-    from the objects of an x86-64 build with SSE4.1 and AVX2 and an Arm64
-    build; the profile's build checks, where a nm reads its archive, that the
-    archive defines no global outside rci_. The five names upstream #defines
-    to a static stub under WEBP_REDUCE_CSP (below) are never globals here, so
-    the list leaves them out.
+    space, rci_image_webp_lib_<name>, by RayClay's names header for libwebp,
+    which the profile force-includes into each libwebp object and the bridge
+    (-include, /FI; the WebP part includes it first): an application that
+    links its own libwebp links beside the profile, never against it. The
+    list is generated from the objects of an x86-64 build with SSE4.1 and
+    AVX2 and an Arm64 build; the profile's build checks, where a nm reads
+    its archive, that the archive defines no global outside rci_. The five
+    names upstream #defines to a static stub under WEBP_REDUCE_CSP (below)
+    are never globals here, so the list leaves them out.
   - Threads off (no WEBP_USE_THREAD): one synchronous decode on the caller's
     thread, as every other image format.
   - WEBP_MAX_ALLOCABLE_MEMORY, libwebp's own bound on any one allocation, is
@@ -179,13 +200,56 @@ profile's CMakeLists.txt):
     modes. The bridge decodes unscaled to MODE_RGBA, still and animated, so
     neither removes anything it calls.
 
+How RayClay builds libopus and libvpx without editing them (the profile's
+CMakeLists.txt and the audio bridge):
+  - In RayClay's tree each of their .c files is its own object in the profile
+    archive, as upstream compiles it (libopus: OPUS_BUILD, VAR_ARRAYS, or
+    USE_ALLOCA on cl.exe, ENABLE_HARDENING, HAVE_LRINTF and PACKAGE_VERSION;
+    libvpx: C11 and the configuration in its generated headers), with the
+    compiler's warnings off, and every name each gives external linkage is
+    renamed into rci_media_profile_opus_ or rci_media_vpx_lib_ by RayClay's
+    names headers, force-included into each object.
+  - In a release they ship as generated units beside their public headers
+    and notices (each file they carry pinned in_unit in PINS): libopus's 66
+    sources as opus/rayclay_libopus.c, libvpx's 71 as three units, VP8
+    (libvpx/rayclay_libvpx_vp8.c), VP9 with the code both decoders share
+    (rayclay_libvpx_vp9.c) and vp9_common_data.c alone
+    (rayclay_libvpx_vp9_common_data.c), which the profile's CMakeLists.txt
+    compiles. Each unit is its files' text, comments removed, in the order the
+    objects are compiled, the names header first, and after each file an
+    #undef of every macro that file defines, so each file's code is what its
+    own object compiles; libopus's knobs are defined at its top. No upstream
+    text is edited for it:
+      - VP8 and VP9 cannot share a unit (the two decoders declare the same
+        names in different headers, and each defines struct
+        vpx_codec_alg_priv its own way), and vp9_common_data.c defines an
+        anonymous struct that vp9_onyxc_int.h declares again, two types in
+        one unit, so it is a unit of its own, as it is an object upstream.
+      - Each *_rtcd.c comes first in its unit, so its RTCD_C reaches its
+        header's one paste (the three setup_rtcd_internal of the VP9 unit
+        renamed apart); vpx_thread.c comes first of all in the VP9 unit, so
+        its _GNU_SOURCE precedes the C library's headers, as in its object.
+      - vpx_once.h's once() holds one lock per translation unit (its own
+        comment), so each of its eight callers gets a copy of its own under
+        its own name; with one shared copy VP8's decoder found its predictor
+        table empty and VP9's deadlocked (2026-12-02). reconintra4x4.c's
+        static pred is renamed apart in the VP8 unit.
+      - libopus's celt.c and celt_decoder.c define CELT_C and CELT_DECODER_C
+        for headers an earlier file pastes first (arch.h's celt_fatal,
+        opus_custom.h's decoder declarations), so the unit defines both at
+        its top.
+
 A version bump: replace the three files and LICENSES/ from the new commits, check
 each against two independent sources as PINS's header says, rewrite PINS, then
-give the profile a new TAG and write its anchor line into the profile's
-rc_media_profile.h and into rayclay.h, where rcMediaOpen expands.
+give the profile a new TAG and write its anchor line into rayclay.h, where the
+profile's header defines it and rcMediaOpen expands.
 A libwebp bump: replace libwebp/ from the new signed tarball (the files its
 decoder and demux build from, less the MIPS ones), verify the signature and
 compare each file with the release tag's commit, rewrite its [[pin.files]]
-and README.md's list of sha256 sums, regenerate rc_image_webp_names.h from the new
-objects, and write every anchor line again from the new TAG (the WebP one into
-rc_image_webp_profile.h and rayclay.h).
+and README.md's list of sha256 sums, regenerate libwebp's names header from
+the new objects, write every anchor line again from the new TAG (the WebP one
+into the bridge's header and rayclay.h), and give the WebP part the new file
+list and any new static name two files share. A libopus or libvpx bump gives
+their units the new file lists (each .c in exactly one unit: the release tool
+refuses one left out or listed twice) and pins in_unit every new file but the
+public headers the bridge includes.

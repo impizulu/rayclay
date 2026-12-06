@@ -290,7 +290,7 @@ static inline void rail(AppState *st) {
 }
 
 /* One column wide the rail is the whole screen, so it reads as a phone's Settings root:
-   you at the top, then each page as a row saying what it holds. */
+   you at the top, then each page as a row saying what it holds, its icon on a colored tile. */
 static inline void root_row(AppState *st, int page) {
     RC_Style    s = rcGetStyle();
     const Page *p = &PAGES[page];
@@ -301,7 +301,10 @@ static inline void root_row(AppState *st, int page) {
     }
     rcRow(.id = p->id, .focusable = true, .gap = 12, .px = 8, .py = 12, .align = "cl",
           .w = "grow", .className = "item lit-row") {
-        p->icon(20.0f, s.textMuted);
+        rcBox(.bg = rcHex(p->tint), .align = "cc", .borderRadius = "all-md", .wType = RC_PX(30),
+              .hType = RC_PX(30)) {
+            p->icon(18.0f, RC_WHITE);
+        }
         rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
             rcTextC(p->label, .color = s.text, .size = T_NAME, .select = RC_SELECT_NONE);
             rcTextC(p->line, .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
@@ -552,11 +555,13 @@ static inline void layout(RC_App *app, void *userData) {
         if (workspace_up) {
             workspace(app, st);
         } else if (st->arm == ARM_SPLIT) {
-            rcRow(.gap = RAIL_GAP, .pt = 8, .pb = 8, .pl = 8, .w = "grow", .h = "grow") {
+            rcRow(.gap = RAIL_GAP, .pt = 8, .pb = 8, .pl = 8.0f + vp.safe.left,
+                  .pr = vp.safe.right, .w = "grow", .h = "grow") {
                 rail(st);
                 rcColumn(.w = "grow", .h = "grow") {
                     pane_header(st, false);
-                    pane_body(app, st, vp.width - (float)(8 + RAIL_W + RAIL_GAP));
+                    pane_body(app, st, vp.width - vp.safe.left - vp.safe.right
+                                       - (float)(8 + RAIL_W + RAIL_GAP));
                 }
             }
         } else if (st->arm == ARM_STACK) {

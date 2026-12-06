@@ -382,15 +382,17 @@ typedef struct {
     GalSpot     spot[4];
 } GalShoot;
 
-/* Newest first, as a library reads, so a run is a contiguous span of the wall. */
+/* Newest first, as a library reads, so a run is a contiguous span of the wall. The newest
+   shoot is the first screen, so it takes one photo per spot: a second shot of a spot reads as
+   the same picture again right at the top. */
 static const GalShoot GAL_SHOOTS[GAL_SHOOT_COUNT] = {
-    { "Kyoto", "Japan", 2026, 10, 18, 24, 8, 4,
+    { "Kyoto", "Japan", 2026, 10, 18, 24, 4, 4,
       { { "Arashiyama", PG_FOREST, L_FOG_GOLD, false,
          "The bamboo gave way to cedar and the fog stayed." },
         { "Eikando", PG_FOREST, L_FOG_AUTUMN, false, "Peak color, three days early." },
         { "Kamo River", PG_SKYLINE, L_CITY_DUSK, false, "" },
         { "Pontocho", PG_BOKEH, L_LIGHTS_WARM, false, "" } } },
-    { "Reykjavik", "Iceland", 2026, 8, 9, 14, 10, 4,
+    { "Reykjavik", "Iceland", 2026, 8, 9, 14, 14, 4,
       { { "Jokulsarlon", PG_ALPINE, L_ALP_ICE, true, "Icebergs the size of houses, drifting out." },
         { "Reynisfjara", PG_COAST, L_COAST_DAWN, false,
          "Black sand and a sky that would not settle." },

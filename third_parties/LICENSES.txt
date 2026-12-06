@@ -17,11 +17,20 @@ would put one asset's terms in two places and let the copies drift.
 rayclay.h is an amalgamated single header.
 The components marked "Embedded in rayclay.h" below are compiled into it, and
 their notices are carried both here and in the banner at the top of rayclay.h.
-The window hosts and the network and media profiles in third_parties/ ship as
-separate source, not embedded in the header.
+GLFW, the desktop window host, is one of them, compiled by a translation unit
+of its own, and so are the media profile's audio decoders and its WebP
+decoder, which the profile compiles into its archive.  SDL3, the window host
+of the web and the phones, the network profile and the media profile's video
+and Opus decoders in third_parties/ ship as separate source, not embedded in the
+header.
 
 Nothing below modifies any license: each section reproduces its component's
 notice verbatim.
+
+This preamble and each section open with three lines: a line of exactly
+78 '=' characters, a title, and the same line again.  A section's title is
+its component's name, " - " and its SPDX license expression.  No notice holds
+a line of exactly 78 '=' characters, so a program can split this file there.
 
 
 ==============================================================================
@@ -127,7 +136,7 @@ Clay consumer rather than only RayClay.
 sokol - Zlib
 ==============================================================================
 
-(Embedded in rayclay.h.)
+(Embedded in rayclay.h (sokol_gfx.h and sokol_gl.h at upstream commit 546bf91908), altered by RayClay in sokol_gfx.h, each change listed in third_parties/sokol/RAYCLAY-PATCHES.txt: a GL driver that reports 4.3 or later does not take the texture-view path; the Direct3D 11 blend loop is bounded by the attachment count too; Direct3D 11 texture creation takes its scratch from the stack, not a global; Metal sets a uniform block of 4 KB or less inline; Metal pins no swapchain pass past a command buffer that retains it; Metal presents a frame at a new size with the layer's transaction.)
 
 zlib/libpng license
 
@@ -157,7 +166,7 @@ freely, subject to the following restrictions:
 stb (stb_image, stb_rect_pack, stb_truetype; stb_textedit via Dear ImGui's fork) - MIT OR Unlicense
 ==============================================================================
 
-(Embedded in rayclay.h. stb_textedit.h is Dear ImGui's fork of stb_textedit v1.14 (UTF-8 support plus four fixes not yet upstream); the other three are nothings/stb.)
+(Embedded in rayclay.h. stb_textedit.h is Dear ImGui's fork of stb_textedit v1.14 (UTF-8 support plus four fixes not yet upstream); the other three are nothings/stb's, and RayClay altered two of them: stb_image.h's GIF loader takes a canvas lent with no history map; stb_truetype.h falls back to a font's Microsoft symbol (3,0) cmap and guards five sites against undefined behavior on a failed allocation or a malformed glyph transform.)
 
 ------------------------------------------------------------------------------
 This software is available under 2 licenses -- choose whichever you prefer.
@@ -309,7 +318,7 @@ SOFTWARE.
 TweetNaCl - LicenseRef-Public-Domain
 ==============================================================================
 
-(Embedded in rayclay.h (TweetNaCl 20140427 from https://tweetnacl.cr.yp.to/, altered: two signed left shifts in tweetnacl.c written as multiplications); RayClay's update check verifies Ed25519 signatures with it.)
+(Embedded in rayclay.h (TweetNaCl 20140427 from https://tweetnacl.cr.yp.to/, altered: two signed left shifts in tweetnacl.c written as multiplications); RayClay's rcEd25519Verify and its update check verify Ed25519 signatures with it.)
 
 TweetNaCl is a self-contained public-domain C library,
 so it can easily be integrated into applications.
@@ -328,7 +337,7 @@ Sjaak Smetsers, Radboud Universiteit Nijmegen
 glad - MIT AND Apache-2.0
 ==============================================================================
 
-(Embedded in rayclay.h.)
+(Embedded in rayclay.h (gl.h, the OpenGL loader glad 2.0.0-beta generated, altered by RayClay: the commands and enums only the compatibility profile has are removed, so it loads the OpenGL 3.3 core profile).)
 
 The glad source code:
 
@@ -573,7 +582,7 @@ available with a FAQ at: https://openfontlicense.org
 GLFW - Zlib
 ==============================================================================
 
-(Ships as separate source in third_parties/glfw/; an altered (patched) GLFW, not embedded in rayclay.h.)
+(Embedded in rayclay.h (GLFW 3.5.1, compiled where RAYCLAY_GLFW_IMPLEMENTATION is defined), altered by RayClay, each change listed in third_parties/glfw/RAYCLAY-PATCHES.txt: a drag reported while over a window; nobar's title bar starts a Wayland move or resize; a quit Apple event ends glfwWaitEvents; a macOS button event read where it was made; XDND replies carry no stack bytes; no built-in gamepad mappings loaded; a Wayland key name is NULL on a seat with no keyboard; every X11 wait for a reply ends; an X11 work area of a monitor switched off is empty; a Wayland keymap keeps no stale compose state; a Wayland window is focused while activated; a Wayland seat losing its pointer ends the hover; a one-image cursor arms no Wayland timer; items macOS asks the app to open reach a callback; a Wayland seat losing its keyboard ends the focus; no Null platform, EGL or OSMesa context on macOS; an input method's composing text reaches the app; the X11 input method can wait for the first text focus; an X11 window can be made before its GL library loads; a covered Wayland window's present reaches the compositor; a Wayland monitor's work area is its logical size; a covered Wayland window holds no other window; a libdecor-decorated Wayland window reports its frame; no joystick library mapped on Windows; glfwInit keeps the library state it finds clear; a macOS window offers no text input context while no text field has it.)
 
 Copyright (c) 2002-2006 Marcus Geelnard
 
@@ -600,10 +609,302 @@ freely, subject to the following restrictions:
 
 
 ==============================================================================
+Wayland protocol: fractional-scale-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from fractional-scale-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2022 Kenny Levinsen
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: idle-inhibit-unstable-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from idle-inhibit-unstable-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2015 Samsung Electronics Co., Ltd
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: pointer-constraints-unstable-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from pointer-constraints-unstable-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2014      Jonas Ådahl
+Copyright © 2015      Red Hat Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: relative-pointer-unstable-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from relative-pointer-unstable-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2014      Jonas Ådahl
+Copyright © 2015      Red Hat Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: viewporter - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from viewporter.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2013-2016 Collabora, Ltd.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: wayland - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from wayland.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2008-2011 Kristian Høgsberg
+Copyright © 2010-2011 Intel Corporation
+Copyright © 2012-2013 Collabora, Ltd.
+
+Permission is hereby granted, free of charge, to any person
+obtaining a copy of this software and associated documentation files
+(the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge,
+publish, distribute, sublicense, and/or sell copies of the Software,
+and to permit persons to whom the Software is furnished to do so,
+subject to the following conditions:
+
+The above copyright notice and this permission notice (including the
+next paragraph) shall be included in all copies or substantial
+portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND,
+EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT.  IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS
+BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN
+ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: xdg-activation-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from xdg-activation-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2020 Aleix Pol Gonzalez <aleixpol@kde.org>
+Copyright © 2020 Carlos Garnacho <carlosg@gnome.org>
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: xdg-decoration-unstable-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from xdg-decoration-unstable-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2018 Simon Ser
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: xdg-output-unstable-v1 - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from xdg-output-unstable-v1.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2017 Red Hat Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
+Wayland protocol: xdg-shell - MIT
+==============================================================================
+
+(Embedded in rayclay.h: the code wayland-scanner generates from xdg-shell.xml, compiled by the GLFW part (RAYCLAY_GLFW_IMPLEMENTATION) on Linux and the BSDs.)
+
+Copyright © 2008-2013 Kristian Høgsberg
+Copyright © 2013      Rafael Antognolli
+Copyright © 2013      Jasper St. Pierre
+Copyright © 2010-2013 Intel Corporation
+Copyright © 2015-2017 Samsung Electronics Co., Ltd
+Copyright © 2015-2017 Red Hat Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a
+copy of this software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation
+the rights to use, copy, modify, merge, publish, distribute, sublicense,
+and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice (including the next
+paragraph) shall be included in all copies or substantial portions of the
+Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL
+THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
+DEALINGS IN THE SOFTWARE.
+
+
+==============================================================================
 SDL3 - Zlib
 ==============================================================================
 
-(Ships as separate source in third_parties/SDL3/; an altered (patched) SDL 3.4.20, its changes listed in third_parties/SDL3/RAYCLAY-PATCHES.txt, not embedded in rayclay.h.)
+(Ships as separate source in third_parties/SDL3/; an altered (patched) SDL 3.4.20, its changes listed in third_parties/SDL3/RAYCLAY-PATCHES.txt, without the files no RayClay build reads (upstream tests, examples, docs, IDE and release scripts, other platforms' and disabled subsystems' sources; third_parties/SDL3/RAYCLAY-UPSTREAM.sha256 lists every file kept), not embedded in rayclay.h.)
 
 Copyright (C) 1997-2026 Sam Lantinga <slouken@libsdl.org>
   
@@ -1249,7 +1550,7 @@ Copyright notice:
 dr_mp3 and dr_flac (dr_libs) - Unlicense OR MIT-0
 ==============================================================================
 
-(Ships as source in third_parties/mediaprofile/: dr_mp3 0.7.4 pristine, dr_flac 0.13.4 with one fuzz-found fix (marked at its site, listed in third_parties/mediaprofile/RAYCLAY-PATCHES.txt); built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
+(Embedded in rayclay.h (dr_mp3 0.7.4, unaltered; dr_flac 0.13.4, altered: one fuzz-found fix, listed in third_parties/mediaprofile/RAYCLAY-PATCHES.txt), the MP3 and FLAC decoders of the media profile's archive, which Linux programs that call rcMediaOpen link.)
 
 This software is available as a choice of the following licenses. Choose
 whichever you prefer.
@@ -1304,7 +1605,7 @@ SOFTWARE.
 stb_vorbis - MIT OR Unlicense
 ==============================================================================
 
-(Ships as source in third_parties/mediaprofile/: stb_vorbis 1.22 with RayClay's fixes (each marked at its site, listed in third_parties/mediaprofile/RAYCLAY-PATCHES.txt); built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
+(Embedded in rayclay.h (stb_vorbis 1.22, altered: eleven fixes, listed in third_parties/mediaprofile/RAYCLAY-PATCHES.txt), the Ogg Vorbis decoder of the media profile's archive, which Linux programs that call rcMediaOpen link.)
 
 This software is available under 2 licenses -- choose whichever you prefer.
 ------------------------------------------------------------------------------
@@ -1349,7 +1650,7 @@ WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 libwebp - BSD-3-Clause
 ==============================================================================
 
-(Ships as pristine source in third_parties/mediaprofile/libwebp/ with its PATENTS grant and AUTHORS; built and linked into programs that call rcLoadImage or rcLoadImageFromMemory on Windows, Linux, Android and the web; not embedded in rayclay.h.)
+(Embedded in rayclay.h (libwebp 1.6.0's decoder and demux, unaltered), the WebP decoder of the media profile's archive, which programs that call rcLoadImage or rcLoadImageFromMemory link on Windows, Linux, Android and the web.)
 
 Copyright (c) 2010, Google Inc. All rights reserved.
 
@@ -1386,7 +1687,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 libwebp (patent grant) - LicenseRef-libwebp-PATENTS
 ==============================================================================
 
-(Google's additional IP rights grant for libwebp, shipped beside its COPYING in third_parties/mediaprofile/libwebp/; it applies wherever libwebp is linked (Windows, Linux, Android and the web).)
+(Embedded in rayclay.h with libwebp: Google's additional IP rights grant for libwebp; it applies wherever libwebp is linked (Windows, Linux, Android and the web).)
 
 Additional IP Rights Grant (Patents)
 ------------------------------------
@@ -1417,7 +1718,7 @@ litigation is filed.
 libvpx - BSD-3-Clause
 ==============================================================================
 
-(Ships as pristine source in third_parties/mediaprofile/libvpx/ (VP8 and VP9 decoders only) with its PATENTS grant, AUTHORS and generated configuration; built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
+(Ships as source in third_parties/mediaprofile/libvpx/ (VP8 and VP9 decoders only, unaltered: three generated units of its files with their comments removed, beside its public headers), with its PATENTS grant and AUTHORS; built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
 
 Copyright (c) 2010, The WebM Project authors. All rights reserved.
 
@@ -1486,7 +1787,7 @@ litigation is filed.
 nestegg - ISC
 ==============================================================================
 
-(Ships as pristine source in third_parties/mediaprofile/nestegg/; built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
+(Embedded in rayclay.h (nestegg at commit 767aab25013a, unaltered), the WebM demuxer of the media profile's archive, which Linux programs that call rcMediaOpen link.)
 
 Copyright © 2010 Mozilla Foundation
 
@@ -1507,7 +1808,7 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 libopus - BSD-3-Clause
 ==============================================================================
 
-(Ships as pristine source in third_parties/mediaprofile/opus/ (its decoder) with its AUTHORS and LICENSE_PLEASE_READ.txt; built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
+(Ships as source in third_parties/mediaprofile/opus/ (its decoder, unaltered: one generated unit of its files with their comments removed, beside its public headers), with its AUTHORS and LICENSE_PLEASE_READ.txt; built and linked into Linux programs that call rcMediaOpen; not embedded in rayclay.h.)
 
 Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
                     Jean-Marc Valin, Timothy B. Terriberry,

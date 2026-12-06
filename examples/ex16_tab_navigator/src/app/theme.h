@@ -21,8 +21,9 @@ enum { GUTTER = 16, BAR_H = 56, TARGET = 44, ICON = 22, FEED_GAP = 8, REPLY_BAR_
 /* THE WIDE ARM. A rail needs RAIL_W, a post stays legible down to LIST_W, a detail pane wants
    DETAIL_MIN_W. WIDE_W is their sum, so the breakpoint is spelled from its parts rather than
    pulled from a table of device widths. The sum clears 852, the phone this app is designed
-   for turned on its side, which keeps the phone shell. */
-enum { RAIL_W = 88, LIST_W = 360, LIST_W_ROOMY = 420, DETAIL_MIN_W = 420 };
+   for turned on its side, which keeps the phone shell. From ROOMY_W the feed takes
+   LIST_W_ROOMY, the main column of a big social site, and the pane is the narrower one. */
+enum { RAIL_W = 88, LIST_W = 360, LIST_W_ROOMY = 560, DETAIL_MIN_W = 420 };
 enum { WIDE_W = RAIL_W + LIST_W + DETAIL_MIN_W, ROOMY_W = 1100 };
 
 /* A WINDOW UNDER LOW_H IS LOW: a phone on its side, or a desktop window at a high zoom. Its roots
@@ -31,8 +32,10 @@ enum { WIDE_W = RAIL_W + LIST_W + DETAIL_MIN_W, ROOMY_W = 1100 };
 enum { LOW_H = 500 };
 
 /* A reading measure, so a paragraph in a wide window is a column and not a line as long as the
-   pane; the feed takes the same cap, and a sheet its own (the sheet class, main.c). */
-enum { READ_W = 680 };
+   pane; the feed takes the same cap, and a sheet its own (the sheet class, main.c). ASIDE_W is
+   the narrower column of the pane with nothing open, a big site's right column: its trends
+   and people stay a glance across, never a row with its button a whole pane away. */
+enum { READ_W = 680, ASIDE_W = 400 };
 
 /* On a post's page in the wide arm's pane, the percent of the window's height its picture may take:
    a 4:3 picture across that pane would push the actions and the first replies off the screen. */

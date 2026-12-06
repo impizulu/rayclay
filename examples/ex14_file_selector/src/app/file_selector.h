@@ -15,7 +15,10 @@
     It fills the box it is declared in, takes its colors from rcGetStyle(), and
     hides itself (st->picker.open goes false) on Cancel, on Esc or Android's Back,
     and on a pick. Set st->picker.inset where that box is the whole window: a modal
-    pads its body, and a window does not.
+    pads its body, and a window does not. Set st->picker.titled where the app's own
+    row over it carries the title, and the panel draws none (a phone's sheet keeps its).
+    Set st->picker.accessory to draw the app's own controls in the panel's foot, beside
+    its lists, as a native panel's accessory view does (a phone's sheet has no room).
 
     WHY NOT rcFileDialogOpen. The system's dialog (ex15_file_explorer) is the one
     for the user's own documents. This one is for the files the APP keeps - its
@@ -34,9 +37,10 @@
     the rows above it. Every change is recorded and applied at the top of the next
     call instead, and the call asks for that frame.
 
-    THE TABLE NEVER SCROLLS SIDEWAYS. Its columns are declared in order of
-    importance, and it shows as many as leave the name its minimum width. What
-    did not fit is named by a small "+N columns" tip at its top right.
+    THE TABLE NEVER SCROLLS SIDEWAYS. It is an rcBeginTable whose columns carry
+    a .priority: as the panel narrows, Kind hides, then Size, then Modified, and
+    the name keeps its least width. rcTableHiddenColumns says which went, and a
+    small "+N columns" tip at the end of the Name heading names them.
 */
 #ifndef APP_FILE_SELECTOR_H
 #define APP_FILE_SELECTOR_H
@@ -87,16 +91,15 @@ enum {
     FS_ROW_H       = 30,
     FS_ROW_TOUCH   = 44,
     FS_ROW_TALL    = 60,   /* a two-line row                                  */
-    FS_LIST_PAD    = 6,    /* the table's inset around its rows               */
+    FS_LIST_PAD    = 6,    /* the table's inset over and beside its rows      */
     FS_ROW_PAD     = 10,   /* a row's own inset, so a name clears the wash    */
-    FS_COL_GAP     = 12,
-    FS_NAME_MIN    = 180,  /* the width the name column never goes below      */
-    FS_TIP_W       = 72,   /* the "+N columns" tip                            */
+    FS_COL_GAP     = 12,   /* half of it pads each side of a cell             */
+    FS_NAME_MIN    = 180,  /* the name column's least width, its padding in   */
     FS_SIDEBAR_W   = 176,
     FS_PREVIEW_W   = 232,
     FS_THUMB       = 132,  /* vector art's side in the preview pane           */
     FS_VECTOR_MAX  = 480,  /* vector art is drawn no larger: it is an icon    */
-    FS_CRUMB_PAD   = 28,   /* what a crumb's button adds to its label         */
+    FS_CRUMB_PAD   = 28,   /* the crumb class's px-3.5, either side           */
     FS_CRUMB_SEP   = 18    /* the chevron after it, and the bar's gaps        */
 };
 
@@ -209,6 +212,9 @@ typedef struct {
 typedef struct {
     bool            open;                     /* shown; the app reads it       */
     float           inset;                    /* the panel's own margin; 0 in a modal */
+    bool            titled;                   /* the app draws the panel's title */
+    void          (*accessory)(void *user);   /* the app's controls in the foot, or NULL */
+    void           *accessoryUser;
     bool            menuOpen;                 /* a list of its own is down     */
     FsPlace         places[FS_PLACE_MAX];
     const char     *placeLabel[FS_PLACE_MAX]; /* the narrow panel's list       */
@@ -848,12 +854,15 @@ static inline void fs_sidebar(RC_Arena *m, FileSelector *fs) {
        a focus ring too, and a ring reaches 4 px past its row (2 px wide, 2 px out): the left
        and bottom padding are its room, and the scrollbar takes its own room on the right,
        clear of a row's wash. The title shares the toolbar's height, so the two stand on one line
-       across the panel. The place it is in is washed, and hovering lifts a row: hover: reads
-       the row's own box. */
+       across the panel; where the app draws the title, the places start level with the toolbar.
+       The place it is in is washed, and hovering lifts a row: hover: reads the row's own box. */
     rcColumn(.id = "fs_places", .gap = 2, .pb = 4, .pl = 4, .scroll = "v", .h = "grow",
              .wType = RC_PX(FS_SIDEBAR_W)) {
-        rcRow(.pl = 8, .align = "cl", .w = "grow", .className = FS_CONTROL("")) {
-            rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE), .color = s.text);
+        if (!fs->titled) {
+            rcRow(.pl = 8, .align = "cl", .w = "grow", .className = FS_CONTROL("")) {
+                rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE),
+                        .color = s.text);
+            }
         }
         for (i = 0; i < fs->placeCount; i++) {
             const FsPlace *p  = &fs->places[i];
@@ -962,7 +971,7 @@ static inline void fs_crumbs(RC_App *app, FileSelector *fs) {
           .className = "truncate") {
         if (first > 0) {
             if (rcButton("fs_crumb_more", "...",
-                         .className = FS_CONTROL("text-muted-foreground ring-inset"),
+                         .className = FS_CONTROL("px-3.5 text-muted-foreground ring-inset"),
                          .variant = RC_BTN_GHOST))
                 fs_go_depth(fs, first - 1);
             rcIconChevronRight(14.0f, s.textMuted);
@@ -970,7 +979,7 @@ static inline void fs_crumbs(RC_App *app, FileSelector *fs) {
         for (i = first; i < n - 1; i++) {
             if (rcButton(rcFormat(m, "fs_crumb%d", i).chars,
                          rcFormat(m, "%.*s", len[i], seg[i]).chars,
-                         .className = FS_CONTROL("text-muted-foreground ring-inset"),
+                         .className = FS_CONTROL("px-3.5 text-muted-foreground ring-inset"),
                          .variant = RC_BTN_GHOST))
                 fs_go_depth(fs, i);
             rcIconChevronRight(14.0f, s.textMuted);
@@ -1039,21 +1048,6 @@ static const struct {
     { "fs_sort_kind", "Kind",     116, "cl" },
 };
 
-/* How many columns a table of this width shows, in FS_COLUMN's order: all of them
-   where they fit, else as many as leave room for the tip that names the rest. */
-static inline int fs_columns_that_fit(float width) {
-    float room = width - (float)(FS_NAME_MIN + 2 * (FS_LIST_PAD + FS_ROW_PAD));
-    float all  = 0.0f;
-    int   n;
-
-    for (n = 1; n < FS_BY_COUNT; n++) all += (float)(FS_COL_GAP + FS_COLUMN[n].width);
-    if (all <= room) return FS_BY_COUNT;
-    room -= (float)(FS_COL_GAP + FS_TIP_W);
-    for (n = 1; n < FS_BY_COUNT && (float)(FS_COL_GAP + FS_COLUMN[n].width) <= room; n++)
-        room -= (float)(FS_COL_GAP + FS_COLUMN[n].width);
-    return n;
-}
-
 /* A click on the sorted column flips it; another column sorts ascending, except
    the two where the most is the interesting end. */
 static inline void fs_sort_by(FileSelector *fs, FsSort key) {
@@ -1070,36 +1064,43 @@ static inline void fs_sort_arrow(const FileSelector *fs, FsSort key, RC_Color c)
     if (fs->sort == key) (fs->desc ? rcIconArrowDown : rcIconArrowUp)(12.0f, c);
 }
 
-/* The table's heading, built as the row below it is, so every label stands over
-   its column. A heading is the sort control: a Tab stop that Enter and Space press,
-   read by fs_clicked; hovered, it takes the ink. Its focus ring reaches 4 px past it
-   (2 px wide, 2 px out) and the table clips, so the row keeps 4 px above and below. */
-static inline void fs_table_head(RC_Arena *m, FileSelector *fs, int cols) {
+/* The table's heading, a row of its own over the table's rows, drawn by hand for what a
+   table's header cannot hold: a sort arrow and a hover per heading. Each heading takes its
+   column's width and padding, so every label stands over its values, and a hidden column
+   has none. A heading is the sort control: a Tab stop that Enter and Space press, read by
+   fs_clicked; hovered, it takes the ink. Its focus ring reaches 4 px past it (2 px wide, 2 px
+   out) and the table clips, so the row keeps 4 px above and below. The tip for what the width
+   hid ends the Name heading, whose least width holds it, so it covers no other heading; the
+   columns leave in one order, so their count says which. */
+static inline void fs_table_head(RC_Arena *m, FileSelector *fs, uint64_t hidden) {
     static const char *const HIDDEN[FS_BY_COUNT] = {
         "", "Kind is hidden at this width", "Size and Kind are hidden at this width",
         "Modified, Size and Kind are hidden at this width"
     };
     RC_Style s     = rcGetStyle();
-    int      extra = FS_BY_COUNT - cols, k;
+    int      extra = 0, k;
 
-    rcRow(.gap = FS_COL_GAP, .pl = FS_LIST_PAD + FS_ROW_PAD, .pr = FS_LIST_PAD + FS_ROW_PAD,
-          .py = 4, .align = "cl", .w = "grow", .hType = RC_PX(28)) {
-        for (k = 0; k < cols; k++) {
+    for (k = 1; k < FS_BY_COUNT; k++) extra += (int)(hidden >> k & 1u);
+    rcRow(.px = FS_LIST_PAD, .py = 4, .align = "cl", .w = "grow", .hType = RC_PX(28)) {
+        for (k = 0; k < FS_BY_COUNT; k++) {
             bool     lit = fs->sort == (FsSort)k || rcShowsHover(FS_COLUMN[k].id);
             RC_Color ink = lit ? s.text : s.textMuted;
 
-            rcRow(.id = FS_COLUMN[k].id, .focusable = true, .gap = 4, .align = FS_COLUMN[k].align,
-                  .h = "grow", .wType = k == FS_BY_NAME ? RC_GROW : RC_PX(FS_COLUMN[k].width)) {
+            if (hidden >> k & 1u) continue;
+            rcRow(.id = FS_COLUMN[k].id, .focusable = true, .gap = 4,
+                  .pl = (float)(k == FS_BY_NAME ? FS_ROW_PAD : FS_COL_GAP / 2),
+                  .pr = FS_COL_GAP / 2, .align = FS_COLUMN[k].align, .h = "grow",
+                  .wType = k == FS_BY_NAME ? RC_GROW : RC_PX(FS_COL_GAP + FS_COLUMN[k].width)) {
                 rcTextC(FS_COLUMN[k].label, .font = rcFontSemibold((float)FS_PX_SMALL),
                         .color = ink, .wrap = "n", .select = RC_SELECT_NONE);
                 fs_sort_arrow(fs, (FsSort)k, ink);
             }
             if (fs_clicked(FS_COLUMN[k].id)) fs_sort_by(fs, (FsSort)k);
-        }
-        if (extra) {
-            rcBox(.align = "cr", .wType = RC_PX(FS_TIP_W), .tooltip = HIDDEN[extra]) {
-                rcText(rcFormat(m, "+%d column%s", extra, extra == 1 ? "" : "s"),
-                       .color = s.textMuted, .size = FS_PX_LABEL, .wrap = "n");
+            if (k == FS_BY_NAME && extra) {
+                rcBox(.pr = FS_COL_GAP / 2, .align = "cr", .h = "grow", .tooltip = HIDDEN[extra]) {
+                    rcText(rcFormat(m, "+%d column%s", extra, extra == 1 ? "" : "s"),
+                           .color = s.textMuted, .size = FS_PX_LABEL, .wrap = "n");
+                }
             }
         }
     }
@@ -1165,8 +1166,9 @@ static inline void fs_row_click(FileSelector *fs, int entry, const char *id) {
    Every other row of the table alternates, and hovering lifts a row: hover: reads the
    row's own box. */
 static inline const char *fs_row_class(const FileSelector *fs, int entry, int row) {
-    if (fs->pick == entry) return "bg-primary";
-    return row % 2 ? "bg-foreground/3 hover:bg-foreground/9" : "hover:bg-foreground/9";
+    if (fs->pick == entry) return "rounded-md bg-primary";
+    return row % 2 ? "rounded-md bg-foreground/3 hover:bg-foreground/9"
+                   : "rounded-md hover:bg-foreground/9";
 }
 
 /* An entry's icon: its kind's tint, white on the accent. */
@@ -1198,7 +1200,11 @@ static inline void fs_row_name(RC_Arena *m, const FileSelector *fs, const char *
     }
 }
 
-static inline void fs_table_row(RC_App *app, FileSelector *fs, int entry, int row, int cols) {
+/* A row of the table: the name's cell, then one cell per column. A cell pads each side by
+   half a gap, as its heading does, so a value stands under its heading; a hidden column's
+   cell takes no room and is left empty, and rcTableNext still steps over it. */
+static inline void fs_table_row(RC_App *app, FileSelector *fs, int entry, int row,
+                                uint64_t hidden) {
     RC_Arena      *m   = rcAppArena(app);
     RC_Style       s   = rcGetStyle();
     const FsEntry *e   = &fs->entry[entry];
@@ -1206,31 +1212,29 @@ static inline void fs_table_row(RC_App *app, FileSelector *fs, int entry, int ro
     bool           on  = fs->pick == entry;
     RC_Color       ink = on ? RC_WHITE : s.text;
     RC_Color       sub = on ? rcWithAlpha(RC_WHITE, 0.863f) : s.textMuted;
+    float          h   = (float)(rcPointerIsCoarse() ? FS_ROW_TOUCH : FS_ROW_H);
     int            k;
-    /* The tip stands over this space, so every value stays under its heading. */
-    float          pr  = (float)(FS_ROW_PAD + (cols < FS_BY_COUNT ? FS_COL_GAP + FS_TIP_W : 0));
 
-    rcRow(.id = id, .gap = FS_COL_GAP, .pl = FS_ROW_PAD, .pr = pr, .align = "cl",
-          .borderRadius = "all-md", .w = "grow",
-          .hType = RC_PX(rcPointerIsCoarse() ? FS_ROW_TOUCH : FS_ROW_H),
-          .className = fs_row_class(fs, entry, row)) {
-        rcRow(.gap = 8, .align = "cl", .overflow = "hidden", .w = "grow") {
-            fs_entry_icon(e, 16.0f, on);
-            fs_row_name(m, fs, fs_name(fs, entry), ink, FS_PX_TEXT);
-        }
-        for (k = 1; k < cols; k++) {
-            rcRow(.align = FS_COLUMN[k].align, .overflow = "hidden",
-                  .wType = RC_PX(FS_COLUMN[k].width)) {
-                if (k == FS_BY_DATE)
-                    rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT,
-                           .wrap = "n", .select = RC_SELECT_NONE);
-                else if (k == FS_BY_SIZE)
-                    rcText(e->folder ? rcStringFromCStr("--") : fs_size_text(m, e->size),
-                           .color = sub, .size = FS_PX_TEXT, .wrap = "n", .select = RC_SELECT_NONE);
-                else if (k == FS_BY_KIND)
-                    rcTextC(e->kind->label, .color = sub, .size = FS_PX_TEXT, .wrap = "n",
-                            .select = RC_SELECT_NONE);
-            }
+    rcTableRow(.id = id, .className = fs_row_class(fs, entry, row));
+    rcRow(.gap = 8, .pl = FS_ROW_PAD, .pr = FS_COL_GAP / 2, .align = "cl", .overflow = "hidden",
+          .w = "grow", .hType = RC_PX(h)) {
+        fs_entry_icon(e, 16.0f, on);
+        fs_row_name(m, fs, fs_name(fs, entry), ink, FS_PX_TEXT);
+    }
+    for (k = 1; k < FS_BY_COUNT; k++) {
+        rcTableNext();
+        if (hidden >> k & 1u) continue;
+        rcRow(.px = FS_COL_GAP / 2, .align = FS_COLUMN[k].align, .overflow = "hidden",
+              .w = "grow", .hType = RC_PX(h)) {
+            if (k == FS_BY_DATE)
+                rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT,
+                       .wrap = "n", .select = RC_SELECT_NONE);
+            else if (k == FS_BY_SIZE)
+                rcText(e->folder ? rcStringFromCStr("--") : fs_size_text(m, e->size),
+                       .color = sub, .size = FS_PX_TEXT, .wrap = "n", .select = RC_SELECT_NONE);
+            else
+                rcTextC(e->kind->label, .color = sub, .size = FS_PX_TEXT, .wrap = "n",
+                        .select = RC_SELECT_NONE);
         }
     }
     fs_row_click(fs, entry, id);
@@ -1302,21 +1306,41 @@ static inline void fs_message(RC_App *app, FileSelector *fs) {
     }
 }
 
-/* The rows, or the message in their place. */
-static inline void fs_body(RC_App *app, FileSelector *fs, bool table, int cols) {
-    float    py    = table ? (float)FS_LIST_PAD : 0.0f;
-    float    pitch = !table ? (float)FS_ROW_TALL
-                            : (float)(rcPointerIsCoarse() ? FS_ROW_TOUCH : FS_ROW_H);
-
+/* The rows, or the message in their place. A table's rows are rcBeginTable's: Name keeps
+   FS_NAME_MIN while .priority hides Kind, then Size, then Modified as the panel narrows. Its
+   body takes no padding, so the rows' inset is the box around it, and none at its foot, where
+   it would stop a scrolled list short of the rule under it. The box takes min-h-0, as a pane
+   in a column must to shrink below its rows, so a short panel scrolls them. */
+static inline void fs_body(RC_App *app, FileSelector *fs, bool table) {
     if (fs->status != RC_FILE_OK || !fs->shown) {
         fs_message(app, fs);
         return;
     }
-    rcColumn(.id = "fs_list", .pt = py, .pb = py, .px = py, .scroll = "v", .w = "grow",
-             .h = "grow") {
-        rcVirtualList(row, "fs_list", fs->shown, pitch) {
-            if (table) fs_table_row(app, fs, fs->view[row.index], row.index, cols);
-            else       fs_list_row(app, fs, fs->view[row.index]);
+    if (!table) {
+        rcColumn(.id = "fs_list", .scroll = "v", .w = "grow", .h = "grow") {
+            rcVirtualList(row, "fs_list", fs->shown, (float)FS_ROW_TALL) {
+                fs_list_row(app, fs, fs->view[row.index]);
+            }
+        }
+        return;
+    }
+    rcBox(.pt = FS_LIST_PAD, .px = FS_LIST_PAD, .w = "grow", .h = "grow", .className = "min-h-0") {
+        float          pitch = (float)(rcPointerIsCoarse() ? FS_ROW_TOUCH : FS_ROW_H);
+        RC_TableColumn cols[FS_BY_COUNT] = {
+            { .w = "grow", .wMin = RC_VAL(FS_NAME_MIN) },
+            { .wType = RC_PX(FS_COL_GAP + FS_COLUMN[FS_BY_DATE].width), .priority = 1 },
+            { .wType = RC_PX(FS_COL_GAP + FS_COLUMN[FS_BY_SIZE].width), .priority = 2 },
+            { .wType = RC_PX(FS_COL_GAP + FS_COLUMN[FS_BY_KIND].width), .priority = 3 },
+        };
+
+        if (rcBeginTable("fs_list", cols, FS_BY_COUNT, .cellPadding = RC_VAL(0))) {
+            /* Past rcBeginTable the answer is this frame's: the cells follow it. */
+            uint64_t hidden = rcTableHiddenColumns("fs_list");
+
+            rcVirtualList(row, "fs_list", fs->shown, pitch) {
+                fs_table_row(app, fs, fs->view[row.index], row.index, hidden);
+            }
+            rcEndTable();
         }
     }
 }
@@ -1341,21 +1365,16 @@ static inline RC_String fs_count_text(RC_Arena *m, const FileSelector *fs) {
 /* The table: its heading, its rows, and a status line naming the pick where no
    preview pane does. */
 static inline void fs_table(RC_App *app, FileSelector *fs, RC_String count, bool preview) {
-    RC_Style  s   = rcGetStyle();
-    RC_Arena *m   = rcAppArena(app);
-    RC_Box    box = rcGetElementBox("fs_table");
-    int       cols;
+    RC_Style  s      = rcGetStyle();
+    RC_Arena *m      = rcAppArena(app);
+    /* Read ahead of the table, the columns it hid last frame: the ones on screen. */
+    uint64_t  hidden = rcTableHiddenColumns("fs_list");
 
-    /* The frame it first opens has no box yet: it draws every column, then asks
-       for the frame that measures. */
-    cols = box.found ? fs_columns_that_fit(box.width) : FS_BY_COUNT;
-    if (!box.found) fs->again = true;
-
-    rcColumn(.id = "fs_table", .p = 1, .overflow = "hidden", .borderRadius = "all-lg",
-             .w = "grow", .h = "grow", .className = "bg-background border border-border") {
-        fs_table_head(m, fs, cols);
+    rcColumn(.p = 1, .overflow = "hidden", .borderRadius = "all-lg", .w = "grow", .h = "grow",
+             .className = "bg-background border border-border") {
+        fs_table_head(m, fs, hidden);
         fs_rule();
-        fs_body(app, fs, true, cols);
+        fs_body(app, fs, true);
         fs_rule();
         rcRow(.gap = 8, .px = FS_LIST_PAD + FS_ROW_PAD, .align = "cl", .w = "grow",
               .hType = RC_PX(26)) {
@@ -1371,6 +1390,9 @@ static inline void fs_table(RC_App *app, FileSelector *fs, RC_String count, bool
             }
         }
     }
+    /* The heading drew last frame's columns and the rows this frame's: where the two
+       differ (the first frame, a resize), the next frame draws them alike. */
+    if (rcTableHiddenColumns("fs_list") != hidden) fs->again = true;
 }
 
 /* One label and its value in the preview pane. */
@@ -1442,7 +1464,8 @@ static inline bool fs_buttons(FileSelector *fs, char *out, int cap, bool grow) {
 /* ---- The call ---- */
 
 /* A desktop's panel: the sidebar, then a column of toolbar, table and buttons. With no
-   sidebar to carry its title, the title stands over them where the height allows. */
+   sidebar to carry its title, the title stands over them where the height allows, unless
+   the app draws it. The app's accessory follows the lists in the buttons' row. */
 static inline bool fs_panel(RC_App *app, FileSelector *fs, char *out, int cap, float width,
                             bool tall, RC_String count) {
     bool sidebar = width >= (float)FS_SIDEBAR_AT && fs->placeCount > 1;
@@ -1452,7 +1475,7 @@ static inline bool fs_panel(RC_App *app, FileSelector *fs, char *out, int cap, f
     rcRow(.id = "fs", .gap = 8, .p = fs->inset, .w = "grow", .h = "grow") {
         if (sidebar) fs_sidebar(rcAppArena(app), fs);
         rcColumn(.gap = 12, .w = "grow", .h = "grow") {
-            if (!sidebar && tall)
+            if (!sidebar && tall && !fs->titled)
                 rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE),
                         .color = rcGetStyle().text);
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
@@ -1467,6 +1490,7 @@ static inline bool fs_panel(RC_App *app, FileSelector *fs, char *out, int cap, f
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
                 if (!sidebar && fs->placeCount > 1) fs_place_list(fs);
                 fs_type_list(fs);
+                if (fs->accessory) fs->accessory(fs->accessoryUser);
                 rcSpacer() {}
                 if (fs_buttons(fs, out, cap, false)) picked = true;
             }
@@ -1516,7 +1540,7 @@ static inline bool fs_sheet(RC_App *app, FileSelector *fs, char *out, int cap, R
             fs_sort_chips(fs, count);
         }
         fs_rule();
-        fs_body(app, fs, false, 1);
+        fs_body(app, fs, false);
         fs_rule();
         rcRow(.gap = 12, .p = 16, .align = "cl", .w = "grow") {
             if (fs_buttons(fs, out, cap, true)) picked = true;

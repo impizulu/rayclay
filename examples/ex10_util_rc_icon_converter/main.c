@@ -2017,6 +2017,9 @@ int main(void) {
     state.arcStep    = 7.5f;
     state.precision  = 3.0f;
     state.zoomStep   = ZOOM_FIT;
+    /* The artboard opens in outline mode, a vector editor's view of the paths and their points;
+       the size strip under it still shows each glyph as it will draw. */
+    state.anchors    = true;
     /* Relative paths that open from the repository root and from the program's own folder, where
        a desktop build copies examples/assets. */
     snprintf(state.folder, sizeof state.folder, "%s", "examples/assets/icons");

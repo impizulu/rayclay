@@ -182,11 +182,10 @@ static const SampleRow SAMPLE_ROWS[] = {
     { 3, "Survey sites.png", "2026-04-20T14:40:00Z", 620 * KB, 0, PIC_FIGURE, NULL },
     { 2, "References.bib", "2026-05-11T10:25:00Z", 22 * KB, 0, -1, NULL },
 
-    { 0, "Downloads/", "2026-11-01T18:30:00Z", 0, 0, -1, NULL },
+    { 0, "Downloads/", "2026-11-01T09:12:00Z", 0, 0, -1, NULL },
     { 1, "Inkwell-4.2.dmg", "2026-09-12T08:58:00Z", 186300 * KB, 0, -1, NULL },
     { 1, "meeting-recording.m4a", "2026-10-27T15:02:00Z", 38300 * KB, 0, -1, NULL },
     { 1, "photos-export.zip", "2026-10-11T22:14:00Z", GB(1.42), 0, -1, NULL },
-    { 1, "rayclay-1.0.30.tar.gz", "2026-11-01T18:30:00Z", 8900 * KB, 0, -1, NULL },
     { 1, "seaboard-statement-oct.pdf", "2026-11-01T09:12:00Z", 412 * KB, 0, -1, NULL },
     { 1, "wallpaper-alpine.jpg", "2026-08-30T12:47:00Z", 5100 * KB, 0, PIC_ALPINE, NULL },
 

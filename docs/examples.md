@@ -1,11 +1,11 @@
 # Examples
 
-Each example in `examples/` builds as CMake target `rayclay_<directory name>`
-([desktop.md](desktop.md)); run it from the repository root. All but ex10, ex13 and ex16 build
-for the web ([web.md](web.md)), where `index.html` links them. On iOS ([mobile.md](mobile.md)),
-`-DRC_BUILD_EXAMPLES=ON` makes each example, unchanged, an app with the RayClay icon and, ex10
-aside, the `examples/assets` files it opens. On Android, build one as mobile.md's app, its `main` in the `SDL_main.h` form,
-with `examples/assets` and its `src` folder on the include path and its files at the same paths.
+Each `examples/<dir>` builds as CMake target `rayclay_<dir>` ([desktop.md](desktop.md)); run it from
+the repository root. All but ex10, ex13 and ex16 build for the web ([web.md](web.md)), where
+`index.html` links them. On iOS ([mobile.md](mobile.md)), `-DRC_BUILD_EXAMPLES=ON` makes each
+example, unchanged, an app with the RayClay icon and, ex10 aside, the `examples/assets` files it
+opens. On Android, build one as mobile.md's app, its `main` in the `SDL_main.h` form, with
+`examples/assets` and its `src` folder on the include path and its files at the same paths.
 
 ## Simple GUI
 
@@ -16,19 +16,18 @@ with `examples/assets` and its `src` folder on the include path and its files at
 - [ex02_1990s_gui](https://github.com/impizulu/rayclay/blob/main/examples/ex02_1990s_gui/main.c):
   A Windows 95 desktop: Minesweeper and Display Properties, whose Apply repaints it all.
 - [ex03_2000s_gui](https://github.com/impizulu/rayclay/blob/main/examples/ex03_2000s_gui/main.c):
-  An Aqua-era jukebox: gel gradients, Cover Flow drawn through `rcImageUpdate`, a song table
-  dropping columns.
+  An Aqua-era jukebox: gel gradients, `rcImageUpdate` Cover Flow, a song table dropping columns.
 - [ex04_2010s_gui](https://github.com/impizulu/rayclay/blob/main/examples/ex04_2010s_gui/main.c):
   A Material Design tasks app; ripples and an Undo snackbar animate from `rcAppTime`.
 - [ex05_2020s_gui](https://github.com/impizulu/rayclay/blob/main/examples/ex05_2020s_gui/main.c):
   A Linear-style project console: metric tabs drive a chart; Cmd/Ctrl+K opens a command palette.
 - [ex06_widgets_gallery](https://github.com/impizulu/rayclay/blob/main/examples/ex06_widgets_gallery/main.c):
-  Every widget, the system file dialogs included, live beside the code that makes it.
+  Every widget, system file dialogs included, lives beside its code.
 
 ## Utilities and components
 
 - [ex10_util_rc_icon_converter](https://github.com/impizulu/rayclay/blob/main/examples/ex10_util_rc_icon_converter/main.c):
-  A Figma-style desktop tool turning SVG files into icon headers, each previewed before export.
+  A Figma-style desktop tool turning SVGs into icon headers, previewed before export.
 - [ex11_util_rc_inspector](https://github.com/impizulu/rayclay/blob/main/examples/ex11_util_rc_inspector/main.c):
   A DevTools-style inspector of a live page: element tree, flame chart, a console fed by
   `rcSetLogSink`.
@@ -47,15 +46,12 @@ with `examples/assets` and its `src` folder on the include path and its files at
 ## Full apps
 
 - [ex20_system_monitor](https://github.com/impizulu/rayclay/blob/main/examples/ex20_system_monitor/src/main.c):
-  A Grafana-style dashboard of simulated servers under this device's real readings: an
-  app-defined element macro, `rcIconEmit` gauges, a heatmap painted with `rcImageUpdate`,
-  crosshairs shared across charts.
+  A Grafana-style dashboard of simulated servers under this device's real readings: an app-defined
+  element macro, `rcIconEmit` gauges, an `rcImageUpdate` heatmap, crosshairs shared across charts.
 - [ex21_media_library](https://github.com/impizulu/rayclay/blob/main/examples/ex21_media_library/src/app/gallery_app.c):
-  A photo library: a viewer, an editor, thumbnails under `rcAppCachePath`, a film through
-  `rcMediaOpen`.
+  A photo library: viewer, editor, `rcAppCachePath` thumbnails, an `rcMediaOpen` film.
 - [ex22_markdown_notes](https://github.com/impizulu/rayclay/blob/main/examples/ex22_markdown_notes/src/app/notes_app.c):
-  A Markdown notes app with wiki links and a reading mode, laid out by walking the text with
-  `rcTextWidth`.
+  A Markdown notes app with wiki links and a reading mode, laid out with `rcTextWidth`.
 - [ex23_stocks_trader](https://github.com/impizulu/rayclay/blob/main/examples/ex23_stocks_trader/src/app/trader_app.c):
   A TradingView-style terminal on a simulated market: a candlestick chart in one custom-draw
   element, ECB rates through `rcFetch` and `rcJsonParse`.

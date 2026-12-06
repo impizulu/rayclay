@@ -55,7 +55,8 @@
 #ifdef HAVE_CLOCK_GETTIME
 // Older Android phones have a buggy CLOCK_MONOTONIC_RAW, use CLOCK_MONOTONIC
 // See fix: https://github.com/torvalds/linux/commit/dbb236c1ceb697a559e0694ac4c9e7b9131d0b16
-#if defined(CLOCK_MONOTONIC_RAW) && !defined(__ANDROID__)
+// RAYCLAY PATCH (RAYCLAY-PATCHES.txt): Emscripten refuses CLOCK_MONOTONIC_RAW, use CLOCK_MONOTONIC
+#if defined(CLOCK_MONOTONIC_RAW) && !defined(__ANDROID__) && !defined(SDL_PLATFORM_EMSCRIPTEN)
 #define SDL_MONOTONIC_CLOCK CLOCK_MONOTONIC_RAW
 #else
 #define SDL_MONOTONIC_CLOCK CLOCK_MONOTONIC

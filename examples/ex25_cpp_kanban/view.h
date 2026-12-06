@@ -246,14 +246,19 @@ static inline void badge(RC_IconCallback icon, const char *text) {
 /* The grip a finger drags a card by, where a finger elsewhere on the card pans the list: its
    .captureTouch keeps the finger's drag either way from the list's scroll, as CSS's
    touch-action: none, so the drag reads rcPointer as a mouse's does. The copy under the
-   finger draws it with no id and claims nothing. */
+   finger draws it with no id and claims nothing, letting the pointer through to the tab or
+   list below, as the lifted card around it does. It floats on the strips' line, so its
+   44 px target leaves the card at its desktop height; its muted dots defer to the title. */
 static inline void card_grip(const char *id) {
     rcColumn(.id = id, .gap = 3, .align = "cc",
-             .captureTouch = id ? RC_TOUCH_AXIS_BOTH : RC_TouchAxis{}, .w = "44px", .h = "44px") {
+             .captureTouch = id ? RC_TOUCH_AXIS_BOTH : RC_TouchAxis{}, .w = "44px", .h = "44px",
+             .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_CENTER_RIGHT,
+                           .element = RC_ANCHOR_CENTER_RIGHT, .offset = { 8.0f, 0.0f },
+                           .capture = id ? RC_CAPTURE_DEFAULT : RC_CAPTURE_PASSTHROUGH }) {
         for (int r = 0; r < 3; r++) {
             rcRow(.gap = 3) {
-                rcBox(.bg = PAL.ink2, .borderRadius = "all-full", .w = "4px", .h = "4px") {}
-                rcBox(.bg = PAL.ink2, .borderRadius = "all-full", .w = "4px", .h = "4px") {}
+                rcBox(.bg = PAL.muted, .borderRadius = "all-full", .w = "3px", .h = "3px") {}
+                rcBox(.bg = PAL.muted, .borderRadius = "all-full", .w = "3px", .h = "3px") {}
             }
         }
     }
@@ -278,8 +283,9 @@ static inline void card_body(AppState &st, RC_App *app, const Board &b, const Ca
     if (c.cover >= 0)
         rcBox(.bg = LABEL_COLOR[c.cover], .borderRadius = "t-lg", .w = "grow", .h = "32px") {}
     rcColumn(.gap = 4, .pt = 8, .pb = 8, .px = 12, .w = "grow") {
-        /* Centered: the code reads on the strips' line, 8 px bars or named chips alike. */
-        rcRow(.gap = 8, .align = "cl", .w = "grow") {
+        /* Centered: the code reads on the strips' line, 8 px bars or named chips alike. A
+           finger's .pr keeps the code clear of the grip floating at the line's end. */
+        rcRow(.gap = 8, .pr = rcPointerIsCoarse() ? 32.0f : 0.0f, .align = "cl", .w = "grow") {
             /* The strips are one target: a click shows every label's name, as on Trello. The
                blank beside them belongs to the card. They are no Tab stop, as the card is
                none: the pointer is the selection here, and the keyboard's way is l. */

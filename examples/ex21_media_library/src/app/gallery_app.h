@@ -12,7 +12,7 @@
 #include "gallery_backend.h"    /* GalStore and the wall's layouts           */
 
 /* The scripted scenario's version. Bump when its rendered output changes. */
-#define GALLERY_BENCH_VERSION 19
+#define GALLERY_BENCH_VERSION 20
 
 /* The toolbar's height in window px, which main.c hands the window as .titlebar.height. It is
    fixed chrome: the wall's bar, the viewer's and the player's are each declared inside
