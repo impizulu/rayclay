@@ -14,19 +14,22 @@
    the view; a finger gets HIT of height wherever a mouse gets less. A column narrows from
    COLUMN_W to COLUMN_MIN before the preview, at least PREVIEW_MIN, pushes it off the left;
    PREVIEW_BLOCK caps what the preview holds, so a wide pane does not stretch it. */
-enum { BAR_H = 52, SIDE_W = 208, INFO_W = 288, COLUMN_W = 232, COLUMN_MIN = 160, PREVIEW_MIN = 320,
+enum { BAR_H = 52, SIDE_W = 208, INFO_W = 288, COLUMN_W = 232, COLUMN_MIN = 200, PREVIEW_MIN = 240,
        PREVIEW_BLOCK = 420, HIT = 44 };
 
 /* Every control in the toolbar is this tall under a mouse, and HIT under a finger:
-   tool_button's side, and h-8 or h-11 in the menus' and the search field's classes, so a
+   icon_button's side, and h-8 or h-11 in the menus' and the search field's classes, so a
    ghost menu lines up with an icon button. */
 enum { TOOL_H = 32 };
 
 /* The band's width budget, in its own unzoomed pixels. BAND_LEAD is what the sidebar's
    button takes when no sidebar sits under the band; the window's controls take what
    rcWindowControlsWidth() says, none on the web or a phone. The folder's name keeps 128 px:
-   with less, search folds to a magnifier, and then Info leaves for the More menu. */
-enum { BAND_LEAD = 40, BAND_WITH_SEARCH = 676, BAND_WITH_INFO = 492 };
+   with less, search folds to a magnifier, and then Info leaves for the More menu. A compact
+   band holds five squares, the sidebar's button, back, the view's flip, Sort and More, and
+   BAND_GAPS around them: 12 px at each end, five 8 px gaps and the name's 4 px. In a window
+   too narrow for that beside its controls, the flip leaves for the More menu as well. */
+enum { BAND_LEAD = 40, BAND_WITH_SEARCH = 676, BAND_WITH_INFO = 492, BAND_GAPS = 68 };
 
 /* The sizes the app changes shape at, against the layout's: from WIDE_W the info pane fits
    beside the view, from SIDEBAR_W the sidebar stays open, and below COMPACT_W the view is
@@ -126,6 +129,6 @@ static inline void app_classes(void) {
 }
 
 /* The live palette, set with the style in main() before the first frame. */
-static Palette ui;
+static Palette pal;
 
 #endif /* APP_THEME_H */

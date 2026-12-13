@@ -12,7 +12,7 @@
 #include "rayclay.h"
 #include "app/theme.h"
 
-/* Write one sample: into @p slot while priming, or pushed onto the newest end
+/* Write one sample: into `slot` while priming, or pushed onto the newest end
    (slot < 0), which drops the oldest. The servers' histories use it too. */
 static inline void hist_put(float *hist, int slot, float v) {
     int i;
@@ -55,7 +55,7 @@ static inline float reading_now(const Reading *r) {
 }
 
 /* A true answer joins the history; a false one pushes nothing, so the last value stays
-   on screen. @p settled: a false answer means the platform has no such reading. */
+   on screen. `settled`: a false answer means the platform has no such reading. */
 static inline void reading_take(Reading *r, bool ok, float v, bool settled) {
     if (ok) {
         hist_put(r->hist, -1, v);
@@ -64,7 +64,7 @@ static inline void reading_take(Reading *r, bool ok, float v, bool settled) {
     r->absent = r->count == 0 && settled;
 }
 
-/* One sample of the device, @p seconds after the one before. Each call is made exactly
+/* One sample of the device, `seconds` after the one before. Each call is made exactly
    once, because a CPU reading's interval runs from the previous call with its own sampler.
    A call that answers false writes 0 to its figures, so a figure is kept only from a true
    answer. */

@@ -90,7 +90,7 @@ static const char *player_line_text(const AppState *st, int i) {
     return st->store.photo[p->list[i]].title;
 }
 
-/* How far chapter @p i has played. A chapter runs to the next one's start, so the bar has no
+/* How far chapter `i` has played. A chapter runs to the next one's start, so the bar has no
    gaps even where the captions do. */
 static float player_chapter_fill(const GalPlayer *p, int i, double t, double duration) {
     double from = i == 0 ? 0.0 : player_line_start(p, i);
@@ -240,7 +240,7 @@ static bool player_animating(const AppState *st) {
 static bool player_covers(const AppState *st) { return st->player.open; }
 
 /* One photograph under a slow move. The picture is larger than the box and the box clips, so
-   a pan and a push are only an offset and a size. @p p runs 0 to 1 over the time it shows. */
+   a pan and a push are only an offset and a size. `p` runs 0 to 1 over the time it shows. */
 static void player_slide(int photo, float aspect, float W, float H, float p, float alpha, int k) {
     const float push = 1.04f + 0.09f * ((k & 1) ? 1.0f - p : p);
     const float cover = W / H > aspect ? W / aspect : H;
@@ -352,7 +352,7 @@ static void player_transcript(AppState *st, const RC_MediaInfo *m, const GalFram
     GalPlayer *p = &st->player;
     const int  line = player_line_at(p, m->time);
     const bool ready = m->duration > 0.0 && m->state != RC_MEDIA_FAILED;
-    rcColumn(.id = "Transcript", .bg = f->pal.panel, .gap = 4, .p = 16, .scroll = "v",
+    rcColumn(.id = "transcript", .bg = f->pal.panel, .gap = 4, .p = 16, .scroll = "v",
              .w = "grow", .h = "grow") {
         rcRow(.gap = 12, .align = "cl", .w = "grow") {
             ui_strong("Transcript", 15, RC_WHITE);
@@ -384,7 +384,7 @@ static void player_transcript(AppState *st, const RC_MediaInfo *m, const GalFram
             }
         }
     }
-    rcScrollbar("Transcript");
+    rcScrollbar("transcript");
 }
 
 /* Keys, as a video page takes them. A shortcut with Ctrl or Cmd held is the system's. */
@@ -512,14 +512,14 @@ static void player_layout(AppState *st, const GalFrame *wallFrame) {
     const float W = panel ? roomW - PLAYER_PANEL : roomW;
     const float H = sheet ? roomH * 0.55f : roomH;
 
-    rcRow(.id = "Player", .bg = RC_BLACK, .pt = f->safe.top,
+    rcRow(.id = "player", .bg = RC_BLACK, .pt = f->safe.top,
           .pb = f->safe.bottom,
           .pl = f->safe.left, .pr = f->safe.right, .wType = RC_PX(f->viewW),
           .hType = RC_PX(f->viewH),
           .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_TOP_LEFT }) {
         rcColumn(.w = "grow", .h = "grow") {
-            rcColumn(.id = "PlayerStage", .overflow = "hidden", .wType = RC_PX(W),
+            rcColumn(.id = "player_stage", .overflow = "hidden", .wType = RC_PX(W),
                      .hType = RC_PX(H)) {
                 player_picture(st, &m, W, H);
                 rcColumn(.wType = RC_PX(W), .hType = RC_PX(H),

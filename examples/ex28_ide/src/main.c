@@ -3,7 +3,7 @@
 
     It opens the repo's examples/ folder and this app's own source, and everything on screen
     works: the explorer tree (rcListDirectory), tabs, a real editor with syntax highlighting for
-    C, Markdown, JSON and SVG, find and replace, undo, the Ctrl/Cmd+P palette, Problems, Output,
+    C, Markdown, JSON and SVG, find and replace, undo, the Cmd/Ctrl+P palette, Problems, Output,
     and a Zen mode that folds the title bar.
 
     What a developer takes from it:
@@ -36,8 +36,8 @@
 /* The window's X, Cmd+Q, a Dock Quit and a log-off ask first (RC_APP_EVENT_CLOSE_REQUESTED):
    with a file unsaved the app keeps its window and asks, as File > Quit does. On the web the
    browser asks the user in its own words, so the page is only kept there. */
-static void on_app_event(RC_AppEvent event, void *user) {
-    AppState *st = (AppState *)user;
+static void on_app_event(RC_AppEvent event, void *userData) {
+    AppState *st = (AppState *)userData;
 
     if (event != RC_APP_EVENT_CLOSE_REQUESTED || !st->app || !dirty_count(st))
         return;
@@ -49,7 +49,7 @@ static void on_app_event(RC_AppEvent event, void *user) {
 
 int main(void) {
     static AppState state;
-    static const float BODY_SIZE[] = { (float)SZ_UI };   /* slot 0: what bundled widgets draw */
+    static const float sizes[] = { (float)SZ_UI };   /* slot 0: what bundled widgets draw */
 
     apply_theme(true);
     state.dark      = true;
@@ -66,18 +66,18 @@ int main(void) {
     state.find.seenDoc = -1;
     state.revealNode = -1;
     state.active = -1;      /* no tab until update opens the files */
+    rcSetAppEventHandler(on_app_event, &state);
 
     RC_AppOptions opts = {
         .width = 1280, .height = 820, .title = "RayClay IDE",
-        .clearColor = theme()->editor,
-        .fontSizes = BODY_SIZE, .fontCount = 1,
+        .clearColor = theme.editor,
+        .fontSizes = sizes, .fontCount = 1,
         .scratchArenaBytes = 1 << 20,       /* backs every rcFormat in a frame */
         .startLayoutElements = 1 << 14,     /* a minimap of 270 lines: no warm-up growth */
         .frame = RC_WINDOW_FRAME_NONE,
         .updateCallback = update, .layoutCallback = layout, .userData = &state,
         .titlebar = { .height = BAR_H },
-        .renderMode = RC_RENDER_ON_DEMAND,
+        .minWidth = 320,                    /* the smallest window the layout is drawn for */
     };
-    rcSetAppEventHandler(on_app_event, &state);
     return rcRunApp(&opts);
 }

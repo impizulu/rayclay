@@ -8,8 +8,8 @@ profile's own CMakeLists.txt, which holds each patch's text. Each
 patch is a literal replacement that must match exactly once in the file as the
 tarball has it, or the build stops; each patched site carries a comment that
 starts "RayClay patch N". That CMakeLists.txt is one of the inputs of the
-profile's TAG (rc_net_profile.h), so a patch edit renames the profile's anchor,
-and no archive built before it links.
+profile's TAG (the anchor's suffix), so a patch edit renames the profile's
+anchor, and no archive built before it links.
 
 A curl bump reads upstream's version of each site below: a patch upstream has
 released is dropped here, every other one is re-applied as its reason says.
@@ -65,3 +65,19 @@ Each reason says what goes wrong without its patch.
    Chrome 156 reads ERR_CONNECTION_RESET and ERR_CONNECTION_CLOSED. The
    handshake's own failures (an alert, a reply that is not TLS, a
    certificate) keep CURLE_SSL_CONNECT_ERROR and read SECURITY.
+
+4. A text or binary frame whose payload length is not in its shortest form
+   is refused.
+   Files and functions:
+     lib/ws.c                 ws_dec_read_head
+   Upstream: none in 8.23.0 (master not read for it). 8.23.0 refuses a
+   length that is not minimal only on a control frame (a 7-bit length past
+   125); a text or binary frame's 16-bit length under 126 or 64-bit length
+   under 65536 is read.
+   Reason: RFC 6455 5.2: "the minimal number of bytes MUST be used to encode
+   the length". WinHTTP, Chrome and WebKit fail such a frame, and so does
+   RayClay's Apple arm, which reads frames itself; without this patch the same
+   server bytes delivered a message on Linux and Android and failed the socket
+   everywhere else (PROTOCOL on the native arms). The refusal ends the
+   transfer as curl's other frame refusals do (CURLE_RECV_ERROR, a "[WS] "
+   error text).

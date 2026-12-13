@@ -1,5 +1,5 @@
 /*
-    palette.h - the quick-open palette: Ctrl/Cmd+P, the app's moment of speed
+    palette.h - the quick-open palette: Cmd/Ctrl+P, the app's moment of speed
 
     A plain query fuzzy-finds a file by name, ">" a command, "@" a symbol of this file, ":" a
     line. The list is rebuilt on the frame the query changes, over everything in the folder,
@@ -49,7 +49,7 @@ static inline void pick_files(AppState *st, const char *q) {
         if (pick.score < 0)
             continue;
         /* Open files come first, and short names beat long ones on a tie. */
-        pick.score = pick.score * 8 + (tab_of(st, n->path) >= 0 ? 400 : 0) - str_len(n->name) / 4;
+        pick.score = pick.score * 8 + (tab_of(st, n->path) >= 0 ? 400 : 0) - text_len(n->name) / 4;
         add_pick(p, pick);
     }
 }
@@ -168,7 +168,7 @@ static inline void palette_accept(AppState *st, int index) {
 /* A name with the query's letters picked out, the way the eye checks a fuzzy match. */
 static inline void highlighted_name(const char *text, const int *hits, int nHits, RC_Color normal,
                                     RC_Color strong, int size) {
-    int at = 0, h = 0, n = str_len(text);
+    int at = 0, h = 0, n = text_len(text);
 
     while (at < n) {
         bool on  = h < nHits && hits[h] == at;
@@ -185,8 +185,7 @@ static inline void highlighted_name(const char *text, const int *hits, int nHits
             RC_String run = { .isStaticallyAllocated = false, .length = end - at,
                               .chars = text + at };
 
-            rcText(run, .color = on ? strong : normal, .size = (uint16_t)size, .wrap = "n",
-                   .select = RC_SELECT_NONE);
+            rcText(run, .color = on ? strong : normal, .size = (uint16_t)size, .wrap = "n");
         }
         at = end;
     }
@@ -196,7 +195,7 @@ static inline void file_mark_box(const char *name, float size) {
     FileMark m = file_mark(name);
 
     rcBox(.align = "cc", .wType = RC_PX(size), .hType = RC_PX(size)) {
-        rcTextC(m.mark, .color = m.color, .size = SZ_SMALL, .wrap = "n", .select = RC_SELECT_NONE);
+        rcTextC(m.mark, .color = m.color, .size = SZ_SMALL, .wrap = "n");
     }
 }
 
@@ -207,7 +206,7 @@ static inline const char *pick_id(AppState *st, const Pick *pk) {
 }
 
 static inline void palette_row(AppState *st, int i, const char *id) {
-    const Palette *t  = theme();
+    const Palette *t  = &theme;
     QuickOpen     *p  = &st->pal;
     const Pick    *pk = &p->picks[i];
     bool           on = i == p->sel;
@@ -224,34 +223,33 @@ static inline void palette_row(AppState *st, int i, const char *id) {
             rcRow(.align = "cl") {
                 highlighted_name(n->name, pk->hits, pk->nHits, t->bright, t->info, SZ_UI);
             }
-            rcTextC(n->path, .color = t->muted, .size = SZ_SMALL, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(n->path, .color = t->muted, .size = SZ_SMALL, .wrap = "e");
         } else if (pk->kind == PICK_COMMAND) {
             rcRow(.align = "cl", .w = "grow") {
                 highlighted_name(COMMANDS[pk->index].title, pk->hits, pk->nHits, t->bright, t->info,
                                  SZ_UI);
             }
             rcTextC(command_keys(st->arena, (Command)pk->index), .color = t->muted,
-                    .size = SZ_SMALL, .wrap = "n", .select = RC_SELECT_NONE);
+                    .size = SZ_SMALL, .wrap = "n");
         } else if (d) {
             const Symbol *s = &d->sym[pk->index];
             RC_String     name = { .isStaticallyAllocated = false, .length = s->nameLen,
                                    .chars = d->text + s->name };
 
-            rcTextL("f", .font = st->mono, .color = t->syntax[TOK_CONTROL], .size = SZ_UI,
-                    .select = RC_SELECT_NONE);
-            rcText(name, .color = t->bright, .size = SZ_UI, .wrap = "n", .select = RC_SELECT_NONE);
+            rcTextL("f", .font = st->mono, .color = t->syntax[TOK_CONTROL], .size = SZ_UI);
+            rcText(name, .color = t->bright, .size = SZ_UI, .wrap = "n");
             rcSpacer() {}
             rcText(rcFormat(st->arena, "Ln %d", s->line + 1), .color = t->muted, .size = SZ_SMALL,
-                   .wrap = "n", .select = RC_SELECT_NONE);
+                   .wrap = "n");
         }
     }
 }
 
 /* The palette floats at the top center, above everything but a modal, like its leader's. Its
-   field keeps the focus: a press on a row takes it for a moment, so it is asked for per frame. */
+   field keeps the focus: a press on a row takes it for a moment, so it is asked for per frame.
+   It is declared outside the root, so it says select-none itself. */
 static inline void palette_view(AppState *st, float width) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     QuickOpen     *p = &st->pal;
     int            i;
     int            accept = -1;
@@ -280,7 +278,8 @@ static inline void palette_view(AppState *st, float width) {
              .shadow = { .color = rcWithAlpha(RC_BLACK, 0.43f), .y = 8, .blur = 24 },
              .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_TOP_CENTER,
                            .element = RC_ANCHOR_TOP_CENTER, .offset = { 0.0f, 6.0f },
-                           .zIndex = 2000 }) {
+                           .zIndex = 2000 },
+             .className = "select-none") {
         rcColumn(.p = 6, .w = "grow") {
             rcBox(.w = "grow") {
                 /* The picks follow the query at the next frame's top: ask for it. */
@@ -302,12 +301,11 @@ static inline void palette_view(AppState *st, float width) {
                                   parse_int(p->query + 1), d->lines)
                        : rcFormat(st->arena, "Current line: %d. Type a line from 1 to %d.",
                                   doc_line_of(d, d->caret) + 1, d->lines),
-                       .color = t->text, .size = SZ_UI, .wrap = "n", .select = RC_SELECT_NONE);
+                       .color = t->text, .size = SZ_UI, .wrap = "n");
             }
         } else if (!p->n) {
             rcRow(.px = 12, .align = "cl", .w = "grow", .hType = RC_PX(30)) {
-                rcTextL("No matching results", .color = t->muted, .size = SZ_UI,
-                        .select = RC_SELECT_NONE);
+                rcTextL("No matching results", .color = t->muted, .size = SZ_UI);
             }
         } else {
             rcColumn(.id = "pal_list", .py = 4, .scroll = "v", .w = "grow",

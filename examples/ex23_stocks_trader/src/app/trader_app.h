@@ -14,7 +14,7 @@
 #include "trader_backend.h"   /* TrStore, embedded by value in AppState    */
 
 /* Bump ONLY when the scripted path's rendered output changes. */
-#define TRADER_BENCH_VERSION 22
+#define TRADER_BENCH_VERSION 24
 
 /* The titlebar's height. main.c pins the window's drag strip to it and the layout
    measures the body against it, so the two must be one number. */

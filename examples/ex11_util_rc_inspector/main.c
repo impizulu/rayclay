@@ -21,14 +21,16 @@
     .priority and its main one a .wMin, so a narrow pane hides the least important
     first: see bottom_up_table().
 
-    Shortcuts follow DevTools: Ctrl/Cmd+Shift+C picks an element, Esc toggles the
-    console drawer, Ctrl/Cmd+E starts and stops recording, arrow keys walk the tree.
+    Shortcuts follow DevTools: Cmd/Ctrl+Shift+C picks an element, Esc toggles the
+    console drawer, Cmd/Ctrl+E starts and stops recording, arrow keys walk the tree.
 
     The monospaced face is read from examples/assets/fonts, relative to the source
-    root, so run this from there.
+    root, so run this from there. The app honors RAYCLAY_MAX_FRAMES.
 
-    Build target: rayclay_ex11_util_rc_inspector. Honors RAYCLAY_MAX_FRAMES.
+    Build target: rayclay_ex11_util_rc_inspector
 */
+
+#include <math.h>
 
 #include "rayclay.h"
 #include "icons/rc_icons_ban.h"
@@ -290,7 +292,9 @@ static Palette app_palette(bool dark) {
 }
 
 /* A control's height, as a class: DevTools' dense 24 px under a mouse, a finger's 44
-   otherwise. A class names no pointer, so each pointer's height is a literal of its own. */
+   otherwise. A class names no pointer, so each pointer's height is a literal of its own. A
+   toolbar is 30 px under a mouse and 56 under a finger: 6 px of air above and below a 44 px
+   control, so an outlined one stands clear of the bar's own rules. */
 static const char *ctl_h(void) {
     return rcPointerIsCoarse() ? "h-11" : "h-6";
 }
@@ -327,8 +331,8 @@ static void console_logf(RC_App *app, AppState *st, RC_LogLevel level, const cha
    replaces the platform log, so rcLogWrite passes the line on to keep it visible there.
    The sink runs on the thread that logged. This app logs from the main thread only; an app
    whose worker threads log (rcFetch, media) hands lines to its panel through a lock. */
-static void on_log(RC_LogLevel level, const char *msg, void *user) {
-    AppState *st = (AppState *)user;
+static void on_log(RC_LogLevel level, const char *msg, void *userData) {
+    AppState *st = (AppState *)userData;
 
     insp_log_push(&st->log, INSP_SRC_RAY, (int)level, st->now, msg);
     rcLogWrite(level, NULL, msg);
@@ -559,8 +563,10 @@ static bool tool_icon(const char *id, RC_IconCallback icon, ToolInk ink, const c
     return clicked;
 }
 
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a fractional
+   scale, where a 1 px fill is two device pixels in one place and three in another. */
 static void tool_divider(void) {
-    rcBox(.className = "bg-border w-px h-4") {}
+    rcBox(.h = "16px", .wType = RC_PX(1), .className = "border-l border-border") {}
 }
 
 /* An underlined tab, in the strip or in a panel's lower pane. It is a Tab stop as tall as the
@@ -573,28 +579,29 @@ static bool tab_label(const char *id, const char *label, bool on, uint16_t size)
     rcColumn(.id = id, .focusable = true,
              .hType = RC_PX(rcPointerIsCoarse() ? 44.0f : size > 12 ? 30.0f : 26.0f),
              .className = on ? "ring-inset" : "ring-inset hover:bg-surface-alt") {
-        rcRow(.px = (float)(rcViewport().width < NARROW_W ? 8 : 11), .align = "cc",
+        /* The top pad balances the 2 px underline, so the label centers on the whole tab. */
+        rcRow(.pt = 2, .px = (float)(rcViewport().width < NARROW_W ? 8 : 11), .align = "cc",
               .h = "grow") {
             /* A text run has no hover of its own: the label reads its tab's. */
             rcTextC(label, .color = on ? s.primary : hot ? s.text : s.textMuted, .size = size,
-                    .wrap = "n", .select = RC_SELECT_NONE);
+                    .wrap = "n");
         }
         rcBox(.bg = on ? s.primary : rcWithAlpha(s.primary, 0), .w = "grow", .h = "2px") {}
     }
     return rcClicked(id);
 }
 
-/* Chart readouts at a set precision while the ticks keep their round steps. `user` is
+/* Chart readouts at a set precision while the ticks keep their round steps. `userData` is
    the frame arena, handed over as the axis's .formatUserData. */
-static int readout_tenths(double v, char *out, int cap, void *user) {
-    RC_String t = rcFormat((RC_Arena *)user, "%.1f", v);
+static int readout_tenths(double v, char *out, int cap, void *userData) {
+    RC_String t = rcFormat((RC_Arena *)userData, "%.1f", v);
 
     rcStrCopy(out, t.chars, (size_t)cap);
     return (int)t.length;
 }
 
-static int readout_hundredths(double v, char *out, int cap, void *user) {
-    RC_String t = rcFormat((RC_Arena *)user, "%.2f", v);
+static int readout_hundredths(double v, char *out, int cap, void *userData) {
+    RC_String t = rcFormat((RC_Arena *)userData, "%.2f", v);
 
     rcStrCopy(out, t.chars, (size_t)cap);
     return (int)t.length;
@@ -866,7 +873,7 @@ static void summary_row(RC_App *app, const char *id, const char *label, int cent
     }
 }
 
-static void detail_row(const char *label, const char *value) {
+static void fact(const char *label, const char *value) {
     rcRow(.gap = 8, .w = "grow") {
         rcBox(.w = "72px") { rcTextC(label, .color = PAGE_MUTED, .size = 13, .wrap = "n"); }
         rcBox(.w = "grow") { rcTextC(value, .color = PAGE_INK, .size = 13); }
@@ -987,10 +994,10 @@ static void page_checkout(RC_App *app, AppState *st) {
 
             rcColumn(.id = "details", .bg = PAGE_CARD, .gap = 6, .p = 12,
                      .borderRadius = "all-md", .w = "grow") {
-                detail_row("Origin", "Gedeo Zone, Ethiopia");
-                detail_row("Altitude", "1,900 to 2,200 m");
-                detail_row("Roasted", "Every Tuesday in small batches");
-                detail_row("Shipping", "Free over $40, next business day");
+                fact("Origin", "Gedeo Zone, Ethiopia");
+                fact("Altitude", "1,900 to 2,200 m");
+                fact("Roasted", "Every Tuesday in small batches");
+                fact("Shipping", "Free over $40, next business day");
             }
         }
     }
@@ -1151,9 +1158,9 @@ static void page_pane(RC_App *app, AppState *st) {
     RC_Style s = rcGetStyle();
     RC_Box   v = rcGetElementBox("page_view");
 
-    rcColumn(.id = "PagePane", .bg = s.surface, .w = "grow", .h = "grow") {
+    rcColumn(.id = "page_pane", .bg = s.surface, .w = "grow", .h = "grow") {
         rcRow(.gap = 4, .px = 4, .align = "cl", .w = "grow",
-              .hType = RC_PX(rcPointerIsCoarse() ? 48.0f : 30.0f),
+              .hType = RC_PX(rcPointerIsCoarse() ? 56.0f : 30.0f),
               .className = "bg-surface border-b") {
             rcBox(.w = "grow") {
                 if (rcCombo("target", &st->target, TARGET_NAME, TARGET_COUNT, .className = ctl_h()))
@@ -1178,7 +1185,8 @@ static void page_pane(RC_App *app, AppState *st) {
            dark tool, as any page is under DevTools. Its bar is called in that style too, so
            the track and thumb are the page's. */
         prof_begin(app, st, "Page", CAT_LAYOUT);
-        rcBox(.id = "page_view", .bg = PAGE_BG, .w = "grow", .h = "grow") {
+        rcBox(.id = "page_view", .bg = PAGE_BG, .w = "grow", .h = "grow",
+              .className = "select-text") {
             RC_Style light = rcStyleLight();
 
             light.primary = PAGE_BRAND;
@@ -1362,7 +1370,9 @@ static void kv_row(const char *label, RC_String value) {
 
     rcRow(.gap = 8, .px = 12, .align = "cl", .w = "grow", .hType = RC_PX(22.0f)) {
         rcBox(.w = "84px") { rcTextC(label, .color = s.textMuted, .wrap = "n"); }
-        rcBox(.overflow = "hidden", .w = "grow") { mono_num(value, s.text); }
+        rcBox(.overflow = "hidden", .w = "grow", .className = "select-text") {
+            mono_num(value, s.text);
+        }
     }
 }
 
@@ -1403,7 +1413,7 @@ static void element_sidebar(RC_App *app, AppState *st, const PageNode *n, const 
     }
     pane_title("Declaration");
     rcColumn(.gap = 8, .p = 12, .w = "grow") {
-        rcBox(.id = "DeclScroll", .scroll = "h", .w = "grow") {
+        rcBox(.id = "decl_scroll", .scroll = "h", .w = "grow", .className = "select-text") {
             rcTextC(n->decl, .font = monoFont, .color = s.text, .wrap = "n");
         }
         if (rcButton("copy_decl", "Copy declaration", .className = ctl_h())) {
@@ -1434,7 +1444,7 @@ static void layout_panel(RC_App *app, AppState *st, float panelW, bool stacked) 
     } else {
         rcRow(.w = "grow", .h = "grow") {
             rcColumn(.w = "grow", .h = "grow") {
-                rcColumn(.id = "TreeScroll", .py = 4, .scroll = "v", .w = "grow", .h = "grow") {
+                rcColumn(.id = "tree_scroll", .py = 4, .scroll = "v", .w = "grow", .h = "grow") {
                     for (int i = 0; i < count; i++) {
                         if (node_visible(st, nodes, i))
                             tree_row(app, st, nodes, count, i, panelW >= 760.0f, &pal);
@@ -1442,7 +1452,7 @@ static void layout_panel(RC_App *app, AppState *st, float panelW, bool stacked) 
                 }
                 tree_breadcrumb(app, st, nodes);
             }
-            rcColumn(.id = "SideScroll", .scroll = "v",
+            rcColumn(.id = "side_scroll", .scroll = "v",
                      .w = panelW >= 760.0f ? "300px" : "256px", .h = "grow",
                      .className = "bg-background border-l") {
                 element_sidebar(app, st, &nodes[st->sel], &pal);
@@ -1455,8 +1465,8 @@ static void layout_panel(RC_App *app, AppState *st, float panelW, bool stacked) 
    Performance panel
    -------------------------------------------------------------------------- */
 
-static int frame_label(double v, char *out, int cap, void *user) {
-    const AppState *st = (const AppState *)user;
+static int frame_label(double v, char *out, int cap, void *userData) {
+    const AppState *st = (const AppState *)userData;
     int i = (int)(v + 0.5);
 
     if (i < 0 || i >= st->ringLen)
@@ -1494,7 +1504,7 @@ static void frame_bars(RC_App *app, AppState *st, const Palette *pal) {
         { .y = st->barMs, .x = st->barX, .count = st->ringLen, .kind = RC_SERIES_BAR,
           .color = pal->barOk, .label = "Frame time", .colors = st->barColor },
         { .y = st->budget, .x = st->barX, .count = st->ringLen, .kind = RC_SERIES_LINE,
-          .color = rcWithAlpha(s.textMuted, 0.627f), .label = "60 fps budget", .thickness = 1.0f },
+          .color = rcWithAlpha(pal->barSlow, 0.8f), .label = "60 fps budget", .thickness = 1.0f },
     };
     rcBox(.id = "bars_box", .w = "grow", .h = "grow") {
         rcChart("bars", series, 2,
@@ -1505,7 +1515,8 @@ static void frame_bars(RC_App *app, AppState *st, const Palette *pal) {
                        .decimals = RC_VAL(0), .unit = " ms", .formatUserData = rcAppArena(app),
                        .readoutFormat = readout_hundredths },
                 .tooltip = true,
-                .barWidth = 0.8f);
+                .barWidth = 0.8f,
+                .locale = "en-US");   /* one decimal mark: the readout callbacks write '.' */
     }
     /* A press on a bar stops the recording on that frame, as a click on DevTools' frame
        strip does: the flame chart then holds what you pointed at. */
@@ -1595,7 +1606,7 @@ static void flame_chart(RC_App *app, AppState *st, const Palette *pal) {
                   .wType = RC_PCT(pct_of(left < step ? left : step, total)),
                   .className = "border-l") {
                 rcText(rcFormat(mem, "%g ms", (double)((float)t * step)), .color = s.textMuted,
-                       .size = 11, .wrap = "n", .select = RC_SELECT_NONE);
+                       .size = 11, .wrap = "n");
             }
         }
     }
@@ -1619,6 +1630,8 @@ static void flame_chart(RC_App *app, AppState *st, const Palette *pal) {
                     bool        hot = rcShowsHover(id);
                     bool        on  = st->selScope == sc->name;
                     RC_Color    bg  = pal->cat[sc->cat];
+                    /* A block the zoom cuts says its whole length: the bar is not the time. */
+                    bool        cut = sc->startMs < from || sc->startMs + sc->durMs > from + total;
 
                     if (gap > 0.0f)
                         rcBox(.h = "grow", .wType = RC_PCT(gap)) {}
@@ -1632,8 +1645,8 @@ static void flame_chart(RC_App *app, AppState *st, const Palette *pal) {
                           .h = "grow", .wType = RC_PCT(pct),
                           .tooltip = rcFormat(mem, "%s  %.3f ms", sc->name, sc->durMs).chars) {
                         if (pct * w / 100.0f > 36.0f)
-                            rcTextC(sc->name, .color = rcHex(0x202124), .wrap = "e",
-                                    .select = RC_SELECT_NONE);
+                            rcTextC(cut ? rcFormat(mem, "%s  %.2f ms", sc->name, sc->durMs).chars
+                                        : sc->name, .color = rcHex(0x202124), .wrap = "e");
                     }
                     if (rcClicked(id)) {
                         st->selScope = sc->name;
@@ -1692,7 +1705,7 @@ static void summary_view(RC_App *app, AppState *st, const Palette *pal) {
     cat[CAT_IDLE] = f->idleMs;
     float total = f->workMs + f->idleMs;
 
-    rcColumn(.id = "SummaryScroll", .gap = 12, .p = 12, .scroll = "v", .w = "grow", .h = "grow") {
+    rcColumn(.id = "summary_scroll", .gap = 12, .p = 12, .scroll = "v", .w = "grow", .h = "grow") {
         rcRow(.overflow = "hidden", .borderRadius = "all-sm", .w = "grow", .h = "8px") {
             for (int c = 0; c < CAT_COUNT; c++) {
                 rcBox(.bg = pal->cat[c], .h = "grow", .wType = RC_PCT(pct_of(cat[c], total))) {}
@@ -1749,11 +1762,11 @@ static void bottom_up_table(RC_App *app, AppState *st, const Palette *pal, float
 
     /* The first four columns are in SortKey order; the sorted one's header wears the arrow. */
     cols[st->sort].header = rcFormat(mem, "%s \xE2\x86\x93", cols[st->sort].header).chars;
-    if (rcBeginTable("BottomUp", cols, 6, .cellPadding = RC_VAL(CELL_PAD))) {
+    if (rcBeginTable("bottom_up", cols, 6, .cellPadding = RC_VAL(CELL_PAD))) {
         for (int r = 0; r < st->rowCount; r++) {
             const ProfRow *row = &st->rows[r];
             /* From the scope, not r: the rows re-sort while recording and on a header click. */
-            const char    *id  = rcFormat(mem, "bu-%s", row->name).chars;
+            const char    *id  = rcFormat(mem, "bu_%s", row->name).chars;
 
             rcTableRow(.id = id, .className = st->selScope == row->name
                                               ? "bg-primary/15" : "hover:bg-surface-alt");
@@ -1814,12 +1827,12 @@ static void sched_reasons(RC_App *app, const RC_SchedStats *sc) {
 
 static void sched_view(RC_App *app, const AppState *st, float panelW) {
     if (panelW >= 560.0f) {
-        rcRow(.id = "SchedScroll", .py = 6, .scroll = "v", .w = "grow", .h = "grow") {
+        rcRow(.id = "sched_scroll", .py = 6, .scroll = "v", .w = "grow", .h = "grow") {
             rcColumn(.w = "grow") { sched_counters(app, &st->sched); }
             rcColumn(.w = "grow") { sched_reasons(app, &st->sched); }
         }
     } else {
-        rcColumn(.id = "SchedScroll", .py = 6, .scroll = "v", .w = "grow", .h = "grow") {
+        rcColumn(.id = "sched_scroll", .py = 6, .scroll = "v", .w = "grow", .h = "grow") {
             sched_counters(app, &st->sched);
             sched_reasons(app, &st->sched);
         }
@@ -1862,9 +1875,11 @@ static void perf_toolbar(RC_App *app, AppState *st, const Palette *pal, float pa
     int      loop = st->continuous ? 0 : 1;
 
     rcRow(.gap = 8, .px = 4, .align = "cl", .w = "grow",
-          .hType = RC_PX(rcPointerIsCoarse() ? 48.0f : 30.0f), .className = "bg-surface border-b") {
+          .hType = RC_PX(rcPointerIsCoarse() ? 56.0f : 30.0f), .className = "bg-surface border-b") {
         if (tool_icon("rec", rcIconCircleDot, st->recording ? INK_RECORDING : INK_MUTED,
-                      st->recording ? "Stop recording (Ctrl/Cmd+E)" : "Record (Ctrl/Cmd+E)"))
+                      rcFormat(rcAppArena(app), st->recording ? "Stop recording (%s+E)"
+                                                              : "Record (%s+E)",
+                               rcModLabel(RC_MOD_PRIMARY)).chars))
             st->recording = !st->recording;
         if (tool_icon("rec_clear", rcIconBan, INK_MUTED, "Clear the recording")) {
             st->ringLen = 0;
@@ -1885,9 +1900,17 @@ static void perf_toolbar(RC_App *app, AppState *st, const Palette *pal, float pa
             }
         }
         rcSpacer() {}
-        rcBox(.pl = 8, .pr = 16) {
-            rcTextC(st->recording ? "Recording" : "Stopped: click a bar, or press Ctrl/Cmd+E",
-                    .color = st->recording ? pal->err : s.textMuted, .wrap = "n");
+        rcRow(.gap = 6, .pl = 8, .pr = 16, .align = "cl") {
+            /* A live capture is a red dot, as in every recorder. It pulses only where the loop
+               already redraws each frame: on demand it stays solid and asks for no frame. */
+            if (st->recording)
+                rcBox(.bg = rcWithAlpha(pal->err, st->continuous
+                                        ? 0.6f + 0.4f * sinf((float)rcAppTime(app) * 4.0f) : 1.0f),
+                      .borderRadius = "all-full", .w = "8px", .h = "8px") {}
+            rcTextC(st->recording ? "Recording"
+                                  : rcFormat(rcAppArena(app), "Stopped: click a bar, or press %s+E",
+                                             rcModLabel(RC_MOD_PRIMARY)).chars,
+                    .color = s.textMuted, .wrap = "n");
         }
     }
 }
@@ -1934,14 +1957,18 @@ static void perf_panel(RC_App *app, AppState *st, float panelW, float sideW, boo
     rcRow(.gap = 12, .px = 12, .align = "cl", .w = "grow",
           .hType = RC_PX(rcPointerIsCoarse() ? 48.0f : 24.0f)) {
         if (st->shown.count) {
-            rcText(rcFormat(mem, "Frame %lu", st->shown.index), .font = rcFontSemibold(12.0f),
-                   .color = s.text, .wrap = "n");
-            if (panelW >= 360.0f)
-                rcText(rcFormat(mem, "%.2f ms frame", st->shown.workMs), .font = monoFont,
+            /* Two faces on one line: a baseline row sets the label and the figures on one
+               baseline. */
+            rcRow(.gap = 12, .className = "items-baseline") {
+                rcText(rcFormat(mem, "Frame %lu", st->shown.index), .font = rcFontSemibold(12.0f),
                        .color = s.text, .wrap = "n");
-            if (panelW >= 520.0f)
-                rcText(rcFormat(mem, "%.2f ms idle", st->shown.idleMs), .font = monoFont,
-                       .color = s.textMuted, .wrap = "n");
+                if (panelW >= 360.0f)
+                    rcText(rcFormat(mem, "%.2f ms frame", st->shown.workMs), .font = monoFont,
+                           .color = s.text, .wrap = "n");
+                if (panelW >= 520.0f)
+                    rcText(rcFormat(mem, "%.2f ms idle", st->shown.idleMs), .font = monoFont,
+                           .color = s.textMuted, .wrap = "n");
+            }
             rcSpacer() {}
             if (st->zoomScope == SCOPE_LAYOUT) {
                 if (rcButton("fl_zoom", "Show whole frame", .className = small_btn_h(),
@@ -1960,8 +1987,8 @@ static void perf_panel(RC_App *app, AppState *st, float panelW, float sideW, boo
         flame_chart(app, st, &pal);
     } else {
         rcBox(.align = "cc", .w = "grow", .h = "96px") {
-            rcTextL("Press the record button or Ctrl/Cmd+E to capture frames.",
-                    .color = s.textMuted);
+            rcText(rcFormat(mem, "Press the record button or %s+E to capture frames.",
+                            rcModLabel(RC_MOD_PRIMARY)), .color = s.textMuted);
         }
     }
     prof_end(app, st);
@@ -1975,7 +2002,7 @@ static void perf_panel(RC_App *app, AppState *st, float panelW, float sideW, boo
         rcSpacer() {}
         if (st->detail == DETAIL_BOTTOM_UP) {
             /* Last frame's, as the table is declared below: Calls hides first, then Max. */
-            uint64_t hid    = rcTableHiddenColumns("BottomUp");
+            uint64_t hid    = rcTableHiddenColumns("bottom_up");
             int      hidden = (int)(hid >> 2 & 1) + (int)(hid >> 3 & 1);
 
             if (hidden > 0) {
@@ -2060,7 +2087,7 @@ static void mem_table(RC_App *app, const MemSnapshot *m, const MemSnapshot *base
         { .w = "8px" },
     };
     /* Last frame's, as the table is declared below: Change hides first, then Share. */
-    uint64_t hid     = rcTableHiddenColumns("MemTable");
+    uint64_t hid     = rcTableHiddenColumns("mem_table");
     int      hidden  = (int)(hid >> 3 & 1) + (int)(hid >> 4 & 1);
     size_t   statics = sizeof(AppState);
     size_t   known   = m->retained + statics + (size_t)m->arenaCap;
@@ -2080,7 +2107,7 @@ static void mem_table(RC_App *app, const MemSnapshot *m, const MemSnapshot *base
             }
         }
     }
-    if (rcBeginTable("MemTable", cols, 6, .cellPadding = RC_VAL(CELL_PAD))) {
+    if (rcBeginTable("mem_table", cols, 6, .cellPadding = RC_VAL(CELL_PAD))) {
         mem_row(app, "m0", "Resident set (rcProcessMemoryBytes)", m->resident, m->resident,
                 base ? (long long)m->resident - (long long)base->resident : 0, base != NULL,
                 true);
@@ -2153,8 +2180,8 @@ static void memory_panel(RC_App *app, AppState *st, float sideW, bool stacked) {
     RC_Style s   = rcGetStyle();
     Palette  pal = app_palette(st->dark);
 
-    rcRow(.id = "MemTools", .gap = 8, .px = 8, .align = "cl", .scroll = "h", .w = "grow",
-          .hType = RC_PX(rcPointerIsCoarse() ? 48.0f : 30.0f), .className = "bg-surface border-b") {
+    rcRow(.id = "mem_tools", .gap = 8, .px = 8, .align = "cl", .scroll = "h", .w = "grow",
+          .hType = RC_PX(rcPointerIsCoarse() ? 56.0f : 30.0f), .className = "bg-surface border-b") {
         if (rcButton("snap_take", "Take snapshot",
                      .disabled = st->snapCount == MEM_SNAPS, .className = ctl_h())) {
             st->snaps[st->snapCount] = mem_read(st);
@@ -2178,9 +2205,9 @@ static void memory_panel(RC_App *app, AppState *st, float sideW, bool stacked) {
     /* The snapshots sit in DevTools' Profiles sidebar, or in a row when the pane is narrow:
        the row pans sideways, with its bar in a lane of its own under the items. A row that
        scrolls clips, so, as CSS's overflow: auto, it has no content floor: shrink-0 keeps
-       the scrolling Stack from squashing it. */
+       the scrolling stack from squashing it. */
     if (stacked) {
-        rcRow(.id = "SnapList", .scroll = "h", .w = "grow",
+        rcRow(.id = "snap_list", .scroll = "h", .w = "grow",
               .className = "border-b shrink-0") {
             snapshot_item(app, st, -1, true);
             for (int i = 0; i < st->snapCount; i++)
@@ -2189,7 +2216,7 @@ static void memory_panel(RC_App *app, AppState *st, float sideW, bool stacked) {
     }
     rcRow(.w = "grow", .h = stacked ? "fit" : "grow") {
         if (!stacked) {
-            rcColumn(.id = "SnapList", .scroll = "v", .w = "176px", .h = "grow",
+            rcColumn(.id = "snap_list", .scroll = "v", .w = "176px", .h = "grow",
                      .className = "border-r") {
                 rcBox(.px = 12, .py = 6) {
                     rcTextL("HEAP SNAPSHOTS", .font = rcFontSemibold(11.0f), .color = s.textMuted,
@@ -2220,7 +2247,8 @@ static void memory_panel(RC_App *app, AppState *st, float sideW, bool stacked) {
                         .y2 = { .min = RC_VAL(0.0f), .ticks = 3, .decimals = RC_VAL(0),
                                 .unit = "%" },
                         .legend = true,
-                        .tooltip = true);
+                        .tooltip = true,
+                        .locale = "en-US");   /* as the bars chart: readouts write '.' */
             }
             rcColumn(.pt = 4, .w = "grow") {
                 MemSnapshot live = mem_read(st);
@@ -2242,7 +2270,7 @@ static char lower_ascii(char c) {
     return (c >= 'A' && c <= 'Z') ? (char)(c - 'A' + 'a') : c;
 }
 
-static bool text_matches(const char *text, const char *needle) {
+static bool contains(const char *text, const char *needle) {
     if (!needle[0])
         return true;
     for (const char *h = text; *h; h++) {
@@ -2263,7 +2291,7 @@ static bool log_visible(const AppState *st, const InspLogLine *l) {
         return false;
     if (st->levelFilter == 2 && l->level != RC_LOG_ERROR)
         return false;
-    return text_matches(l->msg, st->filter);
+    return contains(l->msg, st->filter);
 }
 
 static void log_counts(const AppState *st, int *errors, int *warnings) {
@@ -2303,7 +2331,7 @@ static void console_toolbar(AppState *st, bool closable, float panelW) {
     RC_Style s = rcGetStyle();
     bool     finger = rcPointerIsCoarse();
 
-    rcRow(.gap = 4, .px = 4, .align = "cl", .w = "grow", .hType = RC_PX(finger ? 48.0f : 30.0f),
+    rcRow(.gap = 4, .px = 4, .align = "cl", .w = "grow", .hType = RC_PX(finger ? 56.0f : 30.0f),
           .className = "bg-surface border-b") {
         if (closable && panelW >= 560.0f) {
             rcBox(.px = 8) {
@@ -2333,8 +2361,8 @@ static void console_body(RC_App *app, AppState *st) {
     RC_Arena *mem   = rcAppArena(app);
     int       shown = 0;
 
-    rcColumn(.id = "LogScroll", .scroll = "v", .scrollStickToEnd = true, .w = "grow",
-             .h = "grow") {
+    rcColumn(.id = "log_scroll", .scroll = "v", .scrollStickToEnd = true, .w = "grow",
+             .h = "grow", .className = "select-text") {
         for (int i = 0; i < st->log.held; i++) {
             const InspLogLine *l = insp_log_at(&st->log, i);
 
@@ -2352,8 +2380,13 @@ static void console_body(RC_App *app, AppState *st) {
                            .wrap = "n");
                 }
                 rcRow(.gap = 6, .px = 4, .py = 3, .w = "grow") {
-                    if (err || warn)
-                        (err ? rcIconCircleX : rcIconTriangleAlert)(12.0f, ink);
+                    /* The icon centers on the message's first line, 16 px in this face, and a
+                       wrapped message hangs under that line. */
+                    if (err || warn) {
+                        rcBox(.align = "cc", .h = "16px") {
+                            (err ? rcIconCircleX : rcIconTriangleAlert)(12.0f, ink);
+                        }
+                    }
                     /* A copy: the ring rewrites its oldest line in place, and a line logged
                        later in this frame (a pick, a library warning) would land in text the
                        frame has not drawn yet. */
@@ -2361,9 +2394,10 @@ static void console_body(RC_App *app, AppState *st) {
                         rcText(rcFormat(mem, "%s", l->msg), .font = monoFont, .color = ink);
                     }
                 }
+                /* In the row's face, so the time, the message and the source share a baseline. */
                 rcBox(.pr = 16, .py = 3, .align = "tr", .w = "84px") {
                     rcTextC(l->source == INSP_SRC_RAY ? "rayclay" : "inspector",
-                            .color = s.textMuted, .wrap = "n");
+                            .font = monoFont, .color = s.textMuted, .wrap = "n");
                 }
             }
         }
@@ -2416,7 +2450,8 @@ static void more_menu(RC_App *app, AppState *st, bool theme) {
         }
         if (rcMenuItem("Keyboard shortcuts"))
             st->keysOpen = true;
-        if (theme && rcMenuItem(st->dark ? "Use the light theme" : "Use the dark theme"))
+        if (theme && rcMenuItem(st->dark ? "Switch to the light theme"
+                                         : "Switch to the dark theme"))
             st->dark = !st->dark;
         rcEndMenu();
     }
@@ -2432,10 +2467,11 @@ static void tab_strip(RC_App *app, AppState *st, float panelW) {
     rcRow(.gap = 2, .pl = 4, .pr = 4, .align = "cl", .w = "grow",
           .className = "bg-surface border-b") {
         if (tool_icon("picker", rcIconMousePointerSquareDashed, st->picking ? INK_ON : INK_MUTED,
-                      "Select an element in the page (Ctrl/Cmd+Shift+C)"))
+                      rcFormat(rcAppArena(app), "Select an element in the page (%s+%s+C)",
+                               rcModLabel(RC_MOD_PRIMARY), rcModLabel(RC_MOD_SHIFT)).chars))
             st->picking = !st->picking;
         tool_divider();
-        rcRow(.id = "TabStrip", .gap = 2, .align = "cl", .scroll = "h", .w = "grow") {
+        rcRow(.id = "tab_strip", .gap = 2, .align = "cl", .scroll = "h", .w = "grow") {
             for (int i = 0; i < TAB_COUNT; i++) {
                 /* A phone shortens the longest tab, so all four fit and none is cut. */
                 if (tab_label(TAB_ID[i], i == TAB_PERF && panelW < NARROW_W ? "Perf" : TAB_NAME[i],
@@ -2460,18 +2496,21 @@ static void tab_strip(RC_App *app, AppState *st, float panelW) {
         if (panelW >= NARROW_W) {
             tool_divider();
             if (tool_icon("theme", st->dark ? rcIconSun : rcIconMoon, INK_MUTED,
-                          st->dark ? "Use the light theme" : "Use the dark theme"))
+                          st->dark ? "Switch to the light theme" : "Switch to the dark theme"))
                 st->dark = !st->dark;
         }
         more_menu(app, st, panelW < NARROW_W);
     }
 }
 
-static void keys_modal(AppState *st) {
-    static const char *const KEYS[][2] = {
-        { "Ctrl/Cmd+Shift+C", "Select an element in the page" },
+static void keys_modal(RC_App *app, AppState *st) {
+    RC_Arena         *mem = rcAppArena(app);
+    const char *const cmd = rcModLabel(RC_MOD_PRIMARY);
+    const char *const KEYS[][2] = {
+        { rcFormat(mem, "%s+%s+C", cmd, rcModLabel(RC_MOD_SHIFT)).chars,
+          "Select an element in the page" },
         { "Esc", "Cancel the picker, or toggle the console drawer" },
-        { "Ctrl/Cmd+E", "Start or stop recording" },
+        { rcFormat(mem, "%s+E", cmd).chars, "Start or stop recording" },
         { "Up, Down", "Walk the element tree" },
         { "Left, Right", "Collapse or expand an element" },
     };
@@ -2560,7 +2599,7 @@ static void tools_stack(RC_App *app, AppState *st, float paneW, float winH, floa
     float toolsW = winH < PHONE_SIDE_H && winH < paneW ? winH : paneW;
 
     tab_strip(app, st, toolsW);
-    rcColumn(.id = "Stack", .pb = safeBottom, .scroll = "v",
+    rcColumn(.id = "stack", .pb = safeBottom, .scroll = "v",
              .w = "grow", .h = "grow") {
         panel_body(app, st, toolsW, paneW - toolsW, true);
     }
@@ -2589,8 +2628,12 @@ static void layout(RC_App *app, void *userData) {
         st->sel = 0;
     st->sideArm = side;
 
-    rcColumn(.id = "Root", .bg = s.background, .pt = safe.top,
-             .pb = (float)(side || beside ? safe.bottom : 0.0f), .w = "grow", .h = "grow") {
+    /* Tool chrome selects nothing; the page, the log and the computed values opt back in. */
+    rcColumn(.id = "root", .bg = s.background,
+             .pb = (float)(side || beside ? safe.bottom : 0.0f), .w = "grow", .h = "grow",
+             .className = "select-none") {
+        /* The top band in the bars' own fill, so the first bar runs up under the clock. */
+        rcBox(.bg = s.surface, .w = "grow", .hType = RC_PX(safe.top)) {}
         rcColumn(.pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
             if (side) {
                 float panelW = (1.0f - st->pageFrac) * w - HANDLE_W;
@@ -2611,7 +2654,7 @@ static void layout(RC_App *app, void *userData) {
                    beside it in a short, wide window, as DevTools docked right. It is one
                    split either way up, so a phone turned on its side declares what it did
                    upright. Docked, the tools' column runs to the window's bottom edge and
-                   pads its end by the safe band there; beside, Root pads both panes. */
+                   pads its end by the safe band there; beside, the root pads both panes. */
                 if (rcBeginSplitPane("dock", beside ? RC_SPLIT_ROW : RC_SPLIT_COLUMN,
                                      beside ? &st->besideFrac : &st->stackFrac,
                                      .minFraction = beside ? PAGE_MIN_W / w : 0.25f,
@@ -2640,29 +2683,29 @@ static void layout(RC_App *app, void *userData) {
     } else if (st->tab == TAB_LAYOUT) {
         page_highlight(app, &nodes[st->treeHover >= 0 ? st->treeHover : st->sel]);
     }
-    keys_modal(st);
+    keys_modal(app, st);
 
     /* A bar for each tools pane that scrolls this frame; the page calls its own (page_pane).
        The one-line strips that pan sideways (the tabs, the breadcrumb, a declaration, the
        memory toolbar) take none: under a mouse a bar takes 12 px of its edge, which such a
        line has no height to give. */
     if (!side)
-        rcScrollbar("Stack");
+        rcScrollbar("stack");
     if (st->tab == TAB_LAYOUT && side) {
-        rcScrollbar("TreeScroll");
-        rcScrollbar("SideScroll");
+        rcScrollbar("tree_scroll");
+        rcScrollbar("side_scroll");
     }
     if (st->tab == TAB_PERF) {
-        rcScrollbar(st->detail == DETAIL_BOTTOM_UP ? "BottomUp"
-                    : st->detail == DETAIL_SCHED   ? "SchedScroll"
-                    :                                "SummaryScroll");
+        rcScrollbar(st->detail == DETAIL_BOTTOM_UP ? "bottom_up"
+                    : st->detail == DETAIL_SCHED   ? "sched_scroll"
+                    :                                "summary_scroll");
     }
     if (st->tab == TAB_MEMORY) {
-        rcScrollbar("SnapList");
-        rcScrollbar("MemTable");
+        rcScrollbar("snap_list");
+        rcScrollbar("mem_table");
     }
     if (st->tab == TAB_CONSOLE || (side && st->drawer))
-        rcScrollbar("LogScroll");
+        rcScrollbar("log_scroll");
 
     RC_Arena *arena = rcAppArena(app);
 
@@ -2802,7 +2845,7 @@ int main(void) {
         .snapSel = -1,
     };
     /* Slot 0 is what rcButton, tooltips and chart labels draw in: DevTools is a 12 px tool. */
-    static const float FONT_SIZES[] = { 12.0f };
+    static const float sizes[] = { 12.0f };
 
     rcSetStyle(app_style(state.dark));
     /* Before rcRunApp, so diagnostics from the window coming up reach the console too. */
@@ -2812,7 +2855,7 @@ int main(void) {
         .height            = 820,
         .title             = "RayClay Inspector",
         .clearColor        = rcGetStyle().background,
-        .fontSizes         = FONT_SIZES,
+        .fontSizes         = sizes,
         .fontCount         = 1,
         /* The orders page formats four strings a row, and 2,000 rows is the point of it. */
         .scratchArenaBytes = 1024 * 1024,

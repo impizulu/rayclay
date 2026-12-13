@@ -28,18 +28,17 @@
 /* THE FRAME SETS THE PANE'S WIDTH BEFORE A PAGE DRAWS, and that width decides when rows
    stack. The pane's own box is the last layout's, and on the frame a page is pushed there
    is none: a row reading it would draw wide for that one frame. */
-static float pane_width;
+static float paneWidth;
 
 static inline bool pane_is_narrow(void) {
-    return pane_width < (float)ROW_STACK_W;
+    return paneWidth < (float)ROW_STACK_W;
 }
 
 /* A heading above a card, in line with the text in the card. RayClay has no margin: the air
    above it is its own padding. */
 static inline void pane_section(const char *title) {
     rcBox(.pt = 12, .pl = 16, .w = "grow") {
-        rcTextC(title, .font = rcFontSemibold((float)T_HEAD), .color = rcGetStyle().text,
-                .select = RC_SELECT_NONE);
+        rcTextC(title, .font = rcFontSemibold((float)T_HEAD), .color = rcGetStyle().text);
     }
 }
 
@@ -48,23 +47,27 @@ static inline void pane_section(const char *title) {
    a step from the page toward a surface: the surface at 72% over the page. */
 #define pane_card() rcColumn(.px = 8, .py = 4, .w = "grow", .className = "card bg-surface/72")
 
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a phone's
+   fractional scale, where a 1 px fill is two device pixels in one place and three in another. */
+static inline void hairline(void) {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
+}
+
 /* The hairline between two rows of a card, as wide as their text. */
 static inline void pane_rule(void) {
     rcBox(.px = 8, .w = "grow") {
-        rcBox(.bg = rcGetStyle().border, .w = "grow", .hType = RC_PX(1)) {}
+        hairline();
     }
 }
 
-/* The row's left half. @p error, when set, takes the place of the line. */
+/* The row's left half. `error`, when set, takes the place of the line. */
 static inline void pane_words(const char *name, const char *line, const char *error) {
     RC_Style s = rcGetStyle();
 
     rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
-        rcTextC(name, .color = s.text, .size = T_NAME, .select = RC_SELECT_NONE);
-        if (error)
-            rcTextC(error, .color = s.danger, .size = T_HINT, .select = RC_SELECT_NONE);
-        else if (line && line[0])
-            rcTextC(line, .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+        rcTextC(name, .color = s.text, .size = T_NAME);
+        if (error)                rcTextC(error, .color = s.danger, .size = T_HINT);
+        else if (line && line[0]) rcTextC(line, .color = s.textMuted, .size = T_HINT);
     }
 }
 
@@ -109,9 +112,9 @@ static inline bool pane_select(const char *id, const char *name, const char *lin
     return changed;
 }
 
-/* @p value_text is the number as the user reads it ("16 px"), which a slider never shows. */
+/* `valueText` is the number as the user reads it ("16 px"), which a slider never shows. */
 static inline bool pane_slider(const char *id, const char *name, const char *line, float *value,
-                               float min, float max, float step, RC_String value_text,
+                               float min, float max, float step, RC_String valueText,
                                bool disabled) {
     bool narrow  = pane_is_narrow();
     bool changed = false;
@@ -123,8 +126,7 @@ static inline bool pane_slider(const char *id, const char *name, const char *lin
                 changed = rcSlider(id, value, min, max, .disabled = disabled, .step = step);
             }
             rcBox(.align = "cr", .wType = RC_PX((float)SLIDER_VALUE_W)) {
-                rcText(value_text, .color = rcGetStyle().textMuted, .size = T_BODY,
-                       .select = RC_SELECT_NONE);
+                rcText(valueText, .color = rcGetStyle().textMuted, .size = T_BODY);
             }
         }
     }
@@ -142,7 +144,7 @@ static inline bool pane_button(const char *id, const char *name, const char *lin
     return clicked;
 }
 
-/* A text field in a row. @p error is the verdict on what it holds, NULL when it is fine. */
+/* A text field in a row. `error` is the verdict on what it holds, NULL when it is fine. */
 static inline bool pane_text(const char *id, const char *name, const char *line, char *buffer,
                              int capacity, const char *placeholder, RC_InputKind kind,
                              const char *error) {

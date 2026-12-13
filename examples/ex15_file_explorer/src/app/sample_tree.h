@@ -98,11 +98,11 @@ static const char BODY_README[] =
 
 static const char BODY_MAIN[] =
     "#include \"rayclay.h\"\n\n"
-    "static void layout(RC_App *app, void *user)\n"
+    "static void layout(RC_App *app, void *userData)\n"
     "{\n"
     "    rcColumn(.w = \"grow\", .h = \"grow\") {\n"
-    "        map_view(app, user);\n"
-    "        trail_list(app, user);\n"
+    "        map_view(app, userData);\n"
+    "        trail_list(app, userData);\n"
     "    }\n"
     "}\n\n"
     "int main(void)\n"

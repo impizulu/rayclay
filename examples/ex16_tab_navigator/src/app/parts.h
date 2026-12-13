@@ -47,8 +47,8 @@
 #include "icons/rc_icons_volume_x.h"
 #include "icons/rc_icons_x.h"
 
-/* A border rather than a filled box: a 1 px border is one device pixel at any zoom, where a 1 px
-   fill lands on one or two by its position. */
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a phone's
+   fractional scale, where a 1 px fill is two device pixels in one place and three in another. */
 static void hairline(void) {
     rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
@@ -102,7 +102,7 @@ static bool pill_button(const char *id, const char *label, bool filled) {
               .borderRadius = "all-full",
               .border = { .color = filled ? fill : s.border, .width = 1 }, .hType = RC_PX(32)) {
             rcTextC(label, .font = rcFontSemibold(13), .color = filled ? s.background : s.text,
-                    .wrap = "n", .select = RC_SELECT_NONE);
+                    .wrap = "n");
         }
     }
     return rcClicked(id);
@@ -126,7 +126,7 @@ static bool underline_tabs(RC_Arena *m, const char *prefix, const char *const *l
                      .className = "nav-press") {
                 rcBox(.align = "cc", .w = "grow", .h = "grow") {
                     rcTextC(labels[i], .font = rcFontSemibold(15),
-                            .color = on ? s.text : s.textMuted, .select = RC_SELECT_NONE);
+                            .color = on ? s.text : s.textMuted);
                 }
                 rcBox(.bg = on ? s.primary : RC_UNSET_COLOR, .borderRadius = "all-full",
                       .wType = RC_PX(44), .hType = RC_PX(3)) {}
@@ -151,7 +151,7 @@ static bool chip(const char *id, const char *label, bool on) {
         rcBox(.bg = on ? s.text : s.surfaceAlt, .px = 14, .align = "cc", .borderRadius = "all-full",
               .hType = RC_PX(32), .overlay = press_wash(id)) {
             rcTextC(label, .font = rcFontSemibold(13), .color = on ? s.background : s.text,
-                    .wrap = "n", .select = RC_SELECT_NONE);
+                    .wrap = "n");
         }
     }
     return rcClicked(id);
@@ -176,8 +176,7 @@ static bool segmented(RC_Arena *m, const char *prefix, const char *const *labels
                   .shadow = { .color = on ? rcWithAlpha(RC_BLACK, 0.157f) : RC_UNSET_COLOR,
                               .y = 1.0f, .blur = 3.0f },
                   .className = on ? "bg-background" : "nav-press") {
-                rcTextC(labels[i], .font = rcFontSemibold(13), .color = on ? s.text : s.textMuted,
-                        .select = RC_SELECT_NONE);
+                rcTextC(labels[i], .font = rcFontSemibold(13), .color = on ? s.text : s.textMuted);
             }
             if (rcClicked(id) && !on) {
                 *current = i;
@@ -188,11 +187,13 @@ static bool segmented(RC_Arena *m, const char *prefix, const char *const *labels
     return changed;
 }
 
-/* Why a list is empty, never a bare "nothing here". */
+/* Why a list is empty, never a bare "nothing here". Its two lines are text to read, so
+   select-text gives them back under the root's select-none. */
 static void empty_state(RC_IconCallback icon, const char *title, const char *hint) {
     RC_Style s = rcGetStyle();
 
-    rcColumn(.gap = 8, .px = 32, .py = 48, .align = "tc", .w = "grow") {
+    rcColumn(.gap = 8, .px = 32, .py = 48, .align = "tc", .w = "grow",
+             .className = "select-text") {
         icon(36.0f, s.textMuted);
         rcBox(.h = "4") {}
         rcTextC(title, .font = rcFontSemibold(17), .color = s.text, .textAlign = "c");
@@ -202,20 +203,19 @@ static void empty_state(RC_IconCallback icon, const char *title, const char *hin
 
 static void section_label(const char *text) {
     rcBox(.pt = 20, .pb = 8, .px = GUTTER, .w = "grow") {
-        rcTextC(text, .font = rcFontSemibold(17), .color = rcGetStyle().text,
-                .select = RC_SELECT_NONE);
+        rcTextC(text, .font = rcFontSemibold(17), .color = rcGetStyle().text);
     }
 }
 
 /* The phone's activity indicator: eight spokes, drawn through the icon seam. While a pull is under
    way the spokes light one by one with the pointer; while the refresh runs a dark spoke chases
    round, by the clock. */
-static void draw_spinner(RC_BoundingBox b, RC_Color color, const void *user) {
+static void draw_spinner(RC_BoundingBox b, RC_Color color, const void *userData) {
     static const float DIR[8][2] = {
         { 0.0f, -1.0f }, { 0.707f, -0.707f }, { 1.0f, 0.0f }, { 0.707f, 0.707f },
         { 0.0f, 1.0f }, { -0.707f, 0.707f }, { -1.0f, 0.0f }, { -0.707f, -0.707f },
     };
-    const AppState *st   = (const AppState *)user;
+    const AppState *st   = (const AppState *)userData;
     const int       head = (int)(st->now * 12.0) % 8;
     int             i;
 

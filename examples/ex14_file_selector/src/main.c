@@ -8,13 +8,14 @@
     the keyboard, and a readable row for a folder that cannot be listed - drawn by
     RayClay from two file calls:
 
-      rcListDirectory(path, callback, user)   the names in a folder, once
-      rcPathInfo(path, &info)                 each one's size and date
+      rcListDirectory(path, callback, userData)   the names in a folder, once
+      rcPathInfo(path, &info)                     each one's size and date
 
     It is declared in the layout and returns true on the frame a file is picked; the
     app keeps its state. It is for the files an APP keeps, and on a phone and the web
     those live in rcAppDataPath, where no system dialog looks. For the user's own
-    documents, use the system's dialog: ex15_file_explorer shows rcFileDialogOpen.
+    documents, use the system's dialog: the Browse button here (src/app/app.h) and
+    ex15_file_explorer show rcFileDialogOpen.
 
     The viewer in src/app/app.h opens it as a centered panel on a desktop and as the
     whole screen on a phone, chosen by the room there is, and shows what was picked.
@@ -40,7 +41,6 @@ int main(void) {
            its date and its kind, and the first run formats a ledger. */
         .scratchArenaBytes = 128 * 1024,
         .updateCallback = update, .layoutCallback = layout, .userData = &state,
-        .renderMode = RC_RENDER_ON_DEMAND,   /* parks between inputs */
     };
     return rcRunApp(&opts);
 }

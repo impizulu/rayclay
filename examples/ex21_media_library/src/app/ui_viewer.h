@@ -91,7 +91,7 @@ static int viewer_index(const AppState *st) {
     return -1;
 }
 
-/* Opens @p photo, flying up from the tile at @p from, in window coordinates. */
+/* Opens `photo`, flying up from the tile at `from`, in window coordinates. */
 static void viewer_open(AppState *st, int photo, GalRect from) {
     st->selected = photo;
     gallery_sync_caption(st);
@@ -320,7 +320,7 @@ static void edit_crop_page(AppState *st, const GalFrame *f) {
             }
         }
     }
-    rcBox(.bg = f->style.border, .w = "grow", .h = "1px") {}
+    hairline();
     rcRow(.gap = 8, .w = "grow") {
         if (rcButton("turn_left", "Turn Left", .className = "tap")) {
             w->turns = (w->turns + 3) & 3;
@@ -381,7 +381,7 @@ static void edit_panel(AppState *st, const GalFrame *f, bool ready) {
 static void viewer_film(AppState *st, const GalFrame *f, int index, float fade) {
     const float W = (float)f->viewW - f->safe.left - f->safe.right;
     const float step = (float)VIEWER_THUMB + 4.0f;
-    rcBox(.id = "Film", .overflow = "hidden", .w = "grow", .hType = RC_PX(VIEWER_FILM),
+    rcBox(.id = "film", .overflow = "hidden", .w = "grow", .hType = RC_PX(VIEWER_FILM),
           .overlay = rcWithAlpha(RC_BLACK, 1.0f - fade)) {
         for (int k = 0; k < st->store.visibleCount; k++) {
             const int   i = st->store.visible[k];
@@ -581,7 +581,7 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
        so z 3 covers the floats inside them, a check mark and its ring. A float counts its z
        from the float it is declared in, so the photo and the arrows sit 3 above this one, over
        its filmstrip. */
-    rcColumn(.id = "Viewer", .bg = rcWithAlpha(RC_BLACK, v->fade), .pb = f->safe.bottom,
+    rcColumn(.id = "viewer", .bg = rcWithAlpha(RC_BLACK, v->fade), .pb = f->safe.bottom,
              .pl = f->safe.left, .pr = f->safe.right,
              .wType = RC_PX(f->viewW), .hType = RC_PX(f->viewH),
              .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_TOP_LEFT,
@@ -590,7 +590,7 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
         rcRow(.w = "grow", .h = "grow") {
             rcBox(.w = "grow", .h = "grow") {}
             if (viewer_wide(f) && v->editing) {
-                rcColumn(.id = "EditPanel", .bg = f->pal.panel, .gap = 14, .p = 16,
+                rcColumn(.id = "edit_panel", .bg = f->pal.panel, .gap = 14, .p = 16,
                          .scroll = "v", .h = "grow",
                          .wType = RC_PX(VIEWER_PANEL),
                          .overlay = rcWithAlpha(RC_BLACK, 1.0f - v->fade)) {
@@ -598,7 +598,7 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
                     edit_panel(st, f, slot && slot->ready);
                 }
             } else if (viewer_wide(f) && st->modalInfo) {
-                rcColumn(.id = "InfoPanel", .bg = f->pal.panel, .gap = 12, .p = 16,
+                rcColumn(.id = "info_panel", .bg = f->pal.panel, .gap = 12, .p = 16,
                          .scroll = "v", .h = "grow",
                          .wType = RC_PX(VIEWER_PANEL),
                          .overlay = rcWithAlpha(RC_BLACK, 1.0f - v->fade)) {
@@ -607,7 +607,7 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
             }
         }
         if (!viewer_wide(f) && v->editing) {
-            rcColumn(.id = "EditPanel", .bg = f->pal.panel, .gap = 10, .p = 12, .scroll = "v",
+            rcColumn(.id = "edit_panel", .bg = f->pal.panel, .gap = 10, .p = 12, .scroll = "v",
                      .w = "grow",
                      .hType = RC_PX(viewer_sheet_h(f))) {
                 const GalFull *slot = full_slot_of(st->selected);
@@ -623,7 +623,7 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
         }
     }
 
-    rcBox(.id = "ViewerPhoto", .wType = RC_PX(v->rect.w), .hType = RC_PX(v->rect.h),
+    rcBox(.id = "viewer_photo", .wType = RC_PX(v->rect.w), .hType = RC_PX(v->rect.h),
           .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_TOP_LEFT,
                         .offset = { v->rect.x, v->rect.y }, .zIndex = 6 },
@@ -639,11 +639,11 @@ static void viewer_layout(AppState *st, const GalFrame *wallFrame) {
         rcEndModal();
     }
     if (viewer_wide(f) && v->editing)
-        rcScrollbar("EditPanel");
+        rcScrollbar("edit_panel");
     else if (viewer_wide(f) && st->modalInfo)
-        rcScrollbar("InfoPanel");
+        rcScrollbar("info_panel");
     else if (v->editing)
-        rcScrollbar("EditPanel");
+        rcScrollbar("edit_panel");
 }
 
 #endif /* UI_VIEWER_H */

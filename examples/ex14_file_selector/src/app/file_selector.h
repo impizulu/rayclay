@@ -17,8 +17,8 @@
     and on a pick. Set st->picker.inset where that box is the whole window: a modal
     pads its body, and a window does not. Set st->picker.titled where the app's own
     row over it carries the title, and the panel draws none (a phone's sheet keeps its).
-    Set st->picker.accessory to draw the app's own controls in the panel's foot, beside
-    its lists, as a native panel's accessory view does (a phone's sheet has no room).
+    Set st->picker.accessory to draw the app's own controls in the foot: beside a panel's
+    lists, as a native panel's accessory view does, and over a phone sheet's buttons.
 
     WHY NOT rcFileDialogOpen. The system's dialog (ex15_file_explorer) is the one
     for the user's own documents. This one is for the files the APP keeps - its
@@ -253,12 +253,7 @@ typedef struct {
 
 /* ---- Strings, with no libc: an example includes rayclay.h alone ---- */
 
-static inline int fs_len(const char *s) {
-    int n = 0;
-
-    while (s[n]) n++;
-    return n;
-}
+static inline int fs_len(const char *s) { return (int)rcStringFromCStr(s).length; }
 
 static inline char fs_lower(char c) {
     return (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
@@ -405,8 +400,8 @@ static inline void file_preview_draw(const FilePreview *p, float side) {
 
 /* rcListDirectory's callback: one name into the pool. A name starting with a
    dot is hidden, as every open panel hides it. */
-static inline bool fs_take(const char *name, bool isDirectory, void *user) {
-    FileSelector *fs = (FileSelector *)user;
+static inline bool fs_take(const char *name, bool isDirectory, void *userData) {
+    FileSelector *fs = (FileSelector *)userData;
     int           n  = fs_len(name), i;
     FsEntry      *e;
 
@@ -774,10 +769,10 @@ static inline bool fs_keys(FileSelector *fs, char *out, int cap, float pitch) {
 
 /* The one height every control is given, the fields, the buttons and fs_menu's pop-up menus
    alike, and the rows that stand beside them, so a row of them lines up: h-8, 32 px, and h-11,
-   44 px under a finger. A class's h-* is exact, so the pointer picks the string, and either
-   pick is a literal the class engine resolves once. The control's own utilities follow the
-   height: FS_CONTROL("justify-between"), or FS_CONTROL("") for the height alone. */
-#define FS_CONTROL(more) (rcPointerIsCoarse() ? "h-11 " more : "h-8 " more)
+   44 px under a finger, which the pointer-coarse: variant says in the one literal. The
+   control's own utilities follow the height: FS_CONTROL("justify-between"), or
+   FS_CONTROL("") for the height alone. */
+#define FS_CONTROL(more) ("h-8 pointer-coarse:h-11 " more)
 
 /* rcClicked for a place, a heading or a sort chip, a .focusable box that Enter and Space press.
    A press on one leaves the keys with the list, as a native panel's sidebar and headings do:
@@ -806,8 +801,8 @@ static inline int64_t fs_local_day(double t, const RC_LocalTime *at) {
     return (s >= 0 ? s : s - 86399) / 86400;
 }
 
-/* "Today at 18:21", "Yesterday at 18:21", "Nov 5, 2026 at 18:21", in the user's time zone,
-   as a desktop's own file manager shows a date. */
+/* "Today at 6:21 PM", "Yesterday at 6:21 PM", "Nov 5, 2026 at 6:21 PM", in the user's time
+   zone, as a desktop's own file manager shows a date. */
 static inline RC_String fs_date_text(RC_Arena *m, double t) {
     static const char *const MONTH[12] = {
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
@@ -815,13 +810,17 @@ static inline RC_String fs_date_text(RC_Arena *m, double t) {
     const double now = rcUnixTimeSeconds();
     RC_LocalTime at, today;
     int64_t      age;
+    int          hour;
+    const char  *half;
 
     if (t <= 0.0 || !rcLocalTime(t, &at) || !rcLocalTime(now, &today)) return rcStringFromCStr("");
-    age = fs_local_day(now, &today) - fs_local_day(t, &at);
-    if (age == 0) return rcFormat(m, "Today at %02d:%02d", at.hour, at.minute);
-    if (age == 1) return rcFormat(m, "Yesterday at %02d:%02d", at.hour, at.minute);
-    return rcFormat(m, "%s %d, %d at %02d:%02d", MONTH[at.month - 1], at.day, at.year, at.hour,
-                    at.minute);
+    age  = fs_local_day(now, &today) - fs_local_day(t, &at);
+    hour = at.hour % 12 ? at.hour % 12 : 12;
+    half = at.hour < 12 ? "AM" : "PM";
+    if (age == 0) return rcFormat(m, "Today at %d:%02d %s", hour, at.minute, half);
+    if (age == 1) return rcFormat(m, "Yesterday at %d:%02d %s", hour, at.minute, half);
+    return rcFormat(m, "%s %d, %d at %d:%02d %s", MONTH[at.month - 1], at.day, at.year, hour,
+                    at.minute, half);
 }
 
 /* What a failed listing means, in words; fs->status keeps the code for the app. */
@@ -838,7 +837,9 @@ static inline const char *fs_status_text(RC_FileStatus st) {
     return "It could not be read.";
 }
 
-/* A hairline: a 1 px border, which is one device pixel at any zoom. */
+/* A hairline. A border, not a filled box: a 1 px border is one thickness wherever it lands on a
+   phone's fractional scale, where a 1 px fill is two device pixels in one place and three in
+   another. */
 static inline void fs_rule(void) {
     rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
@@ -1020,7 +1021,7 @@ static inline void fs_nav_buttons(FileSelector *fs) {
    and the call's true marks the view stale either way. */
 static inline void fs_filter_field(FileSelector *fs) {
     if (rcTextInput("fs_filter", fs->filter, (int)sizeof fs->filter,
-                    .className = rcPointerIsCoarse() ? "h-11" : "h-8", .placeholder = "Search",
+                    .className = FS_CONTROL(""), .placeholder = "Search",
                     .leadingIcon = rcIconSearch, .clearButton = true))
         fs->dirty = fs->again = true;
 }
@@ -1088,7 +1089,8 @@ static inline void fs_table_head(RC_Arena *m, FileSelector *fs, uint64_t hidden)
 
             if (hidden >> k & 1u) continue;
             rcRow(.id = FS_COLUMN[k].id, .focusable = true, .gap = 4,
-                  .pl = (float)(k == FS_BY_NAME ? FS_ROW_PAD : FS_COL_GAP / 2),
+                  .pl = (float)(k == FS_BY_NAME ? FS_ROW_PAD : k == FS_BY_KIND ? FS_COL_GAP
+                                                                               : FS_COL_GAP / 2),
                   .pr = FS_COL_GAP / 2, .align = FS_COLUMN[k].align, .h = "grow",
                   .wType = k == FS_BY_NAME ? RC_GROW : RC_PX(FS_COL_GAP + FS_COLUMN[k].width)) {
                 rcTextC(FS_COLUMN[k].label, .font = rcFontSemibold((float)FS_PX_SMALL),
@@ -1123,7 +1125,7 @@ static inline void fs_sort_chips(FileSelector *fs, RC_String count) {
                 RC_Color ink = on ? RC_WHITE : s.text;
 
                 rcRow(.id = FS_COLUMN[k].id, .focusable = true, .gap = 4, .px = 12, .align = "cc",
-                      .borderRadius = "all-full", .hType = RC_PX(rcPointerIsCoarse() ? 40 : 32),
+                      .borderRadius = "all-full", .hType = RC_PX(rcPointerIsCoarse() ? 44 : 32),
                       .className = on ? "bg-primary border border-primary"
                                       : "border border-border") {
                     rcTextC(FS_COLUMN[k].label, .color = ink, .size = FS_PX_TEXT, .wrap = "n",
@@ -1178,25 +1180,22 @@ static inline void fs_entry_icon(const FsEntry *e, float size, bool picked) {
 
 /* A row's name, with the search's match lit in the heavier weight: three runs side by
    side, which is why a search shows no ellipsis; the row clips a long name. Row text is
-   chrome, as a native list's is: a drag on a row selects no text. */
+   chrome, as a native list's is: the box around the rows is select-none (fs_body), so a
+   drag on a row selects no text. */
 static inline void fs_row_name(RC_Arena *m, const FileSelector *fs, const char *name, RC_Color ink,
                                uint16_t size) {
     int at = fs->filter[0] ? fs_find(name, fs->filter) : -1;
     int n  = fs_len(fs->filter);
 
     if (at < 0) {
-        rcTextC(name, .color = ink, .size = size, .wrap = "e", .select = RC_SELECT_NONE);
+        rcTextC(name, .color = ink, .size = size, .wrap = "e");
         return;
     }
     rcRow(.align = "cl", .overflow = "hidden", .w = "grow") {
-        if (at)
-            rcText(rcFormat(m, "%.*s", at, name), .color = ink, .size = size, .wrap = "n",
-                   .select = RC_SELECT_NONE);
+        if (at) rcText(rcFormat(m, "%.*s", at, name), .color = ink, .size = size, .wrap = "n");
         rcText(rcFormat(m, "%.*s", n, name + at), .font = rcFontSemibold((float)size), .color = ink,
-               .wrap = "n", .select = RC_SELECT_NONE);
-        if (name[at + n])
-            rcTextC(name + at + n, .color = ink, .size = size, .wrap = "n",
-                    .select = RC_SELECT_NONE);
+               .wrap = "n");
+        if (name[at + n]) rcTextC(name + at + n, .color = ink, .size = size, .wrap = "n");
     }
 }
 
@@ -1224,17 +1223,16 @@ static inline void fs_table_row(RC_App *app, FileSelector *fs, int entry, int ro
     for (k = 1; k < FS_BY_COUNT; k++) {
         rcTableNext();
         if (hidden >> k & 1u) continue;
-        rcRow(.px = FS_COL_GAP / 2, .align = FS_COLUMN[k].align, .overflow = "hidden",
-              .w = "grow", .hType = RC_PX(h)) {
+        /* A full gap before Kind: a right-aligned size would run into it as one phrase. */
+        rcRow(.pl = (float)(k == FS_BY_KIND ? FS_COL_GAP : FS_COL_GAP / 2), .pr = FS_COL_GAP / 2,
+              .align = FS_COLUMN[k].align, .overflow = "hidden", .w = "grow", .hType = RC_PX(h)) {
             if (k == FS_BY_DATE)
-                rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT,
-                       .wrap = "n", .select = RC_SELECT_NONE);
+                rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT, .wrap = "n");
             else if (k == FS_BY_SIZE)
                 rcText(e->folder ? rcStringFromCStr("--") : fs_size_text(m, e->size),
-                       .color = sub, .size = FS_PX_TEXT, .wrap = "n", .select = RC_SELECT_NONE);
+                       .color = sub, .size = FS_PX_TEXT, .wrap = "n");
             else
-                rcTextC(e->kind->label, .color = sub, .size = FS_PX_TEXT, .wrap = "n",
-                        .select = RC_SELECT_NONE);
+                rcTextC(e->kind->label, .color = sub, .size = FS_PX_TEXT, .wrap = "n");
         }
     }
     fs_row_click(fs, entry, id);
@@ -1260,12 +1258,10 @@ static inline void fs_list_row(RC_App *app, FileSelector *fs, int entry) {
             fs_row_name(m, fs, fs_name(fs, entry), ink, FS_PX_PHONE);
             rcRow(.gap = 5, .align = "cl") {
                 if (!e->folder) {
-                    rcText(fs_size_text(m, e->size), .color = sub, .size = FS_PX_TEXT,
-                           .wrap = "n", .select = RC_SELECT_NONE);
-                    rcTextL(FS_DOT, .color = sub, .size = FS_PX_TEXT, .select = RC_SELECT_NONE);
+                    rcText(fs_size_text(m, e->size), .color = sub, .size = FS_PX_TEXT, .wrap = "n");
+                    rcTextL(FS_DOT, .color = sub, .size = FS_PX_TEXT);
                 }
-                rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT,
-                       .wrap = "n", .select = RC_SELECT_NONE);
+                rcText(fs_date_text(m, e->modified), .color = sub, .size = FS_PX_TEXT, .wrap = "n");
             }
         }
         if (e->folder) rcIconChevronRight(16.0f, sub);
@@ -1317,14 +1313,16 @@ static inline void fs_body(RC_App *app, FileSelector *fs, bool table) {
         return;
     }
     if (!table) {
-        rcColumn(.id = "fs_list", .scroll = "v", .w = "grow", .h = "grow") {
+        rcColumn(.id = "fs_list", .scroll = "v", .w = "grow", .h = "grow",
+                 .className = "select-none") {
             rcVirtualList(row, "fs_list", fs->shown, (float)FS_ROW_TALL) {
                 fs_list_row(app, fs, fs->view[row.index]);
             }
         }
         return;
     }
-    rcBox(.pt = FS_LIST_PAD, .px = FS_LIST_PAD, .w = "grow", .h = "grow", .className = "min-h-0") {
+    rcBox(.pt = FS_LIST_PAD, .px = FS_LIST_PAD, .w = "grow", .h = "grow",
+          .className = "min-h-0 select-none") {
         float          pitch = (float)(rcPointerIsCoarse() ? FS_ROW_TOUCH : FS_ROW_H);
         RC_TableColumn cols[FS_BY_COUNT] = {
             { .w = "grow", .wMin = RC_VAL(FS_NAME_MIN) },
@@ -1370,7 +1368,7 @@ static inline void fs_table(RC_App *app, FileSelector *fs, RC_String count, bool
     /* Read ahead of the table, the columns it hid last frame: the ones on screen. */
     uint64_t  hidden = rcTableHiddenColumns("fs_list");
 
-    rcColumn(.p = 1, .overflow = "hidden", .borderRadius = "all-lg", .w = "grow", .h = "grow",
+    rcColumn(.overflow = "hidden", .borderRadius = "all-lg", .w = "grow", .h = "grow",
              .className = "bg-background border border-border") {
         fs_table_head(m, fs, hidden);
         fs_rule();
@@ -1499,7 +1497,8 @@ static inline bool fs_panel(RC_App *app, FileSelector *fs, char *out, int cap, f
     return picked;
 }
 
-/* A phone's sheet: one column, with two-line rows. */
+/* A phone's sheet: one column, with two-line rows. The app's accessory takes a row of the
+   foot, over the buttons and at their right edge. */
 static inline bool fs_sheet(RC_App *app, FileSelector *fs, char *out, int cap, RC_String count) {
     RC_Style s      = rcGetStyle();
     bool     picked = false;
@@ -1542,8 +1541,12 @@ static inline bool fs_sheet(RC_App *app, FileSelector *fs, char *out, int cap, R
         fs_rule();
         fs_body(app, fs, false);
         fs_rule();
-        rcRow(.gap = 12, .p = 16, .align = "cl", .w = "grow") {
-            if (fs_buttons(fs, out, cap, true)) picked = true;
+        rcColumn(.gap = 12, .p = 16, .w = "grow") {
+            if (fs->accessory)
+                rcRow(.align = "cr", .w = "grow") { fs->accessory(fs->accessoryUser); }
+            rcRow(.gap = 12, .align = "cl", .w = "grow") {
+                if (fs_buttons(fs, out, cap, true)) picked = true;
+            }
         }
     }
     return picked;

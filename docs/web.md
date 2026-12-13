@@ -1,7 +1,6 @@
 # Web
 
-The same source builds a page (`myapp.html`, `.js`, `.wasm`, `.data`) that draws into one WebGL 2
-canvas.
+The same source builds a page (`myapp.html`, `.js`, `.wasm`, `.data`).
 
 ## Build and serve
 

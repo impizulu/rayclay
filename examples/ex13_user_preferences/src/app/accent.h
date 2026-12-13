@@ -179,7 +179,7 @@ static inline void picker_body(RC_App *app, AppState *st) {
                         (float)HUE_H * 0.5f);
         }
         rcRow(.gap = 12, .align = "cl", .w = "grow") {
-            rcTextL("Hex", .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+            rcTextL("Hex", .color = s.textMuted, .size = T_HINT);
             rcBox(.wType = RC_PX(140.0f)) {
                 if (rcTextInput("accent_hex", pk->hex, HEX_CAP, .className = control_class(),
                                 .placeholder = "#8a5cf5", .clearButton = true)) {
@@ -192,7 +192,7 @@ static inline void picker_body(RC_App *app, AppState *st) {
             rcBox(.w = "grow") {
                 rcText(rcFormat(rcAppArena(app), "H %d, S %d, V %d", (int)(pk->hue * 360.0f),
                                 (int)(pk->sat * 100.0f), (int)(pk->val * 100.0f)),
-                       .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+                       .color = s.textMuted, .size = T_HINT);
             }
         }
     }
@@ -219,7 +219,7 @@ static inline void picker_sync(RC_App *app, AppState *st) {
 static inline void pane_accent(RC_App *app, AppState *st, const char *name, const char *line) {
     Palette  pal    = app_palette();
     bool     finger = rcPointerIsCoarse();
-    bool     narrow = pane_is_narrow() || (finger && pane_width < 770.0f);
+    bool     narrow = pane_is_narrow() || (finger && paneWidth < 770.0f);
     float    dot    = finger ? 44.0f : 24.0f;
     int      i;
 

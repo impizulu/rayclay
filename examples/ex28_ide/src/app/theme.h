@@ -1,10 +1,10 @@
 /*
     theme.h - the two color themes, the metrics and the type scale
 
-    A code editor is read for hours, so its colors are roles: Dark+ and Light+ fill one
-    Palette of the same shape, token colors included, and every view reads the live one
-    through theme(). A color is a brace initializer here, because rcRgb expands to a compound
-    literal, which a static const may not hold in C.
+    A code editor is read for hours, so its colors are roles: VS Code's Dark Modern and Light
+    Modern, its default themes since 2023, fill one Palette of the same shape, token colors
+    included, and every view reads the live one, `theme`. A color is a brace initializer here,
+    because rcRgb expands to a compound literal, which a static const may not hold in C.
 */
 #ifndef APP_THEME_H
 #define APP_THEME_H
@@ -33,7 +33,7 @@ typedef struct {
     bool     dark;
     RC_Color title;      /* the title bar                                   */
     RC_Color activity;   /* the activity rail                               */
-    RC_Color railOn;     /* the rail's selected icon                        */
+    RC_Color railOn;     /* the rail's selected icon; accent marks its edge */
     RC_Color railOff;    /* the rail's other icons                          */
     RC_Color sidebar;    /* explorer, search, outline                       */
     RC_Color editor;     /* behind the code                                 */
@@ -57,9 +57,9 @@ typedef struct {
     RC_Color bracket;    /* the pair at the caret                           */
     RC_Color guide;      /* indent guides                                   */
     RC_Color widget;     /* find bar and palette                            */
-    RC_Color status;     /* the status bar, always the product's blue       */
+    RC_Color status;     /* the status bar: the chrome's own gray           */
     RC_Color statusText; /* words on the status bar                         */
-    RC_Color statusOn;   /* a status item under the pointer                 */
+    RC_Color accentOn;   /* a primary button under the pointer              */
     RC_Color error;
     RC_Color warning;
     RC_Color info;
@@ -69,24 +69,24 @@ typedef struct {
 
 static const Palette THEME_DARK = {
     .dark = true,
-    .title = { 50, 50, 51, 255 }, .activity = { 44, 44, 45, 255 },
-    .railOn = { 255, 255, 255, 255 }, .railOff = { 140, 140, 142, 255 },
-    .sidebar = { 37, 37, 38, 255 }, .editor = { 30, 30, 30, 255 },
-    .tabOff = { 45, 45, 45, 255 }, .edge = { 60, 60, 60, 255 },
+    .title = { 24, 24, 24, 255 }, .activity = { 24, 24, 24, 255 },
+    .railOn = { 215, 215, 215, 255 }, .railOff = { 134, 134, 134, 255 },
+    .sidebar = { 24, 24, 24, 255 }, .editor = { 31, 31, 31, 255 },
+    .tabOff = { 24, 24, 24, 255 }, .edge = { 43, 43, 43, 255 },
     .hover = { 42, 45, 46, 255 }, .active = { 55, 55, 61, 255 },
     .pick = { 4, 57, 94, 255 },
-    .input = { 60, 60, 60, 255 }, .accent = { 0, 122, 204, 255 },
+    .input = { 49, 49, 49, 255 }, .accent = { 0, 120, 212, 255 },
     .text = { 204, 204, 204, 255 }, .bright = { 255, 255, 255, 255 },
-    .muted = { 150, 150, 150, 255 }, .gutter = { 133, 133, 133, 255 },
-    .gutterOn = { 198, 198, 198, 255 }, .curLine = { 42, 42, 42, 255 },
+    .muted = { 150, 150, 150, 255 }, .gutter = { 110, 118, 129, 255 },
+    .gutterOn = { 204, 204, 204, 255 }, .curLine = { 42, 42, 42, 255 },
     .selection = { 38, 79, 120, 255 }, .word = { 58, 61, 65, 255 },
     .match = { 81, 92, 106, 255 },
     .matchOn = { 158, 106, 3, 255 }, .bracket = { 11, 115, 80, 255 },
-    .guide = { 64, 64, 64, 255 }, .widget = { 37, 37, 38, 255 },
-    .status = { 0, 122, 204, 255 }, .statusText = { 255, 255, 255, 255 },
-    .statusOn = { 31, 139, 212, 255 }, .error = { 241, 76, 76, 255 },
+    .guide = { 64, 64, 64, 255 }, .widget = { 32, 32, 32, 255 },
+    .status = { 24, 24, 24, 255 }, .statusText = { 204, 204, 204, 255 },
+    .accentOn = { 2, 110, 193, 255 }, .error = { 241, 76, 76, 255 },
     .warning = { 204, 167, 0, 255 }, .info = { 55, 148, 255, 255 },
-    .badge = { 77, 77, 77, 255 },
+    .badge = { 97, 97, 97, 255 },
     .syntax = {
         [TOK_PLAIN] = { 212, 212, 212, 255 }, [TOK_KEYWORD] = { 86, 156, 214, 255 },
         [TOK_CONTROL] = { 197, 134, 192, 255 }, [TOK_STRING] = { 206, 145, 120, 255 },
@@ -101,24 +101,24 @@ static const Palette THEME_DARK = {
 
 static const Palette THEME_LIGHT = {
     .dark = false,
-    .title = { 221, 221, 221, 255 }, .activity = { 44, 44, 44, 255 },
-    .railOn = { 255, 255, 255, 255 }, .railOff = { 150, 150, 150, 255 },
-    .sidebar = { 243, 243, 243, 255 }, .editor = { 255, 255, 255, 255 },
-    .tabOff = { 236, 236, 236, 255 }, .edge = { 212, 212, 212, 255 },
+    .title = { 248, 248, 248, 255 }, .activity = { 248, 248, 248, 255 },
+    .railOn = { 31, 31, 31, 255 }, .railOff = { 97, 97, 97, 255 },
+    .sidebar = { 248, 248, 248, 255 }, .editor = { 255, 255, 255, 255 },
+    .tabOff = { 248, 248, 248, 255 }, .edge = { 229, 229, 229, 255 },
     .hover = { 232, 232, 232, 255 }, .active = { 228, 230, 241, 255 },
     .pick = { 214, 235, 255, 255 },
-    .input = { 255, 255, 255, 255 }, .accent = { 0, 122, 204, 255 },
-    .text = { 68, 68, 68, 255 }, .bright = { 20, 20, 20, 255 },
-    .muted = { 110, 110, 110, 255 }, .gutter = { 35, 120, 147, 255 },
-    .gutterOn = { 11, 33, 111, 255 }, .curLine = { 240, 240, 240, 255 },
+    .input = { 255, 255, 255, 255 }, .accent = { 0, 95, 184, 255 },
+    .text = { 59, 59, 59, 255 }, .bright = { 20, 20, 20, 255 },
+    .muted = { 110, 110, 110, 255 }, .gutter = { 110, 118, 129, 255 },
+    .gutterOn = { 23, 17, 132, 255 }, .curLine = { 240, 240, 240, 255 },
     .selection = { 173, 214, 255, 255 }, .word = { 225, 229, 234, 255 },
     .match = { 200, 220, 170, 255 },
     .matchOn = { 244, 190, 90, 255 }, .bracket = { 180, 228, 210, 255 },
-    .guide = { 217, 217, 217, 255 }, .widget = { 243, 243, 243, 255 },
-    .status = { 0, 122, 204, 255 }, .statusText = { 255, 255, 255, 255 },
-    .statusOn = { 31, 139, 212, 255 }, .error = { 205, 49, 49, 255 },
+    .guide = { 217, 217, 217, 255 }, .widget = { 248, 248, 248, 255 },
+    .status = { 248, 248, 248, 255 }, .statusText = { 59, 59, 59, 255 },
+    .accentOn = { 2, 88, 168, 255 }, .error = { 205, 49, 49, 255 },
     .warning = { 148, 104, 0, 255 }, .info = { 26, 133, 255, 255 },
-    .badge = { 196, 196, 196, 255 },
+    .badge = { 204, 204, 204, 255 },
     .syntax = {
         [TOK_PLAIN] = { 0, 0, 0, 255 }, [TOK_KEYWORD] = { 0, 0, 255, 255 },
         [TOK_CONTROL] = { 175, 0, 219, 255 }, [TOK_STRING] = { 163, 21, 21, 255 },
@@ -149,7 +149,7 @@ static inline RC_Style app_style(bool dark) {
     s.text         = t.text;
     s.textMuted    = t.muted;
     s.primary      = t.accent;
-    s.primaryHover = t.statusOn;
+    s.primaryHover = t.accentOn;
     s.danger       = t.error;
     s.warning      = t.warning;
     s.border       = t.edge;
@@ -160,28 +160,33 @@ static inline RC_Style app_style(bool dark) {
 /* The chrome's boxes light under the pointer by their class. Where the fill is the theme's
    hover role the class says bg-surface-alt; the palette's other fills have no role, and a class
    names a color literally, so each theme spells its palette's own: the command center's faint
-   well (bright at 6 percent), a title bar chip's wash (bright at 11), a background tab
-   (tabOff), a tab's close square and an unpicked segment (input). A typed .bg (a picked tab, a
-   picked segment) beats the class, so only the unpicked state is written here. */
+   well (bright at 6 percent), a title or status bar chip's wash (bright at 11), a background
+   tab (tabOff), a tab's close square and an unpicked segment (input). A typed .bg (a picked
+   tab, a picked segment) beats the class, so only the unpicked state is written here. The
+   code's scrollbar thumb shows only with the pointer on it, in VS Code's slider grays, and
+   stays while held: a drag that strays off the bar's column would hide it otherwise. */
 static inline void app_classes(bool dark) {
     rcDefineClass("cmd-pill", dark ? "bg-[#ffffff10] hover:bg-surface-alt"
                                    : "bg-[#14141410] hover:bg-surface-alt");
     rcDefineClass("bar-chip", dark ? "hover:bg-[#ffffff1c]" : "hover:bg-[#1414141c]");
-    rcDefineClass("tab-rest", dark ? "bg-[#2d2d2d] hover:bg-surface-alt"
-                                   : "bg-[#ececec] hover:bg-surface-alt");
-    rcDefineClass("tab-close", dark ? "hover:bg-[#3c3c3c]" : "hover:bg-[#ffffff]");
-    rcDefineClass("segment-rest", dark ? "bg-[#3c3c3c] hover:bg-surface-alt"
+    rcDefineClass("tab-rest", dark ? "bg-[#181818] hover:bg-surface-alt"
+                                   : "bg-[#f8f8f8] hover:bg-surface-alt");
+    rcDefineClass("tab-close", dark ? "hover:bg-[#313131]" : "hover:bg-[#ffffff]");
+    rcDefineClass("segment-rest", dark ? "bg-[#313131] hover:bg-surface-alt"
                                        : "bg-[#ffffff] hover:bg-surface-alt");
+    rcDefineClass("code-bar", dark ? "bg-transparent accent-transparent hover:accent-[#79797966] "
+                                     "active:accent-[#bfbfbf66]"
+                                   : "bg-transparent accent-transparent hover:accent-[#64646466] "
+                                     "active:accent-[#00000099]");
 }
 
 /* The live palette. apply_theme sets it, the style it fills and the classes in one call, so
    they cannot drift apart: main.c before the window opens, and the theme command between
    frames. */
-static Palette g_theme;
-static inline const Palette *theme(void) { return &g_theme; }
+static Palette theme;
 
 static inline void apply_theme(bool dark) {
-    g_theme = app_palette(dark);
+    theme = app_palette(dark);
     rcSetStyle(app_style(dark));
     app_classes(dark);
 }

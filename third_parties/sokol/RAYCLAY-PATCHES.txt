@@ -138,3 +138,35 @@ arms an entry touches are built with warnings as errors.
    calling presentDrawable:; in _sg_mtl_commit, after the commit, if
    step_drawable is set: waitUntilScheduled, present, CATransaction flush,
    clear it.
+
+7. Metal compiles a source text once, however many functions name it.
+   Marker: family "one library a text"
+   Upstream version: sokol 546bf91908; upstream's _sg_mtl_create_shader_func
+   calls newLibraryWithSource: for every function it makes (not re-checked
+   against upstream master for this entry).
+   Files and functions:
+     sokol_gfx.h              _sg_mtl_backend_t.lib_slot, .lib_src (new),
+                              _sg_mtl_create_shader_func,
+                              _sg_mtl_discard_backend
+   Reason: RayClay's Metal programs are one MSL text holding every function
+   under its own entry (rci_gfx_sokol_pkt_msl), so one text costs one compile
+   only if the compile is not repeated for each of the up to ten functions
+   sokol makes from it. Upstream hands the text to newLibraryWithSource: for
+   each. On macOS 27.2 (M3 Pro) Metal answered each repeat in under 0.1 ms,
+   even with the app's shader cache folder blocked, but Apple documents no
+   such reuse and it was not measured on iOS; a system that compiled each
+   repeat would compile the whole text, every function of it, for each
+   function. The patch keeps the library compiled from source last, in a pool
+   slot of its own, with a copy of its text: a function whose source equals
+   that text (strcmp, never the pointer: a caller may reuse a buffer) takes
+   the library without a compile, so a backend generation that makes every
+   function from one text compiles it once and holds one library object.
+   The slot is released through the deferred queue when another text is
+   compiled, and at the backend's end with the rest of the pool, where the
+   copy is freed. Nothing changes for bytecode, nor off Metal.
+   Re-applying: in _sg_mtl_create_shader_func's source branch, a source
+   equal to _sg.mtl.lib_src takes _sg_mtl_id(lib_slot), retained; any other
+   is compiled as upstream does and, on success, its text copied, the old
+   slot released, the copy and the library kept in a new slot; in
+   _sg_mtl_discard_backend, before the last garbage collection, release the
+   slot and free the copy.

@@ -37,7 +37,9 @@
 #define GAL_THUMB_EDGE  320    /* a tile's picture at its smallest; it doubles  */
 #define GAL_FULL_EDGE   1280   /* up to the viewer's: the same shot, sharper    */
 
-#define GAL_PICTURE_VERSION "v8"   /* bump when photo_gen.h changes what it draws */
+/* Bump when photo_gen.h changes what it draws, or when the catalog's shoots or spots change
+   order or looks: a cached tile is named by its photo's shoot, spot and seed. */
+#define GAL_PICTURE_VERSION "v10"
 #define GAL_CAPTION_CAP 200
 #define GAL_SEARCH_CAP  32
 
@@ -397,7 +399,7 @@ static const GalShoot GAL_SHOOTS[GAL_SHOOT_COUNT] = {
         { "Reynisfjara", PG_COAST, L_COAST_DAWN, false,
          "Black sand and a sky that would not settle." },
         { "Skogafoss", PG_FALLS, L_FALLS, false, "Loud enough to feel in your chest." },
-        { "Vatnajokull", PG_ALPINE, L_ALP_GLOW, false, "" } } },
+        { "Thingvellir", PG_AURORA, L_AURORA_GREEN, false, "" } } },
     { "Provence", "France", 2026, 6, 21, 27, 8, 4,
       { { "Valensole", PG_FIELD, L_LAVENDER, false, "The plateau turns violet by six." },
         { "Sault", PG_FIELD, L_LAVENDER, false, "" },
@@ -485,7 +487,7 @@ static uint32_t gal_albums_for(int shoot, int scene) {
     return mask;
 }
 
-/* Which of a trip's places its photo @p k was taken at: a walk that never stays put, as a real
+/* Which of a trip's places its photo `k` was taken at: a walk that never stays put, as a real
    day moves about. Where the trip has the places for it, the next one has another look than
    this one and is not the place before it either, so three photos side by side on the wall
    are three pictures; a hash picks among the places that leaves. */
@@ -630,7 +632,7 @@ static void gal_photo_shot(const GalPhoto *p, PgShot *shot) {
     }
 }
 
-/* How many pixels to render a photo at, its long side @p edge. */
+/* How many pixels to render a photo at, its long side `edge`. */
 static void gal_photo_size(const GalPhoto *p, int edge, int *w, int *h) {
     if (p->sourceAspect >= 1.0f) {
         *w = edge;
@@ -658,7 +660,7 @@ static bool gal_edit_is_identity(const GalEdit *e) {
 
 /* The editor's pixel work. One lookup table per channel carries exposure, contrast and
    warmth, so a slider drag over a megapixel stays well inside a frame; saturation and the
-   vignette are per pixel. @p dst holds (w * h * 4) bytes; the result's size comes back in
+   vignette are per pixel. `dst` holds (w * h * 4) bytes; the result's size comes back in
    *outW and *outH. */
 static void gal_edit_apply(const unsigned char *src, int sw, int sh, const GalEdit *e,
                            unsigned char *dst, int *outW, int *outH) {
@@ -921,7 +923,7 @@ static void gal_wall_reset(GalWall *w) {
     w->height = 0.0f;
 }
 
-/* Lays the photos k0..k1-1 of visible[] out as one row at height @p h. The widths are their
+/* Lays the photos k0..k1-1 of visible[] out as one row at height `h`. The widths are their
    aspects scaled and rounded, with the rounding error carried along, so a filled row ends on
    the wall's right edge to the pixel. */
 static void gal_row(GalWall *w, const GalStore *s, int k0, int k1, float x, float y, float h,
@@ -975,7 +977,7 @@ static float gal_flow(GalWall *w, const GalStore *s, int k0, int k1, float W, fl
     return y;
 }
 
-/* The row height at which this scope's photos about fill @p room: n photos of mean aspect a
+/* The row height at which this scope's photos about fill `room`: n photos of mean aspect a
    cover n a h^2, less what a justified wall loses to its last row. */
 static float gal_fill_row_h(const GalStore *s, float W, float room) {
     float sum = 0.0f;
@@ -1000,7 +1002,7 @@ static void gal_wall_flow(GalWall *w, const GalStore *s, float W, float rowH, fl
     w->height = gal_flow(w, s, 0, s->visibleCount, W, rowH, 2.0f, top) + bottom;
 }
 
-/* All Photos on a phone: square cells @p cols to a row with 2 px between them, each photo cut
+/* All Photos on a phone: square cells `cols` to a row with 2 px between them, each photo cut
    to cover its own, as iOS Photos lays a library out. A justified row there would be a strip
    of slivers. A column's edges are rounded from its exact place, so the division's remainder
    is spread a pixel at a time and the grid meets both edges. */

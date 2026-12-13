@@ -125,6 +125,7 @@ NOTEDEF int  note_create(NoteStore *s, const char *body);
 NOTEDEF int  note_duplicate(NoteStore *s, int i);
 NOTEDEF void note_destroy(NoteStore *s, int i);
 NOTEDEF void note_append(NoteStore *s, Note *n, const char *text);
+NOTEDEF int  note_insert(NoteStore *s, Note *n, int at, const char *text);
 NOTEDEF int  note_find_title(NoteStore *s, const char *text, int len);
 NOTEDEF int  note_backlinks(NoteStore *s, int i, int *out, int max);
 NOTEDEF bool note_has_tag(const Note *n, const char *path);
@@ -331,7 +332,7 @@ static void note_scan_line(Note *n, const char *s, const char *e) {
 
 /* WORDS ARE THE TEXT, NOT ITS MARKUP. A run of non-space bytes is a word once it holds
    a letter, a digit or a UTF-8 byte, so a table's pipes and a divider are not words, and
-   a line is read past its block marker (note_skip_marker), so ticking "- [ ]" into
+   a line is read past its block marker (note_skip_marker), so checking "- [ ]" into
    "- [x]" leaves the count where it was. */
 static int note_count_words(const char *s, const char *e) {
     int  words   = 0;
@@ -745,8 +746,30 @@ NOTEDEF void note_append(NoteStore *s, Note *n, const char *text) {
     note_touch(s, n);
 }
 
+/* Put a block on lines of its own at byte `at` of the note: a place inside a line gets a
+   line break first, so the block's first line starts a line as Markdown needs. Returns
+   the offset after the block, or -1 with the note unchanged when it has no room. */
+NOTEDEF int note_insert(NoteStore *s, Note *n, int at, const char *text) {
+    size_t have = strlen(n->body), add = strlen(text);
+    size_t pos  = at < 0 ? 0 : (size_t)at < have ? (size_t)at : have;
+    size_t lead;
+
+    /* Never between the bytes of one character. */
+    while (pos > 0 && ((unsigned char)n->body[pos] & 0xC0) == 0x80)
+        pos--;
+    lead = pos > 0 && n->body[pos - 1] != '\n' ? 1 : 0;
+    if (have + lead + add >= NOTE_BODY_CAP)
+        return -1;
+    memmove(n->body + pos + lead + add, n->body + pos, have - pos + 1);
+    if (lead)
+        n->body[pos] = '\n';
+    memcpy(n->body + pos + lead, text, add);
+    note_touch(s, n);
+    return (int)(pos + lead + add);
+}
+
 /* The first line of the note a dead wiki link creates (notes_create_titled): "# " and as
-   much of the link's text as that line holds. Returns its length; @p line holds
+   much of the link's text as that line holds. Returns its length; `line` holds
    NOTE_TITLE_CAP + 8 bytes, room for the two newlines and the NUL after it. */
 static int note_link_line(const char *text, int len, char *line) {
     int k = 0;

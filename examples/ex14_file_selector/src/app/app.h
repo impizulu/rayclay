@@ -3,7 +3,7 @@
 
     A small viewer gives the selector a job: a rail of the files you opened, a stage
     that shows the current one, an inspector with what is known of it, and an Open
-    button (Ctrl or Cmd+O). It starts as a document app does, with its Open panel up.
+    button (Cmd/Ctrl+O). It starts as a document app does, with its Open panel up.
 
     The selector itself is file_selector.h; this file shows the two ways to present
     it, picked by the room there is: a centered modal over the dimmed page, and the
@@ -33,8 +33,10 @@
    and MARGIN taken off each side, still fills the selector's table layout, so a modal
    never shows the phone's list. Below it, or on a window too short for a modal's
    margins, the selector is the screen, and keeps SHEET_INSET off the window's edges
-   whenever it lays out as a panel. A short screen under a finger from FOOT_AT wide puts
-   the note and Browse in the panel's foot, which has room for them there. */
+   whenever it lays out as a panel. A panel's header row holds its title, and Browse stands
+   in the selector's foot, as a native panel's extra choices do. Two layouts go without the
+   header row: a short screen under a finger from FOOT_AT wide, where the panel's toolbar
+   is room enough, and the phone's list, which opens on its own title. */
 enum {
     MODAL_PAD   = 20,
     SHEET_W     = FS_TABLE_AT + 2 * (MARGIN + MODAL_PAD),
@@ -88,7 +90,7 @@ typedef struct {
     FilePreview  stage;
     bool         dark;                  /* the appearance; zero is light      */
     bool         flip;                  /* change it before the next frame    */
-    bool         shown, started;        /* the first frame is drawn; start() ran */
+    bool         shown, started;        /* the first frame is drawn; app_start() ran */
     bool         panelUp;               /* the desktop's panel was up last frame */
     bool         noDialog;              /* the host has no system dialog      */
     RC_FileDialogToken browse;          /* the system's dialog while it is up */
@@ -151,7 +153,7 @@ static inline void choose_file(AppState *st) {
    on the page. Where the page has room around a panel the app starts as a desktop's
    document app does, with its Open panel up and a picture picked; a phone starts on
    the page, and its Open button brings up the sheet. */
-static inline void start(RC_App *app, AppState *st) {
+static inline void app_start(RC_App *app, AppState *st) {
     FileSelector *fs = &st->picker;
     /* The publisher and the app, which name the folder: a real app passes its own. */
     const char   *owned = rcAppDataPath("RayClay", "File Selector");
@@ -187,7 +189,7 @@ static inline void start(RC_App *app, AppState *st) {
 }
 
 /* THE WINDOW FIRST, as a web page paints before its fetch answers: the first frame draws
-   the page with nothing open, and start(), before the second, writes the samples on a first
+   the page with nothing open, and app_start(), before the second, writes the samples on a first
    run (four pictures, 6.7 MB) and opens two of them, so the disk never holds the window back.
    A PICK AND A CLOSE TAKE EFFECT HERE, before the frame, as the selector's own changes do: the
    rail, the inspector and the list draw names from opened[]'s own bytes, which a close and a
@@ -196,7 +198,7 @@ static inline void update(RC_App *app, void *userData) {
     AppState *st = (AppState *)userData;
 
     if (!st->shown)        st->current = -1;
-    else if (!st->started) start(app, st);
+    else if (!st->started) app_start(app, st);
     if (st->closing) close_current(st);
     if (st->opening) open_file(st, st->picked);
     st->opening = st->closing = false;
@@ -222,29 +224,31 @@ static inline void browse_answer(AppState *st) {
     }
 }
 
-/* Said beside Browse, so the panel is never taken for the system's dialog. */
+/* The way out to the system's dialog, where a native panel keeps its extra choices. A table
+   with no sidebar ("fs" under FS_SIDEBAR_AT, last frame) lists the places in the foot too,
+   and the full label would wrap the row's labels: Browse says less there. */
 static inline void own_picker_controls(AppState *st) {
-    rcTextL("Files this app keeps.", .color = rcGetStyle().textMuted, .size = 13);
+    RC_Box fs    = rcGetElementBox("fs");
+    bool   tight = fs.found && fs.width >= (float)FS_TABLE_AT && fs.width < (float)FS_SIDEBAR_AT;
+
     if (!st->noDialog
-        && rcButton("browse_panel", PLATFORM_BROWSE_LABEL, .disabled = st->browse != 0,
-                    .className = FS_CONTROL(""), .leadingIcon = rcIconHardDrive))
+        && rcButton("browse_panel", tight ? "Browse..." : PLATFORM_BROWSE_LABEL,
+                    .disabled = st->browse != 0, .className = FS_CONTROL(""),
+                    .leadingIcon = rcIconHardDrive))
         browse(st);
 }
 
-/* The two in a row over the panel, at its right. A modal's row is its header, as an open
-   panel's is: @p titled puts the title at its left, and the selector then draws none of its
-   own (FileSelector.titled). */
-static inline void own_picker_note(AppState *st, bool titled) {
-    rcRow(.gap = 12, .pb = 12, .align = "cl", .w = "grow") {
-        if (titled)
-            rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE),
-                    .color = rcGetStyle().text);
-        rcSpacer() {}
-        own_picker_controls(st);
+/* The panel's title over it, as an open panel's is, and the selector draws no title of its
+   own under it (FileSelector.titled). */
+static inline void own_picker_note(void) {
+    rcRow(.pb = 12, .align = "cl", .w = "grow") {
+        rcTextL("Open a file", .font = rcFontSemibold((float)FS_PX_TITLE),
+                .color = rcGetStyle().text);
     }
 }
 
-/* The two in the panel's foot, after its lists (FileSelector.accessory). */
+/* Browse in the selector's foot (FileSelector.accessory): after a panel's lists, or over a
+   phone's Cancel and Open. */
 static inline void own_picker_foot(void *user) {
     rcRow(.gap = 12, .pl = 4, .align = "cl") { own_picker_controls((AppState *)user); }
 }
@@ -254,7 +258,7 @@ static inline void own_picker_foot(void *user) {
 /* The file's name stands in the bar where the rail is; a narrow page names it in the
    list under the stage. On a phone the bar's fill runs under the status bar and to the
    screen's sides, and its content keeps clear of them by the safe insets. */
-static inline void top_bar(AppState *st, bool name, RC_Insets safe) {
+static inline void top_bar(RC_Arena *m, AppState *st, bool name, RC_Insets safe) {
     RC_Style s = rcGetStyle();
 
     rcRow(.gap = 12, .pt = safe.top, .pl = 16 + safe.left, .pr = 16 + safe.right, .align = "cl",
@@ -269,18 +273,13 @@ static inline void top_bar(AppState *st, bool name, RC_Insets safe) {
             if (name && st->current >= 0)
                 rcTextC(st->openedName[st->current], .color = s.textMuted, .size = 13, .wrap = "e");
         }
-        rcBox(.tooltip = "Switch between the dark and light appearance") {
+        rcBox(.tooltip = st->dark ? "Switch to the light theme" : "Switch to the dark theme") {
             if (rcButton("appearance", "", .className = FS_CONTROL(""), .variant = RC_BTN_GHOST,
                          .leadingIcon = st->dark ? rcIconSun : rcIconMoon))
                 st->flip = true;
         }
-        rcBox(.tooltip = "Open a file from your computer, in the system's dialog") {
-            if (!st->noDialog && rcButton("browse", "Browse...", .disabled = st->browse != 0,
-                                          .className = FS_CONTROL(""),
-                                          .leadingIcon = rcIconHardDrive))
-                browse(st);
-        }
-        rcBox(.tooltip = "Open one of the app's files (" PLATFORM_OPEN_SHORTCUT ")") {
+        rcBox(.tooltip = rcFormat(m, "Open one of the app's files (%s+O)",
+                                  rcModLabel(RC_MOD_PRIMARY)).chars) {
             if (rcButton("open", "Open", .disabled = !st->picker.placeCount,
                          .className = FS_CONTROL(""), .variant = RC_BTN_PRIMARY,
                          .leadingIcon = rcIconFolderSolid))
@@ -307,7 +306,7 @@ static inline void rail(RC_App *app, AppState *st) {
         if (!st->openedCount)
             rcBox(.pl = 8) { rcTextL("Nothing yet.", .color = s.textMuted, .size = 13); }
         for (i = 0; i < st->openedCount; i++) {
-            const char   *id   = rcFormat(m, "rail-%s", st->opened[i].path).chars;
+            const char   *id   = rcFormat(m, "rail_%s", st->opened[i].path).chars;
             const char   *name = st->openedName[i];
             const FsKind *kind = fs_kind_of(name);
 
@@ -316,7 +315,7 @@ static inline void rail(RC_App *app, AppState *st) {
                   .className = st->current == i ? FS_CONTROL("bg-foreground/11")
                                                 : FS_CONTROL("hover:bg-foreground/5")) {
                 kind->icon(16.0f, kind->tint);
-                rcTextC(name, .color = s.text, .size = 13, .wrap = "e", .select = RC_SELECT_NONE);
+                rcTextC(name, .color = s.text, .size = 13, .wrap = "e");
             }
             if (rcClicked(id)) {
                 st->current = i;
@@ -328,7 +327,7 @@ static inline void rail(RC_App *app, AppState *st) {
 }
 
 /* The stage: the picture, or the file's kind where there is none to draw. */
-static inline void stage(AppState *st) {
+static inline void stage(RC_Arena *m, AppState *st) {
     RC_Style s = rcGetStyle();
 
     /* It hides what overflows, so its box is the room the page gives it, never the size
@@ -338,8 +337,8 @@ static inline void stage(AppState *st) {
         if (st->current < 0) {
             rcIconImages(44.0f, s.textMuted);
             rcTextL("No file open", .font = rcFontSemibold(18.0f), .color = s.text);
-            rcTextL("Press " PLATFORM_OPEN_SHORTCUT " or choose Open to pick one.",
-                    .color = s.textMuted, .size = 13);
+            rcText(rcFormat(m, "Press %s+O or choose Open to pick one.",
+                            rcModLabel(RC_MOD_PRIMARY)), .color = s.textMuted, .size = 13);
         } else if (file_preview_ready(&st->stage)) {
             /* A picture sizes itself to the stage. Vector art has to be told its side, so
                it alone is given the room the stage had last frame, less the padding. */
@@ -364,7 +363,7 @@ static inline void field(const char *label, RC_String value) {
 
     rcColumn(.gap = 2, .w = "grow") {
         rcTextC(label, .font = rcFontSemibold(11.0f), .color = s.textMuted);
-        rcText(value, .color = s.text, .size = 13, .wordBreak = "b");
+        rcText(value, .className = "select-text", .color = s.text, .size = 13, .wordBreak = "b");
     }
 }
 
@@ -421,7 +420,7 @@ static inline void narrow_footer(RC_App *app, AppState *st, RC_Insets safe) {
     RC_Style s = rcGetStyle();
 
     if (st->current < 0) return;
-    rcRow(.gap = 8, .p = 12, .pb = 12 + safe.bottom, .pl = 12 + safe.left, .pr = 12 + safe.right,
+    rcRow(.gap = 8, .p = 12, .pb = 12 + safe.bottom, .pl = 16 + safe.left, .pr = 16 + safe.right,
           .align = "cl", .w = "grow", .className = "bg-surface border-t border-border") {
         rcBox(.overflow = "hidden", .w = "grow") {
             if (rcCombo("opened_list", &st->current, st->openedName, st->openedCount,
@@ -445,8 +444,7 @@ static inline void layout(RC_App *app, void *userData) {
     float       h       = vp.height - safe.top - safe.bottom;
     bool        sheet   = w < (float)SHEET_W || h < (float)SHEET_H;
     /* A finger's rows and controls are 44 px, so on a short screen (a phone on its side) a
-       band of its own for the note and Browse would leave the list under two rows: they sit in
-       the panel's foot instead, where it has room for them (FOOT_AT). */
+       band of its own for the title would leave the list under two rows (FOOT_AT). */
     bool        foot    = h < (float)SHEET_H && w >= (float)FOOT_AT && rcPointerIsCoarse();
     /* The screen ends where a soft keyboard begins, so the selector's buttons stay
        above it while the search is being typed in. */
@@ -466,17 +464,22 @@ static inline void layout(RC_App *app, void *userData) {
     rcWindowSetClearColor(rcAppMainWindow(app), rcGetStyle().background);
     if (sheet && st->picker.open) {
         /* THE PHONE'S SHEET: the selector is the screen. It hides itself on Cancel,
-           on Android's Back and on a pick, and the page is back. */
+           on Android's Back and on a pick, and the page is back. Wide enough to lay out as
+           a panel it takes the modal's header row, unless the screen is too short for it
+           (foot); the phone's list opens on its own title. Browse stands in the foot of
+           either, where a phone's own picker keeps it. */
+        bool band = !foot && w >= (float)FS_TABLE_AT;
+
         st->picker.inset         = SHEET_INSET;
-        st->picker.titled        = false;
-        st->picker.accessory     = foot ? own_picker_foot : NULL;
+        st->picker.titled        = band;
+        st->picker.accessory     = own_picker_foot;
         st->picker.accessoryUser = st;
         rcColumn(.id = "root", .bg = rcGetStyle().surface, .pt = safe.top,
                  .pb = (float)bottom, .pl = safe.left, .pr = safe.right,
-                 .w = "grow", .h = "grow") {
-            if (!foot) {
+                 .w = "grow", .h = "grow", .className = "select-none") {
+            if (band) {
                 rcColumn(.pt = SHEET_INSET, .px = SHEET_INSET, .w = "grow") {
-                    own_picker_note(st, false);
+                    own_picker_note();
                 }
             }
             picked = file_selector(app, &st->picker, st->picked, (int)sizeof st->picked);
@@ -487,12 +490,13 @@ static inline void layout(RC_App *app, void *userData) {
         /* THE PAGE draws to the screen's edges: each bar pads its own content by the
            phone's insets, and the row between them keeps clear of the sides, and of the
            home indicator where no footer stands under it. */
-        rcColumn(.id = "root", .bg = rcGetStyle().background, .w = "grow", .h = "grow") {
-            top_bar(st, w >= (float)WIDE_W, safe);
+        rcColumn(.id = "root", .bg = rcGetStyle().background, .w = "grow", .h = "grow",
+                 .className = "select-none") {
+            top_bar(rcAppArena(app), st, w >= (float)WIDE_W, safe);
             rcRow(.pb = w < (float)WIDE_W && st->current >= 0 ? 0.0f : safe.bottom,
                   .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
                 if (w >= (float)WIDE_W) rail(app, st);
-                stage(st);
+                stage(rcAppArena(app), st);
                 if (w >= (float)WIDE_W) inspector(app, st);
             }
             if (w < (float)WIDE_W) narrow_footer(app, st, safe);
@@ -509,15 +513,19 @@ static inline void layout(RC_App *app, void *userData) {
             /* A modal focuses its first stop as it opens: the sidebar's first place, or a
                toolbar button, either of which would take the Enter meant to open the pick.
                The search takes the focus instead, on the frame the panel comes up (from
-               Open, from start() or back from the sheet): typing goes there anyway, and Enter
+               Open, from app_start() or back from the sheet): typing goes there anyway, and Enter
                and the up and down arrows still reach the list. */
             if (!st->panelUp) rcSetFocus("fs_filter");
-            st->picker.inset     = 0.0f;
-            st->picker.titled    = true;
-            st->picker.accessory = NULL;
+            st->picker.inset         = 0.0f;
+            st->picker.titled        = true;
+            st->picker.accessory     = own_picker_foot;
+            st->picker.accessoryUser = st;
+            /* The modal is declared after the root closes, so the panel says select-none
+               itself, as the sheet's root does. */
             rcColumn(.wType = RC_PX(pw < (float)PANEL_W ? pw : (float)PANEL_W),
-                     .hType = RC_PX(ph < (float)PANEL_H ? ph : (float)PANEL_H)) {
-                own_picker_note(st, true);
+                     .hType = RC_PX(ph < (float)PANEL_H ? ph : (float)PANEL_H),
+                     .className = "select-none") {
+                own_picker_note();
                 picked = file_selector(app, &st->picker, st->picked, (int)sizeof st->picked);
             }
             rcEndModal();

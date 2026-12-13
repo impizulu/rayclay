@@ -32,7 +32,7 @@ enum {
     FLEET_TEXT_MAX = 24
 };
 
-/** Ordered by how much attention the state deserves, so a sort reads right. */
+/* Ordered by how much attention the state deserves, so a sort reads right. */
 typedef enum SvcHealth {
     SVC_OK = 0,
     SVC_DEGRADED,
@@ -43,35 +43,35 @@ typedef enum SvcHealth {
 typedef struct Service {
     char      name[FLEET_TEXT_MAX];
     char      owner[FLEET_TEXT_MAX];
-    char      rps[FLEET_TEXT_MAX];  /**< steady request rate, "1.2k"           */
-    char      p99[FLEET_TEXT_MAX];  /**< steady p99 latency, "84 ms"           */
+    char      rps[FLEET_TEXT_MAX];  /* steady request rate, "1.2k"           */
+    char      p99[FLEET_TEXT_MAX];  /* steady p99 latency, "84 ms"           */
     float     reqPerSec;
     float     p99Ms;
-    int       group;                /**< index into FLEET_GROUP                 */
-    int       region;               /**< index into FLEET_REGION                */
-    int       tier;                 /**< 1..FLEET_TIERS; 1 is customer-facing   */
-    SvcHealth health;               /**< the last health check: seeded, fixed   */
+    int       group;                /* index into FLEET_GROUP                 */
+    int       region;               /* index into FLEET_REGION                */
+    int       tier;                 /* 1..FLEET_TIERS; 1 is customer-facing   */
+    SvcHealth health;               /* the last health check: seeded, fixed   */
 } Service;
 
 typedef struct Fleet {
     /* THE INVENTORY: written by fleet_init, read-only after it. */
     Service  svc[FLEET_SERVICES];
-    int      order[FLEET_SERVICES];     /**< draw order: worst health first     */
-    int      count[SVC_HEALTH_COUNT];   /**< services in each state             */
-    int      slowest[FLEET_SERVICES];   /**< by steady p99, slowest first       */
-    int      incident;                  /**< the service the open alert names   */
-    float    baseRate;                  /**< the inventory's summed request rate */
+    int      order[FLEET_SERVICES];     /* draw order: worst health first     */
+    int      count[SVC_HEALTH_COUNT];   /* services in each state             */
+    int      slowest[FLEET_SERVICES];   /* by steady p99, slowest first       */
+    int      incident;                  /* the service the open alert names   */
+    float    baseRate;                  /* the inventory's summed request rate */
 
     /* THE LIVE BAND, oldest first, one slot per second, the same HISTORY the
        host panels keep, so the dashboard's time range reads both. */
-    float    p99[HISTORY];              /**< the fleet's p99 latency, ms        */
-    float    rate[HISTORY];             /**< requests per second, fleet-wide    */
+    float    p99[HISTORY];              /* the fleet's p99 latency, ms        */
+    float    rate[HISTORY];             /* requests per second, fleet-wide    */
     /* Requests served up to the newest sample. A double, because a float runs
        out of whole numbers at 16.7 million and this passes that in a minute. */
     double   served;
-    uint32_t alertSecs;                 /**< how long the open alert has fired  */
-    uint32_t tick;                      /**< samples taken: the swell's phase   */
-    uint32_t rng;                       /**< xorshift state; never zero         */
+    uint32_t alertSecs;                 /* how long the open alert has fired  */
+    uint32_t tick;                      /* samples taken: the swell's phase   */
+    uint32_t rng;                       /* xorshift state; never zero         */
 } Fleet;
 
 static const char *const FLEET_REGION[FLEET_REGIONS] = {
@@ -105,15 +105,15 @@ static inline float fleet_drift(Fleet *f, float cur, float target, float k, floa
     return v;
 }
 
-/* A triangle wave in [0,1], @p period seconds crest to crest. */
+/* A triangle wave in [0,1], `period` seconds crest to crest. */
 static inline float fleet_wave(uint32_t tick, uint32_t period) {
     float phase = (float)(tick % period) / (float)period;
 
     return phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
 }
 
-/** Advance the live band by one second. The inventory is not touched: nothing
-    here may write it, or the page's static island is gone. */
+/* Advance the live band by one second. The inventory is not touched: nothing
+   here may write it, or the page's static island is gone. */
 static inline void fleet_sample(Fleet *f) {
     /* The swell that traffic and latency both ride, so the alert line is crossed
        in bursts, when the fleet is busiest, rather than by scattered noise. Three
@@ -141,8 +141,8 @@ static inline void fleet_sample(Fleet *f) {
     f->alertSecs++;
 }
 
-/** Seed the fleet: the inventory, its roll-ups, and a primed live band, as
-    though the dashboard had been streaming for its whole history. */
+/* Seed the fleet: the inventory, its roll-ups, and a primed live band, as
+   though the dashboard had been streaming for its whole history. */
 static inline void fleet_init(Fleet *f, uint32_t seed) {
     static const char *const noun[12] = {
         "gateway", "auth", "ledger", "catalog", "search", "media",

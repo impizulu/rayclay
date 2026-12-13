@@ -818,7 +818,6 @@ OPUS_EXPORT const char *opus_get_version_string(void);
 
 #define CELT_FATAL(str) celt_fatal(str, __FILE__, __LINE__)
 
-#if defined(ENABLE_ASSERTIONS) || defined(ENABLE_HARDENING)
 #ifdef __GNUC__
 __attribute__((noreturn))
 #endif
@@ -843,11 +842,6 @@ void celt_fatal(const char *str, const char *file, int line)
 #define celt_assert(cond) {if (!(cond)) {CELT_FATAL("assertion failed: " #cond);}}
 #define celt_assert2(cond, message) {if (!(cond)) {CELT_FATAL("assertion failed: " #cond "\n" message);}}
 #define MUST_SUCCEED(call) celt_assert((call) == OPUS_OK)
-#else
-#define celt_assert(cond) ((void)(cond))
-#define celt_assert2(cond, message) ((void)(cond))
-#define MUST_SUCCEED(call) do {if((call) != OPUS_OK) {RESTORE_STACK; return OPUS_INTERNAL_ERROR;} } while (0)
-#endif
 
 #if defined(ENABLE_ASSERTIONS)
 #define celt_sig_assert(cond) {if (!(cond)) {CELT_FATAL("signal assertion failed: " #cond);}}
@@ -876,126 +870,9 @@ void celt_fatal(const char *str, const char *file, int line)
 #define OPUS_FAST_INT64 0
 #endif
 
-#ifdef FIXED_POINT
-#define ARG_FIXED(arg) , arg
-#else
 #define ARG_FIXED(arg)
-#endif
 
 #define PRINT_MIPS(file)
-
-#ifdef FIXED_POINT
-
-typedef opus_int16 opus_val16;
-typedef opus_int32 opus_val32;
-typedef opus_int64 opus_val64;
-
-typedef opus_val32 celt_sig;
-typedef opus_val32 celt_norm;
-typedef opus_val32 celt_ener;
-typedef opus_val32 celt_glog;
-
-#ifdef ENABLE_RES24
-typedef opus_val32 opus_res;
-#define RES_SHIFT 8
-#define SIG2RES(a)      PSHR32(a, SIG_SHIFT-RES_SHIFT)
-#define RES2INT16(a)    SAT16(PSHR32(a, RES_SHIFT))
-#define RES2INT24(a)    (a)
-#define RES2FLOAT(a)    ((1.f/32768.f/256.f)*(a))
-#define INT16TORES(a)   SHL32(EXTEND32(a), RES_SHIFT)
-#define INT24TORES(a)   (a)
-#define ADD_RES(a, b)   ADD32(a, b)
-#define FLOAT2RES(a)    FLOAT2INT24(a)
-#define RES2SIG(a)      SHL32((a), SIG_SHIFT-RES_SHIFT)
-#define MULT16_RES_Q15(a,b) MULT16_32_Q15(a,b)
-#define MAX_ENCODING_DEPTH 24
-#else
-typedef opus_val16 opus_res;
-#define RES_SHIFT 0
-#define SIG2RES(a)      SIG2WORD16(a)
-#define RES2INT16(a)    (a)
-#define RES2INT24(a)    SHL32(EXTEND32(a), 8)
-#define RES2FLOAT(a)    ((1.f/32768.f)*(a))
-#define INT16TORES(a)   (a)
-#define INT24TORES(a)   SAT16(PSHR32(a, 8))
-#define ADD_RES(a, b)   SAT16(ADD32((a), (b)));
-#define FLOAT2RES(a)    FLOAT2INT16(a)
-#define RES2SIG(a)      SHL32(EXTEND32(a), SIG_SHIFT)
-#define MULT16_RES_Q15(a,b) MULT16_16_Q15(a,b)
-#define MAX_ENCODING_DEPTH 16
-#endif
-
-#define RES2VAL16(a)    RES2INT16(a)
-#define INT16TOSIG(a)   SHL32(EXTEND32(a), SIG_SHIFT)
-#define INT24TOSIG(a)   SHL32(a, SIG_SHIFT-8)
-
-#define NORM_SHIFT 24
-#ifdef ENABLE_QEXT
-typedef opus_val32 celt_coef;
-#define COEF_ONE Q31ONE
-#define MULT_COEF_32(a, b) MULT32_32_P31(a,b)
-#define MAC_COEF_32_ARM(c, a, b) ADD32((c), MULT32_32_Q32(a,b))
-#define MULT_COEF(a, b) MULT32_32_Q31(a,b)
-#define MULT_COEF_TAPS(a, b) SHL32(MULT16_16(a,b), 1)
-#define COEF2VAL16(x) EXTRACT16(SHR32(x, 16))
-#else
-typedef opus_val16 celt_coef;
-#define COEF_ONE Q15ONE
-#define MULT_COEF_32(a, b) MULT16_32_Q15(a,b)
-#define MAC_COEF_32_ARM(a, b, c) MAC16_32_Q16(a,b,c)
-#define MULT_COEF(a, b) MULT16_16_Q15(a,b)
-#define MULT_COEF_TAPS(a, b) MULT16_16_P15(a,b)
-#define COEF2VAL16(x) (x)
-#endif
-
-#define celt_isnan(x) 0
-
-#define Q15ONE 32767
-#define Q31ONE 2147483647
-
-#define SIG_SHIFT 12
-
-#define SIG_SAT (536870911)
-
-#define NORM_SCALING (1<<NORM_SHIFT)
-
-#define DB_SHIFT 24
-
-#define EPSILON 1
-#define VERY_SMALL 0
-#define VERY_LARGE16 ((opus_val16)32767)
-#define Q15_ONE ((opus_val16)32767)
-
-#define ABS16(x) ((x) < 0 ? (-(x)) : (x))
-#define ABS32(x) ((x) < 0 ? (-(x)) : (x))
-
-static OPUS_INLINE opus_int16 SAT16(opus_int32 x) {
-   return x > 32767 ? 32767 : x < -32768 ? -32768 : (opus_int16)x;
-}
-
-#ifdef FIXED_DEBUG
-#include "fixed_debug.h"
-#else
-
-#include "fixed_generic.h"
-
-#ifdef OPUS_ARM_PRESUME_AARCH64_NEON_INTR
-#include "arm/fixed_arm64.h"
-#elif defined (OPUS_ARM_INLINE_EDSP)
-#include "arm/fixed_armv5e.h"
-#elif defined (OPUS_ARM_INLINE_ASM)
-#include "arm/fixed_armv4.h"
-#elif defined (BFIN_ASM)
-#include "fixed_bfin.h"
-#elif defined (TI_C5X_ASM)
-#include "fixed_c5x.h"
-#elif defined (TI_C6X_ASM)
-#include "fixed_c6x.h"
-#endif
-
-#endif
-
-#else
 
 typedef float opus_val16;
 typedef float opus_val32;
@@ -1127,14 +1004,8 @@ static OPUS_INLINE int celt_isnan(float x)
 #define INT24TOSIG(a)   ((float)(a)*(1.f/256.f))
 #define MAX_ENCODING_DEPTH 24
 
-#endif
-
 #ifndef GLOBAL_STACK_SIZE
-#ifdef FIXED_POINT
 #define GLOBAL_STACK_SIZE 120000
-#else
-#define GLOBAL_STACK_SIZE 120000
-#endif
 #endif
 
 #endif
@@ -1157,11 +1028,7 @@ extern "C" {
 # define OPUS_CUSTOM_EXPORT_STATIC OPUS_EXPORT
 #else
 # define OPUS_CUSTOM_EXPORT
-# ifdef OPUS_BUILD
 #  define OPUS_CUSTOM_EXPORT_STATIC static OPUS_INLINE
-# else
-#  define OPUS_CUSTOM_EXPORT_STATIC
-# endif
 #endif
 
 typedef struct OpusCustomEncoder OpusCustomEncoder;
@@ -1337,10 +1204,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -1507,10 +1370,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -1627,31 +1486,12 @@ opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 #ifndef CPU_SUPPORT_H
 #define CPU_SUPPORT_H
 
-#if defined(OPUS_HAVE_RTCD) && \
-  (defined(OPUS_ARM_ASM) || defined(OPUS_ARM_MAY_HAVE_NEON_INTR))
-#include "arm/armcpu.h"
-
-#define OPUS_ARCHMASK 7
-
-#elif defined(OPUS_HAVE_RTCD) && \
-  ((defined(OPUS_X86_MAY_HAVE_SSE) && !defined(OPUS_X86_PRESUME_SSE)) || \
-  (defined(OPUS_X86_MAY_HAVE_SSE2) && !defined(OPUS_X86_PRESUME_SSE2)) || \
-  (defined(OPUS_X86_MAY_HAVE_SSE4_1) && !defined(OPUS_X86_PRESUME_SSE4_1)) || \
-  (defined(OPUS_X86_MAY_HAVE_AVX2) && !defined(OPUS_X86_PRESUME_AVX2)))
-
-#include "x86/x86cpu.h"
-
-#define OPUS_ARCHMASK 7
-int opus_select_arch(void);
-
-#else
 #define OPUS_ARCHMASK 0
 
 static OPUS_INLINE int opus_select_arch(void)
 {
   return 0;
 }
-#endif
 #endif
 
 #ifdef USE_SIMD
@@ -1662,28 +1502,12 @@ static OPUS_INLINE int opus_select_arch(void)
 #define KISS_FFT_MALLOC opus_alloc
 #endif
 
-#ifdef FIXED_POINT
-
-#  define kiss_fft_scalar opus_int32
-#  ifdef ENABLE_QEXT
-#   define COEF_SHIFT 32
-#  else
-#   define COEF_SHIFT 16
-#  endif
-
-#  define kiss_twiddle_scalar celt_coef
-
-#  define KISS_TWIDDLE_CPX_ALIGNMENT (sizeof(opus_int32))
-
-#else
-
 # ifndef kiss_fft_scalar
 
 #   define kiss_fft_scalar float
 #   define kiss_twiddle_scalar float
 #   define KF_SUFFIX _celt_single
 # endif
-#endif
 
 #if defined(__GNUC__) && defined(KISS_TWIDDLE_CPX_ALIGNMENT)
 #define KISS_TWIDDLE_CPX_ALIGNED __attribute__((aligned(KISS_TWIDDLE_CPX_ALIGNMENT)))
@@ -1711,9 +1535,6 @@ typedef struct arch_fft_state{
 typedef struct kiss_fft_state{
     int nfft;
     celt_coef scale;
-#ifdef FIXED_POINT
-    int scale_shift;
-#endif
     int shift;
     opus_int16 factors[2*MAXFACTORS];
     const opus_int16 *bitrev;
@@ -1742,31 +1563,6 @@ int opus_fft_alloc_arch_c(kiss_fft_state *st);
 
 #if !defined(OVERRIDE_OPUS_FFT)
 
-#if defined(OPUS_HAVE_RTCD) && (defined(HAVE_ARM_NE10))
-
-extern int (*const OPUS_FFT_ALLOC_ARCH_IMPL[OPUS_ARCHMASK+1])(
- kiss_fft_state *st);
-
-#define opus_fft_alloc_arch(_st, arch) \
-         ((*OPUS_FFT_ALLOC_ARCH_IMPL[(arch)&OPUS_ARCHMASK])(_st))
-
-extern void (*const OPUS_FFT_FREE_ARCH_IMPL[OPUS_ARCHMASK+1])(
- kiss_fft_state *st);
-#define opus_fft_free_arch(_st, arch) \
-         ((*OPUS_FFT_FREE_ARCH_IMPL[(arch)&OPUS_ARCHMASK])(_st))
-
-extern void (*const OPUS_FFT[OPUS_ARCHMASK+1])(const kiss_fft_state *cfg,
- const kiss_fft_cpx *fin, kiss_fft_cpx *fout);
-#define opus_fft(_cfg, _fin, _fout, arch) \
-   ((*OPUS_FFT[(arch)&OPUS_ARCHMASK])(_cfg, _fin, _fout))
-
-extern void (*const OPUS_IFFT[OPUS_ARCHMASK+1])(const kiss_fft_state *cfg,
- const kiss_fft_cpx *fin, kiss_fft_cpx *fout);
-#define opus_ifft(_cfg, _fin, _fout, arch) \
-   ((*OPUS_IFFT[(arch)&OPUS_ARCHMASK])(_cfg, _fin, _fout))
-
-#else
-
 #define opus_fft_alloc_arch(_st, arch) \
          ((void)(arch), opus_fft_alloc_arch_c(_st))
 
@@ -1780,19 +1576,10 @@ extern void (*const OPUS_IFFT[OPUS_ARCHMASK+1])(const kiss_fft_state *cfg,
          ((void)(arch), opus_ifft_c(_cfg, _fin, _fout))
 
 #endif
-#endif
 
 #endif
 
-#ifdef ENABLE_QEXT
-#define ARG_QEXT(arg) , arg
-#else
 #define ARG_QEXT(arg)
-#endif
-
-#ifdef ENABLE_DEEP_PLC
-#include "lpcnet.h"
-#endif
 
 #define CELTEncoder OpusCustomEncoder
 #define CELTDecoder OpusCustomDecoder
@@ -1895,9 +1682,6 @@ int celt_decoder_init(CELTDecoder *st, opus_int32 sampling_rate, int channels);
 
 int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data,
       int len, opus_res * OPUS_RESTRICT pcm, int frame_size, ec_dec *dec, int accum
-#ifdef ENABLE_DEEP_PLC
-      ,LPCNetPLCState *lpcnet
-#endif
       ARG_QEXT(const unsigned char *qext_payload) ARG_QEXT(int qext_payload_len)
       );
 
@@ -1960,12 +1744,8 @@ static OPUS_INLINE int fromOpus(unsigned char c)
 
 extern const signed char tf_select_table[4][8];
 
-#if defined(ENABLE_HARDENING) || defined(ENABLE_ASSERTIONS)
 void validate_celt_decoder(CELTDecoder *st);
 #define VALIDATE_CELT_DECODER(st) validate_celt_decoder(st)
-#else
-#define VALIDATE_CELT_DECODER(st)
-#endif
 
 int resampling_factor(opus_int32 rate);
 
@@ -1985,13 +1765,8 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
       int LM, int downsample, int silence, int arch ARG_QEXT(const CELTMode *qext_mode) ARG_QEXT(const celt_glog *qext_bandLogE) ARG_QEXT(int qext_end));
 #endif
 
-#ifdef ENABLE_QEXT
-#define QEXT_SCALE(x) ((qext_scale)*(x))
-#define QEXT_SCALE2(x, qext_scale) ((qext_scale)*(x))
-#else
 #define QEXT_SCALE(x) (x)
 #define QEXT_SCALE2(x, qext_scale) (x)
-#endif
 
 #endif
 
@@ -2024,37 +1799,12 @@ void clt_mdct_backward_c(const mdct_lookup *l, kiss_fft_scalar *in,
 
 #if !defined(OVERRIDE_OPUS_MDCT)
 
-#if defined(OPUS_HAVE_RTCD) && defined(HAVE_ARM_NE10)
-
-extern void (*const CLT_MDCT_FORWARD_IMPL[OPUS_ARCHMASK+1])(
-      const mdct_lookup *l, kiss_fft_scalar *in,
-      kiss_fft_scalar * OPUS_RESTRICT out, const celt_coef *window,
-      int overlap, int shift, int stride, int arch);
-
-#define clt_mdct_forward(_l, _in, _out, _window, _overlap, _shift, _stride, _arch) \
-   ((*CLT_MDCT_FORWARD_IMPL[(arch)&OPUS_ARCHMASK])(_l, _in, _out, \
-                                                   _window, _overlap, _shift, \
-                                                   _stride, _arch))
-
-extern void (*const CLT_MDCT_BACKWARD_IMPL[OPUS_ARCHMASK+1])(
-      const mdct_lookup *l, kiss_fft_scalar *in,
-      kiss_fft_scalar * OPUS_RESTRICT out, const celt_coef *window,
-      int overlap, int shift, int stride, int arch);
-
-#define clt_mdct_backward(_l, _in, _out, _window, _overlap, _shift, _stride, _arch) \
-   (*CLT_MDCT_BACKWARD_IMPL[(arch)&OPUS_ARCHMASK])(_l, _in, _out, \
-                                                   _window, _overlap, _shift, \
-                                                   _stride, _arch)
-
-#else
-
 #define clt_mdct_forward(_l, _in, _out, _window, _overlap, _shift, _stride, _arch) \
    clt_mdct_forward_c(_l, _in, _out, _window, _overlap, _shift, _stride, _arch)
 
 #define clt_mdct_backward(_l, _in, _out, _window, _overlap, _shift, _stride, _arch) \
    clt_mdct_backward_c(_l, _in, _out, _window, _overlap, _shift, _stride, _arch)
 
-#endif
 #endif
 
 #endif
@@ -2115,10 +1865,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -2286,10 +2032,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -2428,16 +2170,7 @@ struct OpusCustomMode {
    const celt_coef *window;
    mdct_lookup mdct;
    PulseCache cache;
-#ifdef ENABLE_QEXT
-   PulseCache qext_cache;
-#endif
 };
-
-#ifdef ENABLE_QEXT
-#define QEXT_PACKET_SIZE_CAP 3825
-#define NB_QEXT_BANDS 14
-void compute_qext_mode(CELTMode *qext, const CELTMode *m);
-#endif
 
 #endif
 
@@ -2497,10 +2230,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -2668,10 +2397,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -2887,17 +2612,9 @@ extern char *global_stack_top;
 #else
 
 #define ALIGN(stack, size) ((stack) += ((size) - (long)(stack)) & ((size) - 1))
-#ifdef ENABLE_HARDENING
 #define PUSH(stack, size, type) (ALIGN((stack),ALIGNOF(type)),(void)(((int)((size)*(sizeof(type)/(sizeof(char)))) <= (scratch_ptr)+GLOBAL_STACK_SIZE-(stack))?0:CELT_FATAL("pseudostack overflow")),(stack)+=(size)*(sizeof(type)/(sizeof(char))),(type*)(void*)((stack)-(size)*(sizeof(type)/(sizeof(char)))))
-#else
-#define PUSH(stack, size, type) (ALIGN((stack),ALIGNOF(type)),(stack)+=(size)*(sizeof(type)/(sizeof(char))),(type*)(void*)((stack)-(size)*(sizeof(type)/(sizeof(char)))))
-#endif
 
-#if 0
-#define RESTORE_STACK (printf("%ld %s:%d\n", global_stack-scratch_ptr, __FILE__, __LINE__),global_stack = _saved_stack)
-#else
 #define RESTORE_STACK (global_stack = _saved_stack)
-#endif
 #define ALLOC_STACK char *_saved_stack; (global_stack = (global_stack==0) ? (scratch_ptr=(char*)opus_alloc_scratch(GLOBAL_STACK_SIZE)) : global_stack); _saved_stack = global_stack;
 
 #endif
@@ -3039,10 +2756,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -3211,10 +2924,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -3319,10 +3028,6 @@ opus_uint32 ec_dec_uint(ec_dec *_this,opus_uint32 _ft);
 
 opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
-#endif
-
-#ifdef CUSTOM_MODES
-int log2_frac(opus_uint32 val, int frac);
 #endif
 
 void get_required_bits(opus_int16 *bits, int N, int K, int frac);
@@ -3491,10 +3196,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -3662,10 +3363,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -3772,23 +3469,10 @@ opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
 #endif
 
-#if (defined(OPUS_X86_MAY_HAVE_SSE2) && !defined(FIXED_POINT))
-#include "x86/vq_sse.h"
-#endif
-
-#if defined(FIXED_POINT)
-opus_val32 celt_inner_prod_norm(const celt_norm *x, const celt_norm *y, int len, int arch);
-opus_val32 celt_inner_prod_norm_shift(const celt_norm *x, const celt_norm *y, int len, int arch);
-
-void norm_scaleup(celt_norm *X, int N, int shift);
-void norm_scaledown(celt_norm *X, int N, int shift);
-
-#else
 #define celt_inner_prod_norm celt_inner_prod
 #define celt_inner_prod_norm_shift celt_inner_prod
 #define norm_scaleup(X, N, shift)
 #define norm_scaledown(X, N, shift)
-#endif
 
 void exp_rotation(celt_norm *X, int len, int dir, int stride, int K, int spread);
 
@@ -3925,10 +3609,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -4015,17 +3695,12 @@ static OPUS_INLINE opus_int32 celt_sudiv(opus_int32 n, opus_int32 d) {
 
 #endif
 
-#if defined(OPUS_ARM_MAY_HAVE_NEON_INTR)
-#include "arm/mathops_arm.h"
-#endif
-
 #define PI 3.1415926535897931
 
 #define FRAC_MUL16(a,b) ((16384+((opus_int32)(opus_int16)(a)*(opus_int16)(b)))>>15)
 
 unsigned isqrt32(opus_uint32 _val);
 
-#if !defined(FIXED_POINT) || defined(ANALYSIS_C)
 #define cA 0.43157974f
 #define cB 0.67848403f
 #define cC 0.08595542f
@@ -4051,7 +3726,6 @@ static OPUS_INLINE float fast_atan2f(float y, float x) {
 #undef cB
 #undef cC
 #undef cE
-#endif
 
 #ifndef OVERRIDE_CELT_MAXABS16
 static OPUS_INLINE opus_val32 celt_maxabs16(const opus_val16 *x, int len)
@@ -4068,45 +3742,11 @@ static OPUS_INLINE opus_val32 celt_maxabs16(const opus_val16 *x, int len)
 }
 #endif
 
-#if defined(ENABLE_RES24) && defined(FIXED_POINT)
-static OPUS_INLINE opus_res celt_maxabs_res(const opus_res *x, int len)
-{
-   int i;
-   opus_res maxval = 0;
-   opus_res minval = 0;
-   for (i=0;i<len;i++)
-   {
-      maxval = MAX32(maxval, x[i]);
-      minval = MIN32(minval, x[i]);
-   }
-
-   celt_sig_assert(minval != -2147483648);
-   return MAX32(maxval,-minval);
-}
-#else
 #define celt_maxabs_res celt_maxabs16
-#endif
 
 #ifndef OVERRIDE_CELT_MAXABS32
-#ifdef FIXED_POINT
-static OPUS_INLINE opus_val32 celt_maxabs32(const opus_val32 *x, int len)
-{
-   int i;
-   opus_val32 maxval = 0;
-   opus_val32 minval = 0;
-   for (i=0;i<len;i++)
-   {
-      maxval = MAX32(maxval, x[i]);
-      minval = MIN32(minval, x[i]);
-   }
-   return MAX32(maxval, -minval);
-}
-#else
 #define celt_maxabs32(x,len) celt_maxabs16(x,len)
 #endif
-#endif
-
-#ifndef FIXED_POINT
 
 static OPUS_INLINE float celt_atan_norm(float x)
 {
@@ -4145,9 +3785,6 @@ static OPUS_INLINE float celt_atan2p_norm(float y, float x)
       return 1.f - celt_atan_norm(x / y);
    }
 }
-#endif
-
-#if !defined(FIXED_POINT) || defined(ENABLE_QEXT)
 
 static OPUS_INLINE float celt_cos_norm2(float x)
 {
@@ -4172,10 +3809,6 @@ static OPUS_INLINE float celt_cos_norm2(float x)
                                x_norm_sq * (COS_COEFF_A6 +
                                x_norm_sq * (COS_COEFF_A8)))));
 }
-
-#endif
-
-#ifndef FIXED_POINT
 
 #define celt_sqrt(x) ((float)sqrt(x))
 #define celt_sqrt32(x) ((float)sqrt(x))
@@ -4269,259 +3902,6 @@ static OPUS_INLINE float celt_exp2(float x)
 #define celt_log(x) (celt_log2(x) * 0.6931471805599453f)
 #define celt_exp(x) (celt_exp2((x) * 1.4426950408889634f))
 
-#endif
-
-#ifdef FIXED_POINT
-
-#ifndef OVERRIDE_CELT_ILOG2
-
-static OPUS_INLINE opus_int16 celt_ilog2(opus_int32 x)
-{
-   celt_sig_assert(x>0);
-   return EC_ILOG(x)-1;
-}
-#endif
-
-static OPUS_INLINE opus_int16 celt_zlog2(opus_val32 x)
-{
-   return x <= 0 ? 0 : celt_ilog2(x);
-}
-
-opus_val16 celt_rsqrt_norm(opus_val32 x);
-
-opus_val32 celt_rsqrt_norm32(opus_val32 x);
-
-opus_val32 celt_sqrt(opus_val32 x);
-
-opus_val32 celt_sqrt32(opus_val32 x);
-
-opus_val16 celt_cos_norm(opus_val32 x);
-
-opus_val32 celt_cos_norm32(opus_val32 x);
-
-static OPUS_INLINE opus_val16 celt_log2(opus_val32 x)
-{
-   int i;
-   opus_val16 n, frac;
-
-   static const opus_val16 C[5] = {-6801+(1<<(13-10)), 15746, -5217, 2545, -1401};
-   if (x==0)
-      return -32767;
-   i = celt_ilog2(x);
-   n = VSHR32(x,i-15)-32768-16384;
-   frac = ADD16(C[0], MULT16_16_Q15(n, ADD16(C[1], MULT16_16_Q15(n, ADD16(C[2], MULT16_16_Q15(n, ADD16(C[3], MULT16_16_Q15(n, C[4]))))))));
-   return SHL32(i-13,10)+SHR32(frac,14-10);
-}
-
-#define D0 16383
-#define D1 22804
-#define D2 14819
-#define D3 10204
-
-static OPUS_INLINE opus_val32 celt_exp2_frac(opus_val16 x)
-{
-   opus_val16 frac;
-   frac = SHL16(x, 4);
-   return ADD16(D0, MULT16_16_Q15(frac, ADD16(D1, MULT16_16_Q15(frac, ADD16(D2 , MULT16_16_Q15(D3,frac))))));
-}
-
-#undef D0
-#undef D1
-#undef D2
-#undef D3
-
-static OPUS_INLINE opus_val32 celt_exp2(opus_val16 x)
-{
-   int integer;
-   opus_val16 frac;
-   integer = SHR16(x,10);
-   if (integer>14)
-      return 0x7f000000;
-   else if (integer < -15)
-      return 0;
-   frac = celt_exp2_frac(x-SHL16(integer,10));
-   return VSHR32(EXTEND32(frac), -integer-2);
-}
-
-#ifdef ENABLE_QEXT
-
-static OPUS_INLINE opus_val32 celt_log2_db(opus_val32 x) {
-
-   static const opus_val32 log2_x_norm_coeff[8] = {
-      1073741824, 954437184, 858993472, 780903168,
-      715827904,  660764224, 613566784, 572662336};
-
-   static const opus_val32 log2_y_norm_coeff[8] = {
-      0,       2850868,  5401057,  7707983,
-      9814042, 11751428, 13545168, 15215099};
-   static const opus_val32 LOG2_COEFF_A0 = 1467383;
-   static const opus_val32 LOG2_COEFF_A1 = 182244800;
-   static const opus_val32 LOG2_COEFF_A2 = -21440512;
-   static const opus_val32 LOG2_COEFF_A3 = 107903336;
-   static const opus_val32 LOG2_COEFF_A4 = -610217024;
-
-   opus_int32 integer, norm_coeff_idx, tmp;
-   opus_val32 mantissa;
-   if (x==0) {
-      return -536870912;
-   }
-   integer =  SUB32(celt_ilog2(x), 14);
-   mantissa = VSHR32(x, integer + 14 - 29);
-   norm_coeff_idx = SHR32(mantissa, 29 - 3) & 0x7;
-
-   mantissa = SUB32(MULT32_32_Q31(mantissa, log2_x_norm_coeff[norm_coeff_idx]),
-                    285212672);
-
-   tmp = MULT32_32_Q31(mantissa, LOG2_COEFF_A4);
-   tmp = MULT32_32_Q31(mantissa, ADD32(LOG2_COEFF_A3, tmp));
-   tmp = SHL32(MULT32_32_Q31(mantissa, ADD32(LOG2_COEFF_A2, tmp)), 5  );
-   tmp = MULT32_32_Q31(mantissa, ADD32(LOG2_COEFF_A1, tmp));
-   return ADD32(log2_y_norm_coeff[norm_coeff_idx],
-          ADD32(SHL32(integer, DB_SHIFT),
-          ADD32(LOG2_COEFF_A0, tmp)));
-}
-
-static OPUS_INLINE opus_val32 celt_exp2_db_frac(opus_val32 x)
-{
-
-   static const opus_int32 EXP2_COEFF_A0 = 268435440;
-   static const opus_int32 EXP2_COEFF_A1 = 744267456;
-   static const opus_int32 EXP2_COEFF_A2 = 1031451904;
-   static const opus_int32 EXP2_COEFF_A3 = 959088832;
-   static const opus_int32 EXP2_COEFF_A4 = 617742720;
-   static const opus_int32 EXP2_COEFF_A5 = 516104352;
-   opus_int32 tmp;
-
-   opus_val32 x_q29 = SHL32(x, 29 - 24);
-
-   tmp = ADD32(EXP2_COEFF_A4, MULT32_32_Q31(x_q29, EXP2_COEFF_A5));
-   tmp = ADD32(EXP2_COEFF_A3, MULT32_32_Q31(x_q29, tmp));
-   tmp = ADD32(EXP2_COEFF_A2, MULT32_32_Q31(x_q29, tmp));
-   tmp = ADD32(EXP2_COEFF_A1, MULT32_32_Q31(x_q29, tmp));
-   return ADD32(EXP2_COEFF_A0, MULT32_32_Q31(x_q29, tmp));
-}
-
-static OPUS_INLINE opus_val32 celt_exp2_db(opus_val32 x)
-{
-   int integer;
-   opus_val32 frac;
-   integer = SHR32(x,DB_SHIFT);
-   if (integer>14)
-      return 0x7f000000;
-   else if (integer <= -17)
-      return 0;
-   frac = celt_exp2_db_frac(x-SHL32(integer, DB_SHIFT));
-   return VSHR32(frac, -integer + 28 - 16);
-}
-#else
-
-#define celt_log2_db(x) SHL32(EXTEND32(celt_log2(x)), DB_SHIFT-10)
-#define celt_exp2_db_frac(x) SHL32(celt_exp2_frac(PSHR32(x, DB_SHIFT-10)), 14)
-#define celt_exp2_db(x) celt_exp2(PSHR32(x, DB_SHIFT-10))
-
-#endif
-
-opus_val32 celt_rcp(opus_val32 x);
-opus_val32 celt_rcp_norm32(opus_val32 x);
-
-#define celt_div(a,b) MULT32_32_Q31((opus_val32)(a),celt_rcp(b))
-
-opus_val32 frac_div32_q29(opus_val32 a, opus_val32 b);
-opus_val32 frac_div32(opus_val32 a, opus_val32 b);
-
-static OPUS_INLINE opus_val32 celt_atan_norm(opus_val32 x)
-{
-
-   static const opus_int32 ATAN_2_OVER_PI = 1367130551;
-   static const opus_int32 ATAN_COEFF_A03 = -715791936;
-   static const opus_int32 ATAN_COEFF_A05 = 857391616;
-   static const opus_int32 ATAN_COEFF_A07 = -1200579328;
-   static const opus_int32 ATAN_COEFF_A09 = 1682636672;
-   static const opus_int32 ATAN_COEFF_A11 = -1985085440;
-   static const opus_int32 ATAN_COEFF_A13 = 1583306112;
-   static const opus_int32 ATAN_COEFF_A15 = -598602432;
-   opus_int32 x_sq_q30;
-   opus_int32 x_q31;
-   opus_int32 tmp;
-
-   celt_sig_assert((x <= 1073741824) && (x >= -1073741824));
-
-   if (x == 1073741824)
-   {
-      return 536870912;
-   }
-
-   if (x == -1073741824)
-   {
-      return -536870912;
-   }
-   x_q31 = SHL32(x, 1);
-   x_sq_q30 = MULT32_32_Q31(x_q31, x);
-
-   tmp = MULT32_32_Q31(x_sq_q30, ATAN_COEFF_A15);
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A13, tmp));
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A11, tmp));
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A09, tmp));
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A07, tmp));
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A05, tmp));
-   tmp = MULT32_32_Q31(x_sq_q30, ADD32(ATAN_COEFF_A03, tmp));
-   tmp = ADD32(x, MULT32_32_Q31(x_q31, tmp));
-   return MULT32_32_Q31(ATAN_2_OVER_PI, tmp);
-}
-
-static OPUS_INLINE opus_val32 celt_atan2p_norm(opus_val32 y, opus_val32 x)
-{
-   celt_sig_assert(x>=0 && y>=0);
-   if (y==0 && x==0) {
-      return 0;
-   } else if (y < x) {
-      return celt_atan_norm(SHR32(frac_div32(y, x), 1));
-   } else {
-      celt_sig_assert(y > 0);
-      return 1073741824   -
-             celt_atan_norm(SHR32(frac_div32(x, y), 1));
-   }
-}
-
-#define M1 32767
-#define M2 -21
-#define M3 -11943
-#define M4 4936
-
-static OPUS_INLINE opus_val16 celt_atan01(opus_val16 x)
-{
-   return MULT16_16_P15(x, ADD32(M1, MULT16_16_P15(x, ADD32(M2, MULT16_16_P15(x, ADD32(M3, MULT16_16_P15(M4, x)))))));
-}
-
-#undef M1
-#undef M2
-#undef M3
-#undef M4
-
-static OPUS_INLINE opus_val16 celt_atan2p(opus_val16 y, opus_val16 x)
-{
-   if (x==0 && y==0) {
-      return 0;
-   } else if (y < x)
-   {
-      opus_val32 arg;
-      arg = celt_div(SHL32(EXTEND32(y),15),x);
-      if (arg >= 32767)
-         arg = 32767;
-      return SHR16(celt_atan01(EXTRACT16(arg)),1);
-   } else {
-      opus_val32 arg;
-      arg = celt_div(SHL32(EXTEND32(x),15),y);
-      if (arg >= 32767)
-         arg = 32767;
-      return 25736-SHR16(celt_atan01(EXTRACT16(arg)),1);
-   }
-}
-
-#endif
-
-#ifndef DISABLE_FLOAT_API
-
 void celt_float2int16_c(const float * OPUS_RESTRICT in, short * OPUS_RESTRICT out, int cnt);
 
 #ifndef OVERRIDE_FLOAT2INT16
@@ -4532,8 +3912,6 @@ int opus_limit2_checkwithin1_c(float *samples, int cnt);
 
 #ifndef OVERRIDE_LIMIT2_CHECKWITHIN1
 #define opus_limit2_checkwithin1(samples, cnt, arch) ((void)(arch), opus_limit2_checkwithin1_c(samples, cnt))
-#endif
-
 #endif
 
 #endif
@@ -4597,10 +3975,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -4769,10 +4143,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -4879,11 +4249,7 @@ opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
 #endif
 
-#ifdef FIXED_POINT
-extern const signed char eMeans[25];
-#else
 extern const opus_val16 eMeans[25];
-#endif
 
 void amp2Log2(const CELTMode *m, int effEnd, int end,
       celt_ener *bandE, celt_glog *bandLogE, int C);
@@ -4911,19 +4277,6 @@ void unquant_energy_finalise(const CELTMode *m, int start, int end, celt_glog *o
 
 #ifndef PITCH_H
 #define PITCH_H
-
-#if (defined(OPUS_X86_MAY_HAVE_SSE) && !defined(FIXED_POINT)) \
-  || ((defined(OPUS_X86_MAY_HAVE_SSE4_1) || defined(OPUS_X86_MAY_HAVE_SSE2)) && defined(FIXED_POINT))
-#include "x86/pitch_sse.h"
-#endif
-
-#if defined(FIXED_POINT) && defined(__mips)
-#include "mips/pitch_mipsr1.h"
-#endif
-
-#if (defined(OPUS_ARM_ASM) || defined(OPUS_ARM_MAY_HAVE_NEON_INTR))
-# include "arm/pitch_arm.h"
-#endif
 
 void pitch_downsample(celt_sig * OPUS_RESTRICT x[], opus_val16 * OPUS_RESTRICT x_lp,
       int len, int C, int factor, int arch);
@@ -5045,11 +4398,7 @@ void comb_filter_const_c(opus_val32 *y, opus_val32 *x, int T, int N,
      opus_val16 g10, opus_val16 g11, opus_val16 g12);
 #endif
 
-#ifdef FIXED_POINT
-opus_val32
-#else
 void
-#endif
 celt_pitch_xcorr_c(const opus_val16 *_x, const opus_val16 *_y,
       opus_val32 *xcorr, int len, int max_pitch, int arch);
 
@@ -5114,62 +4463,6 @@ int bitexact_log2tan(int isin,int icos)
          -FRAC_MUL16(icos, FRAC_MUL16(icos, -2597) + 7932);
 }
 
-#ifdef FIXED_POINT
-
-void compute_band_energies(const CELTMode *m, const celt_sig *X, celt_ener *bandE, int end, int C, int LM, int arch)
-{
-   int i, c, N;
-   const opus_int16 *eBands = m->eBands;
-   (void)arch;
-   N = m->shortMdctSize<<LM;
-   c=0; do {
-      for (i=0;i<end;i++)
-      {
-         int j;
-         opus_val32 maxval=0;
-         opus_val32 sum = 0;
-
-         maxval = celt_maxabs32(&X[c*N+(eBands[i]<<LM)], (eBands[i+1]-eBands[i])<<LM);
-         if (maxval > 0)
-         {
-            int shift = IMAX(0, 30 - celt_ilog2(maxval+(maxval>>14)+1) - ((((m->logN[i]+7)>>BITRES)+LM+1)>>1));
-            j=eBands[i]<<LM; do {
-               opus_val32 x = SHL32(X[j+c*N],shift);
-               sum = ADD32(sum, MULT32_32_Q31(x, x));
-            } while (++j<eBands[i+1]<<LM);
-            bandE[i+c*m->nbEBands] = MAX32(maxval, PSHR32(celt_sqrt32(SHR32(sum,1)), shift));
-         } else {
-            bandE[i+c*m->nbEBands] = EPSILON;
-         }
-      }
-   } while (++c<C);
-}
-
-void normalise_bands(const CELTMode *m, const celt_sig * OPUS_RESTRICT freq, celt_norm * OPUS_RESTRICT X, const celt_ener *bandE, int end, int C, int M)
-{
-   int i, c, N;
-   const opus_int16 *eBands = m->eBands;
-   N = M*m->shortMdctSize;
-   c=0; do {
-      i=0; do {
-         int j,shift;
-         opus_val32 E;
-         opus_val32 g;
-         E = bandE[i+c*m->nbEBands];
-
-         if (E < 10) E += EPSILON;
-         shift = 30-celt_zlog2(E);
-         E = SHL32(E, shift);
-         g = celt_rcp_norm32(E);
-         j=M*eBands[i]; do {
-            X[j+c*N] = PSHR32(MULT32_32_Q31(g, SHL32(freq[j+c*N], shift)), 30-NORM_SHIFT);
-         } while (++j<M*eBands[i+1]);
-      } while (++i<end);
-   } while (++c<C);
-}
-
-#else
-
 void compute_band_energies(const CELTMode *m, const celt_sig *X, celt_ener *bandE, int end, int C, int LM, int arch)
 {
    int i, c, N;
@@ -5203,8 +4496,6 @@ void normalise_bands(const CELTMode *m, const celt_sig * OPUS_RESTRICT freq, cel
    } while (++c<C);
 }
 
-#endif
-
 void denormalise_bands(const CELTMode *m, const celt_norm * OPUS_RESTRICT X,
       celt_sig * OPUS_RESTRICT freq, const celt_glog *bandLogE, int start,
       int end, int M, int downsample, int silence)
@@ -5237,33 +4528,10 @@ void denormalise_bands(const CELTMode *m, const celt_norm * OPUS_RESTRICT X,
       int j, band_end;
       opus_val32 g;
       celt_glog lg;
-#ifdef FIXED_POINT
-      int shift;
-#endif
       j=M*eBands[i];
       band_end = M*eBands[i+1];
       lg = ADD32(bandLogE[i], SHL32((opus_val32)eMeans[i],DB_SHIFT-4));
-#ifndef FIXED_POINT
       g = celt_exp2_db(MIN32(32.f, lg));
-#else
-
-      shift = 17-(lg>>DB_SHIFT);
-      if (shift>=31)
-      {
-         shift=0;
-         g=0;
-      } else {
-
-         g = SHL32(celt_exp2_db_frac((lg&((1<<DB_SHIFT)-1))), 2);
-      }
-
-      if (shift<0)
-      {
-
-         g = 2147483647;
-         shift = 0;
-      }
-#endif
       do {
          *f++ = PSHR32(MULT32_32_Q31(SHL32(*x, 30-NORM_SHIFT), g), shift);
          x++;
@@ -5283,30 +4551,14 @@ void anti_collapse(const CELTMode *m, celt_norm *X_, unsigned char *collapse_mas
       int N0;
       opus_val16 thresh, sqrt_1;
       int depth;
-#ifdef FIXED_POINT
-      int shift;
-      opus_val32 thresh32;
-#endif
 
       N0 = m->eBands[i+1]-m->eBands[i];
 
       celt_sig_assert(pulses[i]>=0);
       depth = celt_udiv(1+pulses[i], (m->eBands[i+1]-m->eBands[i]))>>LM;
 
-#ifdef FIXED_POINT
-      thresh32 = SHR32(celt_exp2(-SHL16(depth, 10-BITRES)),1);
-      thresh = MULT16_32_Q15(QCONST16(0.5f, 15), MIN32(32767,thresh32));
-      {
-         opus_val32 t;
-         t = N0<<LM;
-         shift = celt_ilog2(t)>>1;
-         t = SHL32(t, (7-shift)<<1);
-         sqrt_1 = celt_rsqrt_norm(t);
-      }
-#else
       thresh = .5f*celt_exp2(-.125f*depth);
       sqrt_1 = celt_rsqrt(N0<<LM);
-#endif
 
       c=0; do
       {
@@ -5326,26 +4578,11 @@ void anti_collapse(const CELTMode *m, celt_norm *X_, unsigned char *collapse_mas
          Ediff = logE[c*m->nbEBands+i]-MING(prev1,prev2);
          Ediff = MAX32(0, Ediff);
 
-#ifdef FIXED_POINT
-         if (Ediff < GCONST(16.f))
-         {
-            opus_val32 r32 = SHR32(celt_exp2_db(-Ediff),1);
-            r = 2*MIN16(16383,r32);
-         } else {
-            r = 0;
-         }
-         if (LM==3)
-            r = MULT16_16_Q14(23170, MIN32(23169, r));
-         r = SHR16(MIN16(thresh, r),1);
-         r = VSHR32(MULT16_16_Q15(sqrt_1, r),shift+14-NORM_SHIFT);
-#else
-
          r = 2.f*celt_exp2_db(-Ediff);
          if (LM==3)
             r *= 1.41421356f;
          r = MIN16(thresh, r);
          r = r*sqrt_1;
-#endif
          X = X_+c*size+(m->eBands[i]<<LM);
          for (k=0;k<1<<LM;k++)
          {
@@ -5371,16 +4608,10 @@ void anti_collapse(const CELTMode *m, celt_norm *X_, unsigned char *collapse_mas
 static void compute_channel_weights(celt_ener Ex, celt_ener Ey, opus_val16 w[2])
 {
    celt_ener minE;
-#ifdef FIXED_POINT
-   int shift;
-#endif
    minE = MIN32(Ex, Ey);
 
    Ex = ADD32(Ex, minE/3);
    Ey = ADD32(Ey, minE/3);
-#ifdef FIXED_POINT
-   shift = celt_ilog2(EPSILON+MAX32(Ex, Ey))-14;
-#endif
    w[0] = VSHR32(Ex, shift);
    w[1] = VSHR32(Ey, shift);
 }
@@ -5392,16 +4623,9 @@ static void intensity_stereo(const CELTMode *m, celt_norm * OPUS_RESTRICT X, con
    opus_val16 a1, a2;
    opus_val16 left, right;
    opus_val16 norm;
-#ifdef FIXED_POINT
-   int shift = celt_zlog2(MAX32(bandE[i], bandE[i+m->nbEBands]))-13;
-#endif
    left = VSHR32(bandE[i],shift);
    right = VSHR32(bandE[i+m->nbEBands],shift);
    norm = EPSILON + celt_sqrt(EPSILON+MULT16_16(left,left)+MULT16_16(right,right));
-#ifdef FIXED_POINT
-   left = MIN32(left, norm-1);
-   right = MIN32(right, norm-1);
-#endif
    a1 = DIV32_16(SHL32(EXTEND32(left),15),norm);
    a2 = DIV32_16(SHL32(EXTEND32(right),15),norm);
    for (j=0;j<N;j++)
@@ -5429,9 +4653,6 @@ static void stereo_merge(celt_norm * OPUS_RESTRICT X, celt_norm * OPUS_RESTRICT 
    int j;
    opus_val32 xp=0, side=0;
    opus_val32 El, Er;
-#ifdef FIXED_POINT
-   int kl, kr;
-#endif
    opus_val32 t, lgain, rgain;
 
    xp = celt_inner_prod_norm_shift(Y, X, N, arch);
@@ -5447,21 +4668,10 @@ static void stereo_merge(celt_norm * OPUS_RESTRICT X, celt_norm * OPUS_RESTRICT 
       return;
    }
 
-#ifdef FIXED_POINT
-   kl = celt_ilog2(El)>>1;
-   kr = celt_ilog2(Er)>>1;
-#endif
    t = VSHR32(El, (kl<<1)-29);
    lgain = celt_rsqrt_norm32(t);
    t = VSHR32(Er, (kr<<1)-29);
    rgain = celt_rsqrt_norm32(t);
-
-#ifdef FIXED_POINT
-   if (kl < 7)
-      kl = 7;
-   if (kr < 7)
-      kr = 7;
-#endif
 
    for (j=0;j<N;j++)
    {
@@ -5559,10 +4769,6 @@ int spreading_decision(const CELTMode *m, const celt_norm *X, int *average,
    } else {
       decision = SPREAD_NONE;
    }
-#ifdef FUZZING
-   decision = rand()&0x3;
-   *tapset_decision=rand()%3;
-#endif
    return decision;
 }
 
@@ -5677,12 +4883,6 @@ struct band_ctx {
    int theta_round;
    int disable_inv;
    int avoid_split_noise;
-#ifdef ENABLE_QEXT
-   ec_ctx *ext_ec;
-   int extra_bits;
-   opus_int32 ext_total_bits;
-   int extra_bands;
-#endif
 };
 
 struct split_ctx {
@@ -5691,9 +4891,6 @@ struct split_ctx {
    int iside;
    int delta;
    int itheta;
-#ifdef ENABLE_QEXT
-   int itheta_q30;
-#endif
    int qalloc;
 };
 
@@ -5832,30 +5029,6 @@ static void compute_theta(struct band_ctx *ctx, struct split_ctx *sctx,
       }
       celt_assert(itheta>=0);
       itheta = celt_udiv((opus_int32)itheta*16384, qn);
-#ifdef ENABLE_QEXT
-      *ext_b = IMIN(*ext_b, ctx->ext_total_bits - (opus_int32)ec_tell_frac(ctx->ext_ec));
-      if (*ext_b >= 2*N<<BITRES && ctx->ext_total_bits-ec_tell_frac(ctx->ext_ec)-1 > 2<<BITRES) {
-         int extra_bits;
-         int ext_tell = ec_tell_frac(ctx->ext_ec);
-         extra_bits = IMIN(12, IMAX(2, celt_sudiv(*ext_b, (2*N-1)<<BITRES)));
-         if (encode) {
-            itheta_q30 = itheta_q30 - (itheta<<16);
-            itheta_q30 = (itheta_q30*(opus_int64)qn*((1<<extra_bits)-1)+(1<<29))>>30;
-            itheta_q30 += (1<<(extra_bits-1))-1;
-            itheta_q30 = IMAX(0, IMIN((1<<extra_bits)-2, itheta_q30));
-            ec_enc_uint(ctx->ext_ec, itheta_q30, (1<<extra_bits)-1);
-         } else {
-            itheta_q30 = ec_dec_uint(ctx->ext_ec, (1<<extra_bits)-1);
-         }
-         itheta_q30 -= (1<<(extra_bits-1))-1;
-         itheta_q30 = (itheta<<16) + itheta_q30*(opus_int64)(1<<30)/(qn*((1<<extra_bits)-1));
-
-         itheta_q30 = IMAX(0, IMIN(itheta_q30, 1073741824));
-         *ext_b -= ec_tell_frac(ctx->ext_ec) - ext_tell;
-      } else {
-         itheta_q30 = (opus_int32)itheta<<16;
-      }
-#endif
       if (encode && stereo)
       {
          if (itheta==0)
@@ -5917,9 +5090,6 @@ static void compute_theta(struct band_ctx *ctx, struct split_ctx *sctx,
    sctx->iside = iside;
    sctx->delta = delta;
    sctx->itheta = itheta;
-#ifdef ENABLE_QEXT
-   sctx->itheta_q30 = itheta_q30;
-#endif
    sctx->qalloc = qalloc;
 }
 static unsigned quant_band_n1(struct band_ctx *ctx, celt_norm *X, celt_norm *Y,
@@ -6006,27 +5176,8 @@ static unsigned quant_partition(struct band_ctx *ctx, celt_norm *X,
       delta = sctx.delta;
       itheta = sctx.itheta;
       qalloc = sctx.qalloc;
-#ifdef FIXED_POINT
-# ifdef ENABLE_QEXT
-      (void)imid;
-      (void)iside;
-      mid = celt_cos_norm32(sctx.itheta_q30);
-      side = celt_cos_norm32((1<<30)-sctx.itheta_q30);
-# else
-      mid = SHL32(EXTEND32(imid), 16);
-      side = SHL32(EXTEND32(iside), 16);
-# endif
-#else
-# ifdef ENABLE_QEXT
-      (void)imid;
-      (void)iside;
-      mid = celt_cos_norm2(sctx.itheta_q30*(1.f/(1<<30)));
-      side = celt_cos_norm2(1.f-sctx.itheta_q30*(1.f/(1<<30)));
-# else
       mid = (1.f/32768)*imid;
       side = (1.f/32768)*iside;
-# endif
-#endif
 
       if (B0>1 && (itheta&0x3fff))
       {
@@ -6064,17 +5215,6 @@ static unsigned quant_partition(struct band_ctx *ctx, celt_norm *X,
                MULT32_32_Q31(gain,mid), fill ARG_QEXT(ext_b/2));
       }
    } else {
-#ifdef ENABLE_QEXT
-      int extra_bits;
-      int ext_remaining_bits;
-      extra_bits = ext_b/(N-1)>>BITRES;
-      ext_remaining_bits = ctx->ext_total_bits-(opus_int32)ec_tell_frac(ctx->ext_ec);
-      if (ext_remaining_bits < ((extra_bits+1)*(N-1)+N)<<BITRES) {
-         extra_bits = (ext_remaining_bits-(N<<BITRES))/(N-1)>>BITRES;
-         extra_bits = IMAX(extra_bits-1, 0);
-      }
-      extra_bits = IMIN(12, extra_bits);
-#endif
 
       q = bits2pulses(m, i, LM, b);
       curr_bits = pulses2bits(m, i, LM, q);
@@ -6101,19 +5241,6 @@ static unsigned quant_partition(struct band_ctx *ctx, celt_norm *X,
             cm = alg_unquant(X, N, K, spread, B, ec, gain
                              ARG_QEXT(ctx->ext_ec) ARG_QEXT(extra_bits));
          }
-#ifdef ENABLE_QEXT
-      } else if (ext_b > 2*N<<BITRES)
-      {
-         extra_bits = ext_b/(N-1)>>BITRES;
-         ext_remaining_bits = ctx->ext_total_bits-ec_tell_frac(ctx->ext_ec);
-         if (ext_remaining_bits < ((extra_bits+1)*(N-1)+N)<<BITRES) {
-            extra_bits = (ext_remaining_bits-(N<<BITRES))/(N-1)>>BITRES;
-            extra_bits = IMAX(extra_bits-1, 0);
-         }
-         extra_bits = IMIN(14, extra_bits);
-         if (encode) cm = cubic_quant(X, N, extra_bits, B, ctx->ext_ec, gain, ctx->resynth);
-         else cm = cubic_unquant(X, N, extra_bits, B, ctx->ext_ec, gain);
-#endif
       } else {
 
          int j;
@@ -6157,74 +5284,6 @@ static unsigned quant_partition(struct band_ctx *ctx, celt_norm *X,
 
    return cm;
 }
-
-#ifdef ENABLE_QEXT
-static unsigned cubic_quant_partition(struct band_ctx *ctx, celt_norm *X, int N, int b, int B, ec_ctx *ec, int LM, opus_val32 gain, int resynth, int encode)
-{
-   celt_assert(LM>=0);
-   ctx->remaining_bits = ctx->ec->storage*8*8 - ec_tell_frac(ctx->ec);
-   b = IMIN(b, ctx->remaining_bits);
-
-   if (LM==0 || b<=2*N<<BITRES) {
-      int res, ret;
-      b = IMIN(b + ((N-1)<<BITRES)/2, ctx->remaining_bits);
-
-      res = (b-(1<<BITRES)-ctx->m->logN[ctx->i]-(LM<<BITRES)-1)/(N-1)>>BITRES;
-      res = IMIN(14, IMAX(0, res));
-      if (encode) ret = cubic_quant(X, N, res, B, ec, gain, resynth);
-      else ret = cubic_unquant(X, N, res, B, ec, gain);
-      ctx->remaining_bits = ctx->ec->storage*8*8 - ec_tell_frac(ctx->ec);
-      return ret;
-   } else {
-      celt_norm *Y;
-      opus_int32 itheta_q30;
-      opus_val32 g1, g2;
-      opus_int32 theta_res;
-      opus_int32 qtheta;
-      int delta;
-      int b1, b2;
-      int cm;
-      int N0;
-      N0 = N;
-      N >>= 1;
-      Y = X+N;
-      LM -= 1;
-      B = (B+1)>>1;
-      theta_res = IMIN(16, (b>>BITRES)/(N0-1) + 1);
-      if (encode) {
-         itheta_q30 = stereo_itheta(X, Y, 0, N, ctx->arch);
-         qtheta = (itheta_q30+(1<<(29-theta_res)))>>(30-theta_res);
-         ec_enc_uint(ec, qtheta, (1<<theta_res)+1);
-      } else {
-         qtheta = ec_dec_uint(ec, (1<<theta_res)+1);
-      }
-      itheta_q30 = qtheta<<(30-theta_res);
-      b -= theta_res<<BITRES;
-      delta = (N0-1) * 23 * ((itheta_q30>>16)-8192) >> (17-BITRES);
-
-#ifdef FIXED_POINT
-      g1 = celt_cos_norm32(itheta_q30);
-      g2 = celt_cos_norm32((1<<30)-itheta_q30);
-#else
-      g1 = celt_cos_norm2(itheta_q30*(1.f/(1<<30)));
-      g2 = celt_cos_norm2(1.f-itheta_q30*(1.f/(1<<30)));
-#endif
-      if (itheta_q30 == 0) {
-         b1=b;
-         b2=0;
-      } else if (itheta_q30==1073741824) {
-         b1=0;
-         b2=b;
-      } else {
-         b1 = IMIN(b, IMAX(0, (b-delta)/2));
-         b2 = b-b1;
-      }
-      cm  = cubic_quant_partition(ctx, X, N, b1, B, ec, LM, MULT32_32_Q31(gain, g1), resynth, encode);
-      cm |= cubic_quant_partition(ctx, Y, N, b2, B, ec, LM, MULT32_32_Q31(gain, g2), resynth, encode);
-      return cm;
-   }
-}
-#endif
 
 static unsigned quant_band(struct band_ctx *ctx, celt_norm *X,
       int N, int b, int B, celt_norm *lowband,
@@ -6302,11 +5361,6 @@ static unsigned quant_band(struct band_ctx *ctx, celt_norm *X,
          deinterleave_hadamard(lowband, N_B>>recombine, B0<<recombine, longBlocks);
    }
 
-#ifdef ENABLE_QEXT
-   if (ctx->extra_bands && b > (3*N<<BITRES)+(ctx->m->logN[ctx->i]+8+8*LM)) {
-      cm = cubic_quant_partition(ctx, X, N, b, B, ctx->ec, LM, gain, ctx->resynth, encode);
-   } else
-#endif
    {
       cm = quant_partition(ctx, X, N, b, B, lowband, LM, gain, fill ARG_QEXT(ext_b));
    }
@@ -6351,11 +5405,7 @@ static unsigned quant_band(struct band_ctx *ctx, celt_norm *X,
    return cm;
 }
 
-#ifdef FIXED_POINT
-#define MIN_STEREO_ENERGY 2
-#else
 #define MIN_STEREO_ENERGY 1e-10f
-#endif
 
 static unsigned quant_band_stereo(struct band_ctx *ctx, celt_norm *X, celt_norm *Y,
       int N, int b, int B, celt_norm *lowband,
@@ -6398,27 +5448,8 @@ static unsigned quant_band_stereo(struct band_ctx *ctx, celt_norm *X, celt_norm 
    delta = sctx.delta;
    itheta = sctx.itheta;
    qalloc = sctx.qalloc;
-#ifdef FIXED_POINT
-# ifdef ENABLE_QEXT
-   (void)imid;
-   (void)iside;
-   mid = celt_cos_norm32(sctx.itheta_q30);
-   side = celt_cos_norm32((1<<30)-sctx.itheta_q30);
-# else
-   mid = SHL32(EXTEND32(imid), 16);
-   side = SHL32(EXTEND32(iside), 16);
-# endif
-#else
-# ifdef ENABLE_QEXT
-   (void)imid;
-   (void)iside;
-   mid = celt_cos_norm2(sctx.itheta_q30*(1.f/(1<<30)));
-   side = celt_cos_norm2(1.f-sctx.itheta_q30*(1.f/(1<<30)));
-# else
    mid = (1.f/32768)*imid;
    side = (1.f/32768)*iside;
-# endif
-#endif
 
    if (N==2)
    {
@@ -6479,38 +5510,20 @@ static unsigned quant_band_stereo(struct band_ctx *ctx, celt_norm *X, celt_norm 
       rebalance = ctx->remaining_bits;
       if (mbits >= sbits)
       {
-#ifdef ENABLE_QEXT
-         int qext_extra = 0;
-
-         if (cap != NULL && ext_b != 0) qext_extra = IMAX(0, IMIN(ext_b/2, mbits - cap[ctx->i]/2));
-#endif
 
          cm = quant_band(ctx, X, N, mbits, B, lowband, LM, lowband_out, Q31ONE,
                lowband_scratch, fill ARG_QEXT(ext_b/2+qext_extra));
          rebalance = mbits - (rebalance-ctx->remaining_bits);
          if (rebalance > 3<<BITRES && itheta!=0)
             sbits += rebalance - (3<<BITRES);
-#ifdef ENABLE_QEXT
-
-         if (ctx->extra_bands) sbits = IMIN(sbits, ctx->remaining_bits);
-#endif
 
          cm |= quant_band(ctx, Y, N, sbits, B, NULL, LM, NULL, side, NULL, fill>>B ARG_QEXT(ext_b/2-qext_extra));
       } else {
-#ifdef ENABLE_QEXT
-         int qext_extra = 0;
-
-         if (cap != NULL && ext_b != 0) qext_extra = IMAX(0, IMIN(ext_b/2, sbits - cap[ctx->i]/2));
-#endif
 
          cm = quant_band(ctx, Y, N, sbits, B, NULL, LM, NULL, side, NULL, fill>>B ARG_QEXT(ext_b/2+qext_extra));
          rebalance = sbits - (rebalance-ctx->remaining_bits);
          if (rebalance > 3<<BITRES && itheta!=16384)
             mbits += rebalance - (3<<BITRES);
-#ifdef ENABLE_QEXT
-
-         if (ctx->extra_bands) mbits = IMIN(mbits, ctx->remaining_bits);
-#endif
 
          cm |= quant_band(ctx, X, N, mbits, B, lowband, LM, lowband_out, Q31ONE,
                lowband_scratch, fill ARG_QEXT(ext_b/2-qext_extra));
@@ -6581,12 +5594,6 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
    int resynth = !encode || theta_rdo;
 #endif
    struct band_ctx ctx;
-#ifdef ENABLE_QEXT
-   int ext_b;
-   opus_int32 ext_balance=0;
-   opus_int32 ext_tell=0;
-   VARDECL(unsigned char, ext_bytes_save);
-#endif
    SAVE_STACK;
 
    M = 1<<LM;
@@ -6624,13 +5631,6 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
    ctx.disable_inv = disable_inv;
    ctx.resynth = resynth;
    ctx.theta_round = 0;
-#ifdef ENABLE_QEXT
-   ctx.ext_ec = ext_ec;
-   ctx.ext_total_bits = ext_total_bits;
-   ctx.extra_bands = end == NB_QEXT_BANDS || end == 2;
-   if (ctx.extra_bands) theta_rdo = 0;
-   ALLOC(ext_bytes_save, theta_rdo ? QEXT_PACKET_SIZE_CAP : ALLOC_NONE, unsigned char);
-#endif
    ALLOC(bytes_save, theta_rdo ? 1275 : ALLOC_NONE, unsigned char);
 
    ctx.avoid_split_noise = B > 1;
@@ -6663,22 +5663,6 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
          balance -= tell;
       remaining_bits = total_bits-tell-1;
       ctx.remaining_bits = remaining_bits;
-#ifdef ENABLE_QEXT
-      if (i != start) {
-         ext_balance += extra_pulses[i-1] + ext_tell;
-      }
-      ext_tell = ec_tell_frac(ext_ec);
-      ctx.extra_bits = extra_pulses[i];
-      if (i != start)
-         ext_balance -= ext_tell;
-      if (i <= codedBands-1)
-      {
-         opus_int32 ext_curr_balance = celt_sudiv(ext_balance, IMIN(3, codedBands-i));
-         ext_b = IMAX(0, IMIN(16383, IMIN(ext_total_bits-ext_tell,extra_pulses[i]+ext_curr_balance)));
-      } else {
-         ext_b = 0;
-      }
-#endif
       if (i <= codedBands-1)
       {
          curr_balance = celt_sudiv(balance, IMIN(3, codedBands-i));
@@ -6762,19 +5746,11 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
                unsigned cm, cm2;
                int nstart_bytes, nend_bytes, save_bytes;
                unsigned char *bytes_buf;
-#ifdef ENABLE_QEXT
-               ec_ctx ext_ec_save, ext_ec_save2;
-               unsigned char *ext_bytes_buf;
-               int ext_nstart_bytes, ext_nend_bytes, ext_save_bytes;
-#endif
                opus_val16 w[2];
                compute_channel_weights(bandE[i], bandE[i+m->nbEBands], w);
 
                cm = x_cm|y_cm;
                ec_save = *ec;
-#ifdef ENABLE_QEXT
-               ext_ec_save = *ext_ec;
-#endif
                ctx_save = ctx;
                OPUS_COPY(X_save, X, N);
                OPUS_COPY(Y_save, Y, N);
@@ -6787,9 +5763,6 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
 
                cm2 = x_cm;
                ec_save2 = *ec;
-#ifdef ENABLE_QEXT
-               ext_ec_save2 = *ext_ec;
-#endif
                ctx_save2 = ctx;
                OPUS_COPY(X_save2, X, N);
                OPUS_COPY(Y_save2, Y, N);
@@ -6800,18 +5773,8 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
                bytes_buf = ec_save.buf+nstart_bytes;
                save_bytes = nend_bytes-nstart_bytes;
                OPUS_COPY(bytes_save, bytes_buf, save_bytes);
-#ifdef ENABLE_QEXT
-               ext_nstart_bytes = ext_ec_save.offs;
-               ext_nend_bytes = ext_ec_save.storage;
-               ext_bytes_buf = ext_ec_save.buf!=NULL ? ext_ec_save.buf+ext_nstart_bytes : NULL;
-               ext_save_bytes = ext_nend_bytes-ext_nstart_bytes;
-               if (ext_save_bytes) OPUS_COPY(ext_bytes_save, ext_bytes_buf, ext_save_bytes);
-#endif
 
                *ec = ec_save;
-#ifdef ENABLE_QEXT
-               *ext_ec = ext_ec_save;
-#endif
                ctx = ctx_save;
                OPUS_COPY(X, X_save, N);
                OPUS_COPY(Y, Y_save, N);
@@ -6828,18 +5791,12 @@ void quant_all_bands(int encode, const CELTMode *m, int start, int end,
                if (dist0 >= dist1) {
                   x_cm = cm2;
                   *ec = ec_save2;
-#ifdef ENABLE_QEXT
-                  *ext_ec = ext_ec_save2;
-#endif
                   ctx = ctx_save2;
                   OPUS_COPY(X, X_save2, N);
                   OPUS_COPY(Y, Y_save2, N);
                   if (!last)
                      OPUS_COPY(norm+M*eBands[i]-norm_offset, norm_save2, N);
                   OPUS_COPY(bytes_buf, bytes_save, save_bytes);
-#ifdef ENABLE_QEXT
-                  if (ext_save_bytes) OPUS_COPY(ext_bytes_buf, ext_bytes_save, ext_save_bytes);
-#endif
                }
             } else {
                ctx.theta_round = 0;
@@ -6928,10 +5885,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -7092,7 +6045,6 @@ static OPUS_INLINE opus_int32 float2int(float x) {return _mm_cvt_ss2si(_mm_set_s
         #define float2int(flt) ((int)(floor(.5+flt)))
 #endif
 
-#ifndef DISABLE_FLOAT_API
 static OPUS_INLINE opus_int16 FLOAT2INT16(float x)
 {
    x = x*CELT_SIG_SCALE;
@@ -7108,26 +6060,12 @@ static OPUS_INLINE opus_int32 FLOAT2INT24(float x)
    x = MIN32(x, 16777216);
    return float2int(x);
 }
-#ifdef FIXED_POINT
-static OPUS_INLINE opus_int32 FLOAT2SIG(float x)
-{
-   x = x*((opus_int32)32768<<SIG_SHIFT);
-   x = MAX32(x, -(65536<<SIG_SHIFT));
-   x = MIN32(x, 65536<<SIG_SHIFT);
-   return float2int(x);
-}
-#endif
-#endif
 
 #endif
 #include <stdarg.h>
 
 #ifndef CELT_LPC_H
 #define CELT_LPC_H
-
-#if defined(OPUS_X86_MAY_HAVE_SSE4_1)
-#include "x86/celt_lpc_sse.h"
-#endif
 
 #define CELT_LPC_ORDER 24
 
@@ -7163,18 +6101,11 @@ int _celt_autocorr(const opus_val16 *x, opus_val32 *ac,
 #define PACKAGE_VERSION "unknown"
 #endif
 
-#if defined(FIXED_POINT) && defined(__mips)
-#include "mips/celt_mipsr1.h"
-#endif
-
 int resampling_factor(opus_int32 rate)
 {
    int ret;
    switch (rate)
    {
-#ifdef ENABLE_QEXT
-   case 96000:
-#endif
    case 48000:
       ret = 1;
       break;
@@ -7191,9 +6122,7 @@ int resampling_factor(opus_int32 rate)
       ret = 6;
       break;
    default:
-#ifndef CUSTOM_MODES
       celt_assert(0);
-#endif
       ret = 0;
       break;
    }
@@ -7202,71 +6131,6 @@ int resampling_factor(opus_int32 rate)
 
 #if !defined(OVERRIDE_COMB_FILTER_CONST) || defined(NON_STATIC_COMB_FILTER_CONST_C)
 
-#ifdef OPUS_ARM_ASM
-#ifndef NON_STATIC_COMB_FILTER_CONST_C
-static
-#endif
-void comb_filter_const_c(opus_val32 *y, opus_val32 *x, int T, int N,
-      celt_coef g10, celt_coef g11, celt_coef g12)
-{
-   opus_val32 x0, x1, x2, x3, x4;
-   int i;
-   x4 = SHL32(x[-T-2], 1);
-   x3 = SHL32(x[-T-1], 1);
-   x2 = SHL32(x[-T], 1);
-   x1 = SHL32(x[-T+1], 1);
-   for (i=0;i<N-4;i+=5)
-   {
-      opus_val32 t;
-      x0=SHL32(x[i-T+2],1);
-      t = MAC_COEF_32_ARM(x[i], g10, x2);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x1,x3));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x0,x4));
-      t = SATURATE(t, SIG_SAT);
-      y[i] = t;
-      x4=SHL32(x[i-T+3],1);
-      t = MAC_COEF_32_ARM(x[i+1], g10, x1);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x0,x2));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x4,x3));
-      t = SATURATE(t, SIG_SAT);
-      y[i+1] = t;
-      x3=SHL32(x[i-T+4],1);
-      t = MAC_COEF_32_ARM(x[i+2], g10, x0);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x4,x1));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x3,x2));
-      t = SATURATE(t, SIG_SAT);
-      y[i+2] = t;
-      x2=SHL32(x[i-T+5],1);
-      t = MAC_COEF_32_ARM(x[i+3], g10, x4);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x3,x0));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x2,x1));
-      t = SATURATE(t, SIG_SAT);
-      y[i+3] = t;
-      x1=SHL32(x[i-T+6],1);
-      t = MAC_COEF_32_ARM(x[i+4], g10, x3);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x2,x4));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x1,x0));
-      t = SATURATE(t, SIG_SAT);
-      y[i+4] = t;
-   }
-#ifdef CUSTOM_MODES
-   for (;i<N;i++)
-   {
-      opus_val32 t;
-      x0=SHL32(x[i-T+2],1);
-      t = MAC_COEF_32_ARM(x[i], g10, x2);
-      t = MAC_COEF_32_ARM(t, g11, ADD32(x1,x3));
-      t = MAC_COEF_32_ARM(t, g12, ADD32(x0,x4));
-      t = SATURATE(t, SIG_SAT);
-      y[i] = t;
-      x4=x3;
-      x3=x2;
-      x2=x1;
-      x1=x0;
-   }
-#endif
-}
-#else
 #ifndef NON_STATIC_COMB_FILTER_CONST_C
 static
 #endif
@@ -7286,10 +6150,6 @@ void comb_filter_const_c(opus_val32 *y, opus_val32 *x, int T, int N,
                + MULT_COEF_32(g10,x2)
                + MULT_COEF_32(g11,ADD32(x1,x3))
                + MULT_COEF_32(g12,ADD32(x0,x4));
-#ifdef FIXED_POINT
-
-      y[i] = SUB32(y[i], 1);
-#endif
       y[i] = SATURATE(y[i], SIG_SAT);
       x4=x3;
       x3=x2;
@@ -7297,44 +6157,6 @@ void comb_filter_const_c(opus_val32 *y, opus_val32 *x, int T, int N,
       x1=x0;
    }
 
-}
-#endif
-#endif
-
-#ifdef ENABLE_QEXT
-void comb_filter_qext(opus_val32 *y, opus_val32 *x, int T0, int T1, int N,
-      opus_val16 g0, opus_val16 g1, int tapset0, int tapset1,
-      const celt_coef *window, int overlap, int arch)
-{
-   VARDECL(opus_val32, mem_buf);
-   VARDECL(opus_val32, buf);
-   celt_coef new_window[120];
-   int s;
-   int i;
-   int N2;
-   int overlap2;
-   SAVE_STACK;
-
-   ALLOC(mem_buf, COMBFILTER_MAXPERIOD+960, opus_val32);
-   ALLOC(buf, COMBFILTER_MAXPERIOD+960, opus_val32);
-   N2 = N/2;
-   overlap2=overlap/2;
-
-   for (s=0;s<2;s++) {
-      opus_val32 *yptr;
-      for (i=0;i<overlap2;i++) new_window[i] = window[2*i+s];
-      for (i=0;i<COMBFILTER_MAXPERIOD+N2;i++) mem_buf[i] = x[2*i+s-2*COMBFILTER_MAXPERIOD];
-      if (x==y) {
-         yptr = mem_buf+COMBFILTER_MAXPERIOD;
-      } else {
-         for (i=0;i<N2;i++) buf[i] = y[2*i+s];
-         yptr = buf;
-      }
-      comb_filter(yptr, mem_buf+COMBFILTER_MAXPERIOD, T0, T1, N2, g0, g1, tapset0, tapset1, new_window, overlap2, arch);
-      for (i=0;i<N2;i++) y[2*i+s] = yptr[i];
-   }
-   RESTORE_STACK;
-   return;
 }
 #endif
 
@@ -7351,12 +6173,6 @@ void comb_filter(opus_val32 *y, opus_val32 *x, int T0, int T1, int N,
          {QCONST16(0.3066406250f, 15), QCONST16(0.2170410156f, 15), QCONST16(0.1296386719f, 15)},
          {QCONST16(0.4638671875f, 15), QCONST16(0.2680664062f, 15), QCONST16(0.f, 15)},
          {QCONST16(0.7998046875f, 15), QCONST16(0.1000976562f, 15), QCONST16(0.f, 15)}};
-#ifdef ENABLE_QEXT
-   if (overlap==240) {
-      comb_filter_qext(y, x, T0, T1, N, g0, g1, tapset0, tapset1, window, overlap, arch);
-      return;
-   }
-#endif
    if (g0==0 && g1==0)
    {
 
@@ -7392,10 +6208,6 @@ void comb_filter(opus_val32 *y, opus_val32 *x, int T0, int T1, int N,
                + MULT_COEF_32(MULT_COEF(f,g10),x2)
                + MULT_COEF_32(MULT_COEF(f,g11),ADD32(x1,x3))
                + MULT_COEF_32(MULT_COEF(f,g12),ADD32(x0,x4));
-#ifdef FIXED_POINT
-
-      y[i] = SUB32(y[i], 3);
-#endif
       y[i] = SATURATE(y[i], SIG_SAT);
       x4=x3;
       x3=x2;
@@ -7456,12 +6268,6 @@ const char *opus_get_version_string(void)
 {
     return "libopus " PACKAGE_VERSION
 
-#ifdef FIXED_POINT
-          "-fixed"
-#endif
-#ifdef FUZZING
-          "-fuzzing"
-#endif
           ;
 }
 
@@ -7525,10 +6331,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -7617,11 +6419,6 @@ static OPUS_INLINE opus_int32 celt_sudiv(opus_int32 n, opus_int32 d) {
 #endif
 #include <stdarg.h>
 
-#ifdef ENABLE_DEEP_PLC
-#include "lpcnet.h"
-#include "lpcnet_private.h"
-#endif
-
 #define PLC_PITCH_LAG_MAX (720)
 
 #define PLC_PITCH_LAG_MIN (100)
@@ -7650,9 +6447,6 @@ struct OpusCustomDecoder {
    int disable_inv;
    int complexity;
    int arch;
-#ifdef ENABLE_QEXT
-   int qext_scale;
-#endif
 
 #define DECODER_RESET_START rng
 
@@ -7673,21 +6467,9 @@ struct OpusCustomDecoder {
 
    celt_sig preemph_memD[2];
 
-#ifdef ENABLE_DEEP_PLC
-   opus_int16 plc_pcm[PLC_UPDATE_SAMPLES];
-   int plc_fill;
-   float plc_preemphasis_mem;
-#endif
-
-#ifdef ENABLE_QEXT
-   celt_glog qext_oldBandE[2*NB_QEXT_BANDS];
-#endif
-
    celt_sig _decode_mem[1];
 
 };
-
-#if defined(ENABLE_HARDENING) || defined(ENABLE_ASSERTIONS)
 
 void validate_celt_decoder(CELTDecoder *st)
 {
@@ -7708,10 +6490,8 @@ void validate_celt_decoder(CELTDecoder *st)
    celt_assert(st->arch >= 0);
    celt_assert(st->arch <= OPUS_ARCHMASK);
 #endif
-#ifndef ENABLE_QEXT
    celt_assert(st->last_pitch_index <= PLC_PITCH_LAG_MAX);
    celt_assert(st->last_pitch_index >= PLC_PITCH_LAG_MIN || st->last_pitch_index == 0);
-#endif
    celt_assert(st->postfilter_period < MAX_PERIOD);
    celt_assert(st->postfilter_period >= COMBFILTER_MINPERIOD || st->postfilter_period == 0);
    celt_assert(st->postfilter_period_old < MAX_PERIOD);
@@ -7721,27 +6501,16 @@ void validate_celt_decoder(CELTDecoder *st)
    celt_assert(st->postfilter_tapset_old <= 2);
    celt_assert(st->postfilter_tapset_old >= 0);
 }
-#endif
 
 int celt_decoder_get_size(int channels)
 {
-#ifdef ENABLE_QEXT
-   const CELTMode *mode = opus_custom_mode_create(96000, 960, NULL);
-#else
    const CELTMode *mode = opus_custom_mode_create(48000, 960, NULL);
-#endif
    return opus_custom_decoder_get_size(mode, channels);
 }
 
 OPUS_CUSTOM_NOSTATIC int opus_custom_decoder_get_size(const CELTMode *mode, int channels)
 {
    int size;
-#ifdef ENABLE_QEXT
-   int qext_scale;
-   if (mode->Fs == 96000 && (mode->shortMdctSize==240 || mode->shortMdctSize==180)) {
-      qext_scale = 2;
-   } else qext_scale = 1;
-#endif
    size = sizeof(struct CELTDecoder)
             + (channels*(QEXT_SCALE(DECODE_BUFFER_SIZE)+mode->overlap)-1)*sizeof(celt_sig)
             + 4*2*mode->nbEBands*sizeof(celt_glog)
@@ -7769,11 +6538,6 @@ CELTDecoder *opus_custom_decoder_create(const CELTMode *mode, int channels, int 
 int celt_decoder_init(CELTDecoder *st, opus_int32 sampling_rate, int channels)
 {
    int ret;
-#ifdef ENABLE_QEXT
-   if (sampling_rate == 96000) {
-      return opus_custom_decoder_init(st, opus_custom_mode_create(96000, 960, NULL), channels);
-   }
-#endif
    ret = opus_custom_decoder_init(st, opus_custom_mode_create(48000, 960, NULL), channels);
    if (ret != OPUS_OK)
       return ret;
@@ -7808,11 +6572,6 @@ OPUS_CUSTOM_NOSTATIC int opus_custom_decoder_init(CELTDecoder *st, const CELTMod
    st->disable_inv = 0;
 #endif
    st->arch = opus_select_arch();
-
-#ifdef ENABLE_QEXT
-   if (st->mode->Fs == 96000 && (mode->shortMdctSize==240 || mode->shortMdctSize==180)) st->qext_scale = 2;
-   else st->qext_scale = 1;
-#endif
 
    opus_custom_decoder_ctl(st, OPUS_RESET_STATE);
 
@@ -7974,9 +6733,6 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
    N = mode->shortMdctSize<<LM;
    ALLOC(freq, N, celt_sig);
    M = 1<<LM;
-#ifdef ENABLE_QEXT
-   if (mode->Fs != 96000) qext_end=2;
-#endif
 
    if (isTransient)
    {
@@ -7995,11 +6751,6 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
       celt_sig *freq2;
       denormalise_bands(mode, X, freq, oldBandE, start, effEnd, M,
             downsample, silence);
-#ifdef ENABLE_QEXT
-      if (qext_mode)
-         denormalise_bands(qext_mode, X, freq, qext_bandLogE, 0, qext_end, M,
-                        downsample, silence);
-#endif
 
       freq2 = out_syn[1]+overlap/2;
       OPUS_COPY(freq2, freq, N);
@@ -8017,15 +6768,6 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
 
       denormalise_bands(mode, X+N, freq2, oldBandE+nbEBands, start, effEnd, M,
             downsample, silence);
-#ifdef ENABLE_QEXT
-      if (qext_mode)
-      {
-         denormalise_bands(qext_mode, X, freq, qext_bandLogE, 0, qext_end, M,
-                        downsample, silence);
-         denormalise_bands(qext_mode, X+N, freq2, qext_bandLogE+NB_QEXT_BANDS, 0, qext_end, M,
-                        downsample, silence);
-      }
-#endif
       for (i=0;i<N;i++)
          freq[i] = ADD32(HALF32(freq[i]), HALF32(freq2[i]));
       for (b=0;b<B;b++)
@@ -8035,11 +6777,6 @@ void celt_synthesis(const CELTMode *mode, celt_norm *X, celt_sig * out_syn[],
       c=0; do {
          denormalise_bands(mode, X+c*N, freq, oldBandE+c*nbEBands, start, effEnd, M,
                downsample, silence);
-#ifdef ENABLE_QEXT
-         if (qext_mode)
-            denormalise_bands(qext_mode, X+c*N, freq, qext_bandLogE+c*NB_QEXT_BANDS, 0, qext_end, M,
-                           downsample, silence);
-#endif
          for (b=0;b<B;b++)
             clt_mdct_backward(&mode->mdct, &freq[b], out_syn[c]+NB*b, mode->window, overlap, shift, B, arch);
       } while (++c<CC);
@@ -8094,16 +6831,9 @@ static void tf_decode(int start, int end, int isTransient, int *tf_res, int LM, 
 static int celt_plc_pitch_search(CELTDecoder *st, celt_sig *decode_mem[2], int C, int arch)
 {
    int pitch_index;
-#ifdef ENABLE_QEXT
-   int qext_scale;
-#endif
    VARDECL( opus_val16, lp_pitch_buf );
    SAVE_STACK;
-#ifdef ENABLE_QEXT
-   qext_scale = st->qext_scale;
-#else
    (void)st;
-#endif
    ALLOC( lp_pitch_buf, DECODE_BUFFER_SIZE>>1, opus_val16 );
    pitch_downsample(decode_mem, lp_pitch_buf,
          DECODE_BUFFER_SIZE>>1, C, QEXT_SCALE(2), arch);
@@ -8124,14 +6854,8 @@ static void prefilter_and_fold(CELTDecoder * OPUS_RESTRICT st, int N)
    celt_sig *decode_mem[2];
    const OpusCustomMode *mode;
    int decode_buffer_size;
-#ifdef ENABLE_QEXT
-   int qext_scale;
-#endif
    VARDECL(opus_val32, etmp);
    SAVE_STACK
-#ifdef ENABLE_QEXT
-   qext_scale = st->qext_scale;
-#endif
    decode_buffer_size = QEXT_SCALE(DECODE_BUFFER_SIZE);
    mode = st->mode;
    overlap = st->overlap;
@@ -8158,60 +6882,7 @@ static void prefilter_and_fold(CELTDecoder * OPUS_RESTRICT st, int N)
    RESTORE_STACK;
 }
 
-#ifdef ENABLE_DEEP_PLC
-
-#define SINC_ORDER 48
-
-static const float sinc_filter[SINC_ORDER+1] = {
-    4.2931e-05f, -0.000190293f, -0.000816132f, -0.000637162f, 0.00141662f, 0.00354764f, 0.00184368f, -0.00428274f,
-    -0.00856105f, -0.0034003f, 0.00930201f, 0.0159616f, 0.00489785f, -0.0169649f, -0.0259484f, -0.00596856f,
-    0.0286551f, 0.0405872f, 0.00649994f, -0.0509284f, -0.0716655f, -0.00665212f,  0.134336f,  0.278927f,
-    0.339995f,  0.278927f,  0.134336f, -0.00665212f, -0.0716655f, -0.0509284f, 0.00649994f, 0.0405872f,
-    0.0286551f, -0.00596856f, -0.0259484f, -0.0169649f, 0.00489785f, 0.0159616f, 0.00930201f, -0.0034003f,
-    -0.00856105f, -0.00428274f, 0.00184368f, 0.00354764f, 0.00141662f, -0.000637162f, -0.000816132f, -0.000190293f,
-    4.2931e-05f
-};
-
-void update_plc_state(LPCNetPLCState *lpcnet, celt_sig *decode_mem[2], float *plc_preemphasis_mem, int CC)
-{
-   int i;
-   int tmp_read_post, tmp_fec_skip;
-   int offset;
-   celt_sig buf48k[DECODE_BUFFER_SIZE];
-   opus_int16 buf16k[PLC_UPDATE_SAMPLES];
-   if (CC == 1) OPUS_COPY(buf48k, decode_mem[0], DECODE_BUFFER_SIZE);
-   else {
-      for (i=0;i<DECODE_BUFFER_SIZE;i++) {
-         buf48k[i] = .5*(decode_mem[0][i] + decode_mem[1][i]);
-      }
-   }
-
-   for (i=1;i<DECODE_BUFFER_SIZE;i++) buf48k[i] += PREEMPHASIS*buf48k[i-1];
-   *plc_preemphasis_mem = buf48k[DECODE_BUFFER_SIZE-1];
-   offset = DECODE_BUFFER_SIZE-SINC_ORDER-1 - 3*(PLC_UPDATE_SAMPLES-1);
-   celt_assert(3*(PLC_UPDATE_SAMPLES-1) + SINC_ORDER + offset == DECODE_BUFFER_SIZE-1);
-   for (i=0;i<PLC_UPDATE_SAMPLES;i++) {
-      int j;
-      float sum = 0;
-      for (j=0;j<SINC_ORDER+1;j++) {
-         sum += buf48k[3*i + j + offset]*sinc_filter[j];
-      }
-      buf16k[i] = float2int(MIN32(32767.f, MAX32(-32767.f, sum)));
-   }
-   tmp_read_post = lpcnet->fec_read_pos;
-   tmp_fec_skip = lpcnet->fec_skip;
-   for (i=0;i<PLC_UPDATE_FRAMES;i++) {
-      lpcnet_plc_update(lpcnet, &buf16k[FRAME_SIZE*i]);
-   }
-   lpcnet->fec_read_pos = tmp_read_post;
-   lpcnet->fec_skip = tmp_fec_skip;
-}
-#endif
-
 static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
-#ifdef ENABLE_DEEP_PLC
-      ,LPCNetPLCState *lpcnet
-#endif
       )
 {
    int c;
@@ -8230,13 +6901,7 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
    const opus_int16 *eBands;
    int decode_buffer_size;
    int max_period;
-#ifdef ENABLE_QEXT
-   int qext_scale;
-#endif
    SAVE_STACK;
-#ifdef ENABLE_QEXT
-   qext_scale = st->qext_scale;
-#endif
    decode_buffer_size = QEXT_SCALE(DECODE_BUFFER_SIZE);
    max_period = QEXT_SCALE(MAX_PERIOD);
    mode = st->mode;
@@ -8259,17 +6924,6 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
    curr_frame_type = FRAME_PLC_PERIODIC;
    if (st->plc_duration >= 40 || start != 0 || st->skip_plc)
       curr_frame_type = FRAME_PLC_NOISE;
-#ifdef ENABLE_DEEP_PLC
-   if (start == 0 && lpcnet != NULL && st->mode->Fs != 96000 && lpcnet->loaded)
-   {
-      if (st->complexity >= 5 && st->plc_duration < 80 && !st->skip_plc)
-         curr_frame_type = FRAME_PLC_NEURAL;
-#ifdef ENABLE_DRED
-      if (lpcnet->fec_fill_pos > lpcnet->fec_read_pos)
-         curr_frame_type = FRAME_DRED;
-#endif
-   }
-#endif
 
    if (curr_frame_type == FRAME_PLC_NOISE)
    {
@@ -8360,9 +7014,6 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
          pitch_index = st->last_pitch_index;
          fade = QCONST16(.8f,15);
       }
-#ifdef ENABLE_DEEP_PLC
-      if (curr_neural && !last_neural) update_plc_state(lpcnet, decode_mem, &st->plc_preemphasis_mem, C);
-#endif
 
       exc_length = IMIN(2*pitch_index, max_period);
 
@@ -8390,37 +7041,14 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
             _celt_autocorr(exc, ac, window, overlap,
                    CELT_LPC_ORDER, max_period, st->arch);
 
-#ifdef FIXED_POINT
-            ac[0] += SHR32(ac[0],13);
-#else
             ac[0] *= 1.0001f;
-#endif
 
             for (i=1;i<=CELT_LPC_ORDER;i++)
             {
 
-#ifdef FIXED_POINT
-               ac[i] -= MULT16_32_Q15(2*i*i, ac[i]);
-#else
                ac[i] -= ac[i]*(0.008f*0.008f)*i*i;
-#endif
             }
             _celt_lpc(lpc+c*CELT_LPC_ORDER, ac, CELT_LPC_ORDER);
-#ifdef FIXED_POINT
-
-         while (1) {
-            opus_val16 tmp=Q15ONE;
-            opus_val32 sum=QCONST16(1., SIG_SHIFT);
-            for (i=0;i<CELT_LPC_ORDER;i++)
-               sum += ABS16(lpc[c*CELT_LPC_ORDER+i]);
-            if (sum < 65535) break;
-            for (i=0;i<CELT_LPC_ORDER;i++)
-            {
-               tmp = MULT16_16_Q15(QCONST16(.99f,15), tmp);
-               lpc[c*CELT_LPC_ORDER+i] = MULT16_16_Q15(lpc[c*CELT_LPC_ORDER+i], tmp);
-            }
-         }
-#endif
          }
 
          {
@@ -8433,12 +7061,6 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
          {
             opus_val32 E1=1, E2=1;
             int decay_length;
-#ifdef FIXED_POINT
-            int shift = IMAX(0,2*celt_zlog2(celt_maxabs16(&exc[max_period-exc_length], exc_length))-20);
-#ifdef ENABLE_QEXT
-            if (st->qext_scale==2) shift++;
-#endif
-#endif
             decay_length = exc_length>>1;
             for (i=0;i<decay_length;i++)
             {
@@ -8484,10 +7106,6 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
             celt_iir(buf+decode_buffer_size-N, lpc+c*CELT_LPC_ORDER,
                   buf+decode_buffer_size-N, extrapolation_len, CELT_LPC_ORDER,
                   lpc_mem, st->arch);
-#ifdef FIXED_POINT
-            for (i=0; i < extrapolation_len; i++)
-               buf[decode_buffer_size-N+i] = SATURATE(buf[decode_buffer_size-N+i], SIG_SAT);
-#endif
          }
 
          {
@@ -8498,12 +7116,7 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
                S2 += SHR32(MULT16_16(tmp, tmp), 11);
             }
 
-#ifdef FIXED_POINT
-            if (!(S1 > SHR32(S2,2)))
-#else
-
             if (!(S1 > 0.2f*S2))
-#endif
             {
                for (i=0;i<extrapolation_len;i++)
                   buf[decode_buffer_size-N+i] = 0;
@@ -8527,88 +7140,17 @@ static void celt_decode_lost(CELTDecoder * OPUS_RESTRICT st, int N, int LM
 
       } while (++c<C);
 
-#ifdef ENABLE_DEEP_PLC
-      if (curr_neural) {
-         float overlap_mem;
-         int samples_needed16k;
-         celt_sig *buf;
-         VARDECL(float, buf_copy);
-         buf = decode_mem[0];
-         ALLOC(buf_copy, C*overlap, float);
-         c=0; do {
-            OPUS_COPY(buf_copy+c*overlap, &decode_mem[c][decode_buffer_size-N], overlap);
-         } while (++c<C);
-
-         samples_needed16k = (N+SINC_ORDER+overlap)/3;
-         if (!last_neural) {
-            st->plc_fill = 0;
-         }
-         while (st->plc_fill < samples_needed16k) {
-            lpcnet_plc_conceal(lpcnet, &st->plc_pcm[st->plc_fill]);
-            st->plc_fill += FRAME_SIZE;
-         }
-
-         for (i=0;i<(N+overlap)/3;i++) {
-            int j;
-            float sum;
-            for (sum=0, j=0;j<17;j++) sum += 3*st->plc_pcm[i+j]*sinc_filter[3*j];
-            buf[decode_buffer_size-N+3*i] = sum;
-            for (sum=0, j=0;j<16;j++) sum += 3*st->plc_pcm[i+j+1]*sinc_filter[3*j+2];
-            buf[decode_buffer_size-N+3*i+1] = sum;
-            for (sum=0, j=0;j<16;j++) sum += 3*st->plc_pcm[i+j+1]*sinc_filter[3*j+1];
-            buf[decode_buffer_size-N+3*i+2] = sum;
-         }
-         OPUS_MOVE(st->plc_pcm, &st->plc_pcm[N/3], st->plc_fill-N/3);
-         st->plc_fill -= N/3;
-         for (i=0;i<N;i++) {
-            float tmp = buf[decode_buffer_size-N+i];
-            buf[decode_buffer_size-N+i] -= PREEMPHASIS*st->plc_preemphasis_mem;
-            st->plc_preemphasis_mem = tmp;
-         }
-         overlap_mem = st->plc_preemphasis_mem;
-         for (i=0;i<overlap;i++) {
-            float tmp = buf[decode_buffer_size+i];
-            buf[decode_buffer_size+i] -= PREEMPHASIS*overlap_mem;
-            overlap_mem = tmp;
-         }
-
-         if (C==2) OPUS_COPY(decode_mem[1], decode_mem[0], decode_buffer_size+overlap);
-         c=0; do {
-
-            if (!last_neural) {
-               for (i=0;i<overlap;i++) decode_mem[c][decode_buffer_size-N+i] = (1-window[i])*buf_copy[c*overlap+i] + (window[i])*decode_mem[c][decode_buffer_size-N+i];
-            }
-         } while (++c<C);
-      }
-#endif
       st->prefilter_and_fold = 1;
    }
 
    st->loss_duration = IMIN(10000, loss_duration+(1<<LM));
    st->plc_duration = IMIN(10000, st->plc_duration+(1<<LM));
-#ifdef ENABLE_DRED
-   if (curr_frame_type == FRAME_DRED) {
-      st->plc_duration = 0;
-      st->skip_plc = 0;
-   }
-#endif
    st->last_frame_type = curr_frame_type;
    RESTORE_STACK;
 }
 
-#ifdef ENABLE_QEXT
-static void decode_qext_stereo_params(ec_dec *ec, int qext_end, int *qext_intensity, int *qext_dual_stereo) {
-   *qext_intensity = ec_dec_uint(ec, qext_end+1);
-   if (*qext_intensity != 0) *qext_dual_stereo = ec_dec_bit_logp(ec, 1);
-   else *qext_dual_stereo = 0;
-}
-#endif
-
 int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data,
       int len, opus_res * OPUS_RESTRICT pcm, int frame_size, ec_dec *dec, int accum
-#ifdef ENABLE_DEEP_PLC
-      ,LPCNetPLCState *lpcnet
-#endif
       ARG_QEXT(const unsigned char *qext_payload) ARG_QEXT(int qext_payload_len)
       )
 {
@@ -8657,25 +7199,8 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    const opus_int16 *eBands;
    celt_glog max_background_increase;
    int decode_buffer_size;
-#ifdef ENABLE_QEXT
-   opus_int32 qext_bits;
-   ec_dec ext_dec;
-   int qext_bytes=0;
-   int qext_end=0;
-   int qext_intensity=0;
-   int qext_dual_stereo=0;
-   VARDECL(int, extra_quant);
-   VARDECL(int, extra_pulses);
-   const CELTMode *qext_mode = NULL;
-   CELTMode qext_mode_struct;
-   int qext_scale;
-#else
 # define qext_bytes 0
-#endif
    ALLOC_STACK;
-#ifdef ENABLE_QEXT
-   qext_scale = st->qext_scale;
-#endif
    decode_buffer_size = QEXT_SCALE(DECODE_BUFFER_SIZE);
 
    VALIDATE_CELT_DECODER(st);
@@ -8692,22 +7217,12 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    oldLogE2 = oldLogE + 2*nbEBands;
    backgroundLogE = oldLogE2 + 2*nbEBands;
 
-#ifdef ENABLE_QEXT
-   if (qext_payload) {
-      ec_dec_init(&ext_dec, (unsigned char*)qext_payload, qext_payload_len);
-      qext_bytes = qext_payload_len;
-   } else {
-      ec_dec_init(&ext_dec, NULL, 0);
-   }
-#endif
 #if defined(CUSTOM_MODES) || defined(ENABLE_OPUS_CUSTOM_API)
    if (st->signalling && data!=NULL)
    {
       int data0=data[0];
 
-# ifndef ENABLE_QEXT
       if (mode->Fs==48000 && mode->shortMdctSize==120)
-# endif
       {
          data0 = fromOpus(data0);
          if (data0<0)
@@ -8738,12 +7253,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
             } while (p==255);
             padding--;
             if (len <= 0 || padding<0) return OPUS_INVALID_PACKET;
-#ifdef ENABLE_QEXT
-            qext_bytes = padding;
-            if (data[len] != QEXT_EXTENSION_ID<<1)
-               qext_bytes=0;
-            ec_dec_init(&ext_dec, (unsigned char*)data+len+1, qext_bytes);
-#endif
          }
       } else
       {
@@ -8784,20 +7293,11 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    if (data == NULL || len<=1)
    {
       celt_decode_lost(st, N, LM
-#ifdef ENABLE_DEEP_PLC
-      , lpcnet
-#endif
                       );
       deemphasis(out_syn, pcm, N, CC, st->downsample, mode->preemph, st->preemph_memD, accum);
       RESTORE_STACK;
       return frame_size/st->downsample;
    }
-#ifdef ENABLE_DEEP_PLC
-   else {
-
-      if (lpcnet) lpcnet->blend = 0;
-   }
-#endif
 
    if (st->loss_duration == 0) st->skip_plc = 0;
 
@@ -8958,29 +7458,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
 
    ALLOC(X, C*N, celt_norm);
 
-#ifdef ENABLE_QEXT
-   if (qext_bytes && end == nbEBands &&
-         ((mode->Fs == 48000 && (mode->shortMdctSize==120 || mode->shortMdctSize==90))
-       || (mode->Fs == 96000 && (mode->shortMdctSize==240 || mode->shortMdctSize==180)))) {
-      int qext_intra_ener;
-      compute_qext_mode(&qext_mode_struct, mode);
-      qext_mode = &qext_mode_struct;
-      qext_end = ec_dec_bit_logp(&ext_dec, 1) ? NB_QEXT_BANDS : 2;
-      if (C==2) decode_qext_stereo_params(&ext_dec, qext_end, &qext_intensity, &qext_dual_stereo);
-      qext_intra_ener = ec_tell(&ext_dec)+3<=qext_bytes*8 ? ec_dec_bit_logp(&ext_dec, 3) : 0;
-      unquant_coarse_energy(qext_mode, 0, qext_end, st->qext_oldBandE,
-            qext_intra_ener, &ext_dec, C, LM);
-   }
-   ALLOC(extra_quant, nbEBands+NB_QEXT_BANDS, int);
-   ALLOC(extra_pulses, nbEBands+NB_QEXT_BANDS, int);
-   qext_bits = ((opus_int32)qext_bytes*8<<BITRES) - (opus_int32)ec_tell_frac(dec) - 1;
-   clt_compute_extra_allocation(mode, qext_mode, start, end, qext_end, NULL, NULL,
-         qext_bits, extra_pulses, extra_quant, C, LM, &ext_dec, 0, 0, 0);
-   if (qext_bytes > 0) {
-      unquant_fine_energy(mode, start, end, oldBandE, fine_quant, extra_quant, &ext_dec, C);
-   }
-#endif
-
    c=0; do {
       OPUS_MOVE(decode_mem[c], decode_mem[c]+N, decode_buffer_size-N+overlap);
    } while (++c<CC);
@@ -8993,26 +7470,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
          st->arch, st->disable_inv
          ARG_QEXT(&ext_dec) ARG_QEXT(extra_pulses)
          ARG_QEXT(qext_bytes*(8<<BITRES)) ARG_QEXT(cap));
-
-#ifdef ENABLE_QEXT
-   if (qext_mode) {
-      VARDECL(int, zeros);
-      VARDECL(unsigned char, qext_collapse_masks);
-      ec_dec dummy_dec;
-      int ext_balance;
-      ALLOC(zeros, nbEBands, int);
-      ALLOC(qext_collapse_masks, C*NB_QEXT_BANDS, unsigned char);
-      ec_dec_init(&dummy_dec, NULL, 0);
-      OPUS_CLEAR(zeros, end);
-      ext_balance = qext_bytes*(8<<BITRES) - ec_tell_frac(&ext_dec);
-      for (i=0;i<qext_end;i++) ext_balance -= extra_pulses[nbEBands+i] + C*(extra_quant[nbEBands+1]<<BITRES);
-      unquant_fine_energy(qext_mode, 0, qext_end, st->qext_oldBandE, NULL, &extra_quant[nbEBands], &ext_dec, C);
-      quant_all_bands(0, qext_mode, 0, qext_end, X, C==2 ? X+N : NULL, qext_collapse_masks,
-            NULL, &extra_pulses[nbEBands], shortBlocks, spread_decision, qext_dual_stereo, qext_intensity, zeros,
-            qext_bytes*(8<<BITRES), ext_balance, &ext_dec, LM, qext_end, &st->rng, 0,
-            st->arch, st->disable_inv, &dummy_dec, zeros, 0, NULL);
-   }
-#endif
 
    if (anti_collapse_rsv > 0)
    {
@@ -9090,9 +7547,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
       }
    } while (++c<2);
    st->rng = dec->rng;
-#ifdef ENABLE_QEXT
-   if (qext_bytes) st->rng = st->rng ^ ext_dec.rng;
-#endif
 
    deemphasis(out_syn, pcm, N, CC, st->downsample, mode->preemph, st->preemph_memD, accum);
    st->loss_duration = 0;
@@ -9102,10 +7556,6 @@ int celt_decode_with_ec_dred(CELTDecoder * OPUS_RESTRICT st, const unsigned char
    RESTORE_STACK;
    if (ec_tell(dec) > 8*len)
       return OPUS_INTERNAL_ERROR;
-#ifdef ENABLE_QEXT
-   if (qext_bytes != 0 && ec_tell(&ext_dec) > 8*qext_bytes)
-      return OPUS_INTERNAL_ERROR;
-#endif
    if(ec_get_error(dec))
       st->error = 1;
    return frame_size/st->downsample;
@@ -9115,21 +7565,12 @@ int celt_decode_with_ec(CELTDecoder * OPUS_RESTRICT st, const unsigned char *dat
       int len, opus_res * OPUS_RESTRICT pcm, int frame_size, ec_dec *dec, int accum)
 {
    return celt_decode_with_ec_dred(st, data, len, pcm, frame_size, dec, accum
-#ifdef ENABLE_DEEP_PLC
-       , NULL
-#endif
        ARG_QEXT(NULL) ARG_QEXT(0)
        );
 }
 
 #if defined(CUSTOM_MODES) || defined(ENABLE_OPUS_CUSTOM_API)
 
-#if defined(FIXED_POINT) && !defined(ENABLE_RES24)
-int opus_custom_decode(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, opus_int16 * OPUS_RESTRICT pcm, int frame_size)
-{
-   return celt_decode_with_ec(st, data, len, pcm, frame_size, NULL, 0);
-}
-#else
 int opus_custom_decode(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, opus_int16 * OPUS_RESTRICT pcm, int frame_size)
 {
    int j, ret, C, N;
@@ -9151,14 +7592,7 @@ int opus_custom_decode(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data
    RESTORE_STACK;
    return ret;
 }
-#endif
 
-#if defined(FIXED_POINT) && defined(ENABLE_RES24)
-int opus_custom_decode24(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, opus_int32 * OPUS_RESTRICT pcm, int frame_size)
-{
-   return celt_decode_with_ec(st, data, len, pcm, frame_size, NULL, 0);
-}
-#else
 int opus_custom_decode24(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, opus_int32 * OPUS_RESTRICT pcm, int frame_size)
 {
    int j, ret, C, N;
@@ -9180,40 +7614,11 @@ int opus_custom_decode24(CELTDecoder * OPUS_RESTRICT st, const unsigned char *da
    RESTORE_STACK;
    return ret;
 }
-#endif
 
-#ifndef DISABLE_FLOAT_API
-
-# if !defined(FIXED_POINT)
 int opus_custom_decode_float(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, float * OPUS_RESTRICT pcm, int frame_size)
 {
    return celt_decode_with_ec(st, data, len, pcm, frame_size, NULL, 0);
 }
-# else
-int opus_custom_decode_float(CELTDecoder * OPUS_RESTRICT st, const unsigned char *data, int len, float * OPUS_RESTRICT pcm, int frame_size)
-{
-   int j, ret, C, N;
-   VARDECL(opus_res, out);
-   ALLOC_STACK;
-
-   if (pcm==NULL)
-      return OPUS_BAD_ARG;
-
-   C = st->channels;
-   N = frame_size;
-
-   ALLOC(out, C*N, opus_res);
-   ret=celt_decode_with_ec(st, data, len, out, frame_size, NULL, 0);
-   if (ret>0)
-      for (j=0;j<C*ret;j++)
-         pcm[j]=RES2FLOAT(out[j]);
-
-   RESTORE_STACK;
-   return ret;
-}
-# endif
-
-#endif
 
 #endif
 
@@ -9290,9 +7695,6 @@ int opus_custom_decoder_ctl(CELTDecoder * OPUS_RESTRICT st, int request, ...)
          int i;
          celt_glog *oldBandE, *oldLogE, *oldLogE2;
          int decode_buffer_size;
-#ifdef ENABLE_QEXT
-         int qext_scale = st->qext_scale;
-#endif
          decode_buffer_size = QEXT_SCALE(DECODE_BUFFER_SIZE);
          oldBandE = (celt_glog*)(st->_decode_mem+(decode_buffer_size+st->overlap)*st->channels);
          oldLogE = oldBandE + 2*st->mode->nbEBands;
@@ -9396,18 +7798,10 @@ int          p
    int i, j;
    opus_val32 r;
    opus_val32 error = ac[0];
-#ifdef FIXED_POINT
-   opus_val32 lpc[CELT_LPC_ORDER];
-#else
    float *lpc = _lpc;
-#endif
 
    OPUS_CLEAR(lpc, p);
-#ifdef FIXED_POINT
-   if (ac[0] != 0)
-#else
    if (ac[0] > 1e-10f)
-#endif
    {
       for (i = 0; i < p; i++) {
 
@@ -9436,59 +7830,10 @@ int          p
 
          error = error - MULT32_32_Q31(MULT32_32_Q31(r,r),error);
 
-#ifdef FIXED_POINT
-         if (error<=SHR32(ac[0],10))
-            break;
-#else
          if (error<=.001f*ac[0])
             break;
-#endif
       }
    }
-#ifdef FIXED_POINT
-   {
-
-      int iter, idx = 0;
-      opus_val32 maxabs, absval, chirp_Q16, chirp_minus_one_Q16;
-
-      for (iter = 0; iter < 10; iter++) {
-         maxabs = 0;
-         for (i = 0; i < p; i++) {
-            absval = ABS32(lpc[i]);
-            if (absval > maxabs) {
-               maxabs = absval;
-               idx = i;
-            }
-         }
-         maxabs = PSHR32(maxabs, 13);
-
-         if (maxabs > 32767) {
-            maxabs = MIN32(maxabs, 163838);
-            chirp_Q16 = QCONST32(0.999, 16) - DIV32(SHL32(maxabs - 32767, 14),
-                                                    SHR32(MULT32_32_32(maxabs, idx + 1), 2));
-            chirp_minus_one_Q16 = chirp_Q16 - 65536;
-
-            for (i = 0; i < p - 1; i++) {
-               lpc[i] = MULT32_32_Q16(chirp_Q16, lpc[i]);
-               chirp_Q16 += PSHR32(MULT32_32_32(chirp_Q16, chirp_minus_one_Q16), 16);
-            }
-            lpc[p - 1] = MULT32_32_Q16(chirp_Q16, lpc[p - 1]);
-         } else {
-            break;
-         }
-      }
-
-      if (iter == 10) {
-
-         OPUS_CLEAR(lpc, p);
-         _lpc[0] = 4096;
-      } else {
-         for (i = 0; i < p; i++) {
-            _lpc[i] = EXTRACT16(PSHR32(lpc[i], 13));
-         }
-      }
-   }
-#endif
 }
 
 void celt_fir_c(
@@ -9513,17 +7858,7 @@ void celt_fir_c(
       sum[1] = SHL32(EXTEND32(x[i+1]), SIG_SHIFT);
       sum[2] = SHL32(EXTEND32(x[i+2]), SIG_SHIFT);
       sum[3] = SHL32(EXTEND32(x[i+3]), SIG_SHIFT);
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-      {
-         opus_val32 sum_c[4];
-         memcpy(sum_c, sum, sizeof(sum_c));
-         xcorr_kernel_c(rnum, x+i-ord, sum_c, ord);
-#endif
          xcorr_kernel(rnum, x+i-ord, sum, ord, arch);
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-         celt_assert(memcmp(sum, sum_c, sizeof(sum)) == 0);
-      }
-#endif
       y[i  ] = SROUND16(sum[0], SIG_SHIFT);
       y[i+1] = SROUND16(sum[1], SIG_SHIFT);
       y[i+2] = SROUND16(sum[2], SIG_SHIFT);
@@ -9587,17 +7922,7 @@ void celt_iir(const opus_val32 *_x,
       sum[1]=_x[i+1];
       sum[2]=_x[i+2];
       sum[3]=_x[i+3];
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-      {
-         opus_val32 sum_c[4];
-         memcpy(sum_c, sum, sizeof(sum_c));
-         xcorr_kernel_c(rden, y+i, sum_c, ord);
-#endif
          xcorr_kernel(rden, y+i, sum, ord, arch);
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-         celt_assert(memcmp(sum, sum_c, sizeof(sum)) == 0);
-      }
-#endif
 
       y[i+ord  ] = -SROUND16(sum[0],SIG_SHIFT);
       _y[i  ] = sum[0];
@@ -9664,31 +7989,6 @@ int _celt_autocorr(
       xptr = xx;
    }
    shift=0;
-#ifdef FIXED_POINT
-   {
-      opus_val32 ac0;
-      int ac0_shift = celt_ilog2(n + (n>>4));
-      ac0 = 1+(n<<7);
-      if (n&1) ac0 += SHR32(MULT16_16(xptr[0],xptr[0]),ac0_shift);
-      for(i=(n&1);i<n;i+=2)
-      {
-         ac0 += SHR32(MULT16_16(xptr[i],xptr[i]),ac0_shift);
-         ac0 += SHR32(MULT16_16(xptr[i+1],xptr[i+1]),ac0_shift);
-      }
-
-      ac0 += SHR32(ac0,7);
-
-      shift = celt_ilog2(ac0)-30+ac0_shift+1;
-      shift = (shift)/2;
-      if (shift>0)
-      {
-         for(i=0;i<n;i++)
-            xx[i] = PSHR32(xptr[i], shift);
-         xptr = xx;
-      } else
-         shift = 0;
-   }
-#endif
    celt_pitch_xcorr(xptr, xptr, ac, fastN, lag+1, arch);
    for (k=0;k<=lag;k++)
    {
@@ -9696,26 +7996,6 @@ int _celt_autocorr(
          d = MAC16_16(d, xptr[i], xptr[i-k]);
       ac[k] += d;
    }
-#ifdef FIXED_POINT
-   shift = 2*shift;
-   if (shift<=0)
-      ac[0] += SHL32((opus_int32)1, -shift);
-   if (ac[0] < 268435456)
-   {
-      int shift2 = 29 - EC_ILOG(ac[0]);
-      for (i=0;i<=lag;i++)
-         ac[i] = SHL32(ac[i], shift2);
-      shift -= shift2;
-   } else if (ac[0] >= 536870912)
-   {
-      int shift2=1;
-      if (ac[0] >= 1073741824)
-         shift2++;
-      for (i=0;i<=lag;i++)
-         ac[i] = SHR32(ac[i], shift2);
-      shift += shift2;
-   }
-#endif
 
    RESTORE_STACK;
    return shift;
@@ -9723,38 +8003,6 @@ int _celt_autocorr(
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
-#endif
-
-#if defined(CUSTOM_MODES) || defined(ENABLE_QEXT)
-#define CWRS_EXTRA_ROWS
-#endif
-
-#if defined(CUSTOM_MODES)
-
-int log2_frac(opus_uint32 val, int frac)
-{
-  int l;
-  l=EC_ILOG(val);
-  if(val&(val-1)){
-
-    if(l>16)val=((val-1)>>(l-16))+1;
-    else val<<=16-l;
-    l=(l-1)<<frac;
-
-    do{
-      int b;
-      b=(int)(val>>16);
-      l+=b<<frac;
-      val=(val+b)>>b;
-      val=(val*val+0x7FFF)>>15;
-    }
-    while(frac-->0);
-
-    return l+(val>0x8000);
-  }
-
-  else return (l-1)<<frac;
-}
 #endif
 
 #if !defined(SMALL_FOOTPRINT)
@@ -9983,16 +8231,6 @@ static const opus_uint32 *const CELT_PVQ_U_ROW[15]={
 };
 #endif
 
-#if defined(CUSTOM_MODES)
-void get_required_bits(opus_int16 *_bits,int _n,int _maxk,int _frac){
-  int k;
-
-  celt_assert(_maxk>0);
-  _bits[0]=0;
-  for(k=1;k<=_maxk;k++)_bits[k]=log2_frac(CELT_PVQ_V(_n,k),_frac);
-}
-#endif
-
 static opus_uint32 icwrs(int _n,const int *_y){
   opus_uint32 i;
   int         j;
@@ -10198,29 +8436,6 @@ static OPUS_INLINE opus_uint32 icwrs(int _n,int _k,opus_uint32 *_nc,const int *_
   return i;
 }
 
-#if defined(CUSTOM_MODES)
-void get_required_bits(opus_int16 *_bits,int _n,int _maxk,int _frac){
-  int k;
-
-  celt_assert(_maxk>0);
-  _bits[0]=0;
-  if (_n==1)
-  {
-    for (k=1;k<=_maxk;k++)
-      _bits[k] = 1<<_frac;
-  }
-  else {
-    VARDECL(opus_uint32,u);
-    SAVE_STACK;
-    ALLOC(u,_maxk+2U,opus_uint32);
-    ncwrs_urow(_n,_maxk,u);
-    for(k=1;k<=_maxk;k++)
-      _bits[k]=log2_frac(u[k]+u[k+1],_frac);
-    RESTORE_STACK;
-  }
-}
-#endif
-
 void encode_pulses(const int *_y,int _n,int _k,ec_enc *_enc){
   opus_uint32 i;
   VARDECL(opus_uint32,u);
@@ -10305,10 +8520,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -10420,8 +8631,6 @@ int ec_ilog(opus_uint32 _v){
 }
 #endif
 
-#if 1
-
 opus_uint32 ec_tell_frac(ec_ctx *_this){
   static const unsigned correction[8] =
     {35733, 38967, 42495, 46340,
@@ -10438,26 +8647,6 @@ opus_uint32 ec_tell_frac(ec_ctx *_this){
   l = (l<<3)+b;
   return nbits-l;
 }
-#else
-opus_uint32 ec_tell_frac(ec_ctx *_this){
-  opus_uint32 nbits;
-  opus_uint32 r;
-  int         l;
-  int         i;
-
-  nbits=_this->nbits_total<<BITRES;
-  l=EC_ILOG(_this->rng);
-  r=_this->rng>>(l-16);
-  for(i=BITRES;i-->0;){
-    int b;
-    r=r*r>>15;
-    b=(int)(r>>16);
-    l=l<<1|b;
-    r>>=b;
-  }
-  return nbits-l;
-}
-#endif
 
 #ifdef USE_SMALL_DIV_TABLE
 
@@ -10559,10 +8748,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -10725,10 +8910,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -11064,10 +9245,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -11233,10 +9410,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -11584,68 +9757,6 @@ void ec_enc_done(ec_enc *_this){
 #define MIN(a,b) ((a)<(b) ? (a):(b))
 #define MAX(a,b) ((a)>(b) ? (a):(b))
 
-#ifdef FIXED_POINT
-
-#define SAMP_MAX 2147483647
-#define TWID_MAX 32767
-#define TRIG_UPSCALE 1
-
-#define SAMP_MIN -SAMP_MAX
-
-#ifdef ENABLE_QEXT
-#   define S_MUL(a,b) MULT32_32_P31_ovflw(b, a)
-#   define S_MUL2(a,b) MULT32_32_P31_ovflw(b, a)
-#else
-#   define S_MUL(a,b) MULT16_32_Q15(b, a)
-#   define S_MUL2(a,b) MULT16_32_Q16(b, a)
-#endif
-
-#   define C_MUL(m,a,b) \
-      do{ (m).r = SUB32_ovflw(S_MUL((a).r,(b).r) , S_MUL((a).i,(b).i)); \
-          (m).i = ADD32_ovflw(S_MUL((a).r,(b).i) , S_MUL((a).i,(b).r)); }while(0)
-
-#   define C_MULC(m,a,b) \
-      do{ (m).r = ADD32_ovflw(S_MUL((a).r,(b).r) , S_MUL((a).i,(b).i)); \
-          (m).i = SUB32_ovflw(S_MUL((a).i,(b).r) , S_MUL((a).r,(b).i)); }while(0)
-
-#   define C_MULBYSCALAR( c, s ) \
-      do{ (c).r =  S_MUL( (c).r , s ) ;\
-          (c).i =  S_MUL( (c).i , s ) ; }while(0)
-
-#   define DIVSCALAR(x,k) \
-        (x) = S_MUL(  x, (TWID_MAX-((k)>>1))/(k)+1 )
-
-#   define C_FIXDIV(c,div) \
-        do {    DIVSCALAR( (c).r , div);  \
-                DIVSCALAR( (c).i  , div); }while (0)
-
-#define  C_ADD( res, a,b)\
-    do {(res).r=ADD32_ovflw((a).r,(b).r);  (res).i=ADD32_ovflw((a).i,(b).i); \
-    }while(0)
-#define  C_SUB( res, a,b)\
-    do {(res).r=SUB32_ovflw((a).r,(b).r);  (res).i=SUB32_ovflw((a).i,(b).i); \
-    }while(0)
-#define C_ADDTO( res , a)\
-    do {(res).r = ADD32_ovflw((res).r, (a).r);  (res).i = ADD32_ovflw((res).i,(a).i);\
-    }while(0)
-
-#define C_SUBFROM( res , a)\
-    do {(res).r = ADD32_ovflw((res).r,(a).r);  (res).i = SUB32_ovflw((res).i,(a).i); \
-    }while(0)
-
-#if defined(OPUS_ARM_INLINE_ASM)
-#include "arm/kiss_fft_armv4.h"
-#endif
-
-#if defined(OPUS_ARM_INLINE_EDSP)
-#include "arm/kiss_fft_armv5e.h"
-#endif
-#if defined(__mips)
-#include "mips/kiss_fft_mipsr1.h"
-#endif
-
-#else
-
 #   define S_MUL(a,b) ( (a)*(b) )
 #   define S_MUL2(a,b) ( (a)*(b) )
 #define C_MUL(m,a,b) \
@@ -11661,7 +9772,6 @@ void ec_enc_done(ec_enc *_this){
 #   define C_MULBYSCALAR( c, s ) \
     do{ (c).r *= (s);\
         (c).i *= (s); }while(0)
-#endif
 
 #ifndef CHECK_OVERFLOW_OP
 #  define CHECK_OVERFLOW_OP(a,op,b)
@@ -11695,12 +9805,7 @@ void ec_enc_done(ec_enc *_this){
     }while(0)
 #endif
 
-#ifdef FIXED_POINT
-
-#  define KISS_FFT_COS(phase)  floor(.5+TWID_MAX*cos (phase))
-#  define KISS_FFT_SIN(phase)  floor(.5+TWID_MAX*sin (phase))
-#  define HALF_OF(x) ((x)>>1)
-#elif defined(USE_SIMD)
+#if defined(USE_SIMD)
 #  define KISS_FFT_COS(phase) _mm_set1_ps( cos(phase) )
 #  define KISS_FFT_SIN(phase) _mm_set1_ps( sin(phase) )
 #  define HALF_OF(x) ((x)*_mm_set1_ps(.5f))
@@ -11737,21 +9842,6 @@ static void kf_bfly2(
    kiss_fft_cpx * Fout2;
    int i;
    (void)m;
-#ifdef CUSTOM_MODES
-   if (m==1)
-   {
-      celt_assert(m==1);
-      for (i=0;i<N;i++)
-      {
-         kiss_fft_cpx t;
-         Fout2 = Fout + 1;
-         t = *Fout2;
-         C_SUB( *Fout2 ,  *Fout , t );
-         C_ADDTO( *Fout ,  t );
-         Fout += 2;
-      }
-   } else
-#endif
    {
       celt_coef tw;
       tw = QCONST32(0.7071067812f, COEF_SHIFT-1);
@@ -11872,12 +9962,7 @@ static void kf_bfly3(
    kiss_twiddle_cpx epi3;
 
    kiss_fft_cpx * Fout_beg = Fout;
-#ifdef FIXED_POINT
-
-   epi3.i = -QCONST32(0.86602540f, COEF_SHIFT-1);
-#else
    epi3 = st->twiddles[fstride*m];
-#endif
    for (i=0;i<N;i++)
    {
       Fout = Fout_beg + i*mm;
@@ -11929,15 +10014,8 @@ static void kf_bfly5(
    kiss_twiddle_cpx ya,yb;
    kiss_fft_cpx * Fout_beg = Fout;
 
-#ifdef FIXED_POINT
-   ya.r = QCONST32(0.30901699f, COEF_SHIFT-1);
-   ya.i = -QCONST32(0.95105652f, COEF_SHIFT-1);
-   yb.r = -QCONST32(0.80901699f, COEF_SHIFT-1);
-   yb.i = -QCONST32(0.58778525f, COEF_SHIFT-1);
-#else
    ya = st->twiddles[fstride*m];
    yb = st->twiddles[fstride*2*m];
-#endif
    tw=st->twiddles;
 
    for (i=0;i<N;i++)
@@ -11990,232 +10068,7 @@ static void kf_bfly5(
 
 #endif
 
-#ifdef CUSTOM_MODES
-
-static
-void compute_bitrev_table(
-         int Fout,
-         opus_int16 *f,
-         const size_t fstride,
-         int in_stride,
-         opus_int16 * factors,
-         const kiss_fft_state *st
-            )
-{
-   const int p=*factors++;
-   const int m=*factors++;
-
-   if (m==1)
-   {
-      int j;
-      for (j=0;j<p;j++)
-      {
-         *f = Fout+j;
-         f += fstride*in_stride;
-      }
-   } else {
-      int j;
-      for (j=0;j<p;j++)
-      {
-         compute_bitrev_table( Fout , f, fstride*p, in_stride, factors,st);
-         f += fstride*in_stride;
-         Fout += m;
-      }
-   }
-}
-
-static
-int kf_factor(int n,opus_int16 * facbuf)
-{
-    int p=4;
-    int i;
-    int stages=0;
-    int nbak = n;
-
-    do {
-        while (n % p) {
-            switch (p) {
-                case 4: p = 2; break;
-                case 2: p = 3; break;
-                default: p += 2; break;
-            }
-            if (p>32000 || (opus_int32)p*(opus_int32)p > n)
-                p = n;
-        }
-        n /= p;
-#ifdef RADIX_TWO_ONLY
-        if (p!=2 && p != 4)
-#else
-        if (p>5)
-#endif
-        {
-           return 0;
-        }
-        facbuf[2*stages] = p;
-        if (p==2 && stages > 1)
-        {
-           facbuf[2*stages] = 4;
-           facbuf[2] = 2;
-        }
-        stages++;
-    } while (n > 1);
-    n = nbak;
-
-    for (i=0;i<stages/2;i++)
-    {
-       int tmp;
-       tmp = facbuf[2*i];
-       facbuf[2*i] = facbuf[2*(stages-i-1)];
-       facbuf[2*(stages-i-1)] = tmp;
-    }
-    for (i=0;i<stages;i++)
-    {
-        n /= facbuf[2*i];
-        facbuf[2*i+1] = n;
-    }
-    return 1;
-}
-
-static void compute_twiddles(kiss_twiddle_cpx *twiddles, int nfft)
-{
-   int i;
-#ifdef FIXED_POINT
-   for (i=0;i<nfft;++i) {
-      opus_val32 phase = -i;
-#ifdef ENABLE_QEXT
-      twiddles[i].r = (int)MIN32(2147483647, floor(.5+2147483648*cos((2*M_PI/nfft)*phase)));
-      twiddles[i].i = (int)MIN32(2147483647, floor(.5+2147483648*sin((2*M_PI/nfft)*phase)));
-#else
-      kf_cexp2(twiddles+i, DIV32(SHL32(phase,17),nfft));
-#endif
-   }
-#else
-   for (i=0;i<nfft;++i) {
-      const double pi=3.14159265358979323846264338327;
-      double phase = ( -2*pi /nfft ) * i;
-      kf_cexp(twiddles+i, phase );
-   }
-#endif
-}
-
-int opus_fft_alloc_arch_c(kiss_fft_state *st) {
-   (void)st;
-   return 0;
-}
-
-kiss_fft_state *opus_fft_alloc_twiddles(int nfft,void * mem,size_t * lenmem,
-                                        const kiss_fft_state *base, int arch)
-{
-    kiss_fft_state *st=NULL;
-    size_t memneeded = sizeof(struct kiss_fft_state);
-
-    if ( lenmem==NULL ) {
-        st = ( kiss_fft_state*)KISS_FFT_MALLOC( memneeded );
-    }else{
-        if (mem != NULL && *lenmem >= memneeded)
-            st = (kiss_fft_state*)mem;
-        *lenmem = memneeded;
-    }
-    if (st) {
-        opus_int16 *bitrev;
-        kiss_twiddle_cpx *twiddles;
-
-        st->nfft=nfft;
-#ifdef FIXED_POINT
-        st->scale_shift = celt_ilog2(st->nfft);
-# ifdef ENABLE_QEXT
-        if (st->nfft == 1<<st->scale_shift)
-           st->scale = QCONST32(1.0f, 30);
-        else
-           st->scale = (((opus_int64)1073741824<<st->scale_shift)+st->nfft/2)/st->nfft;
-# else
-        if (st->nfft == 1<<st->scale_shift)
-           st->scale = Q15ONE;
-        else
-           st->scale = (1073741824+st->nfft/2)/st->nfft>>(15-st->scale_shift);
-# endif
-#else
-        st->scale = 1.f/nfft;
-#endif
-        if (base != NULL)
-        {
-           st->twiddles = base->twiddles;
-           st->shift = 0;
-           while (st->shift < 32 && nfft<<st->shift != base->nfft)
-              st->shift++;
-           if (st->shift>=32)
-              goto fail;
-        } else {
-           st->twiddles = twiddles = (kiss_twiddle_cpx*)KISS_FFT_MALLOC(sizeof(kiss_twiddle_cpx)*nfft);
-           compute_twiddles(twiddles, nfft);
-           st->shift = -1;
-        }
-        if (!kf_factor(nfft,st->factors))
-        {
-           goto fail;
-        }
-
-        st->bitrev = bitrev = (opus_int16*)KISS_FFT_MALLOC(sizeof(opus_int16)*nfft);
-        if (st->bitrev==NULL)
-            goto fail;
-        compute_bitrev_table(0, bitrev, 1,1, st->factors,st);
-
-        if (opus_fft_alloc_arch(st, arch))
-            goto fail;
-    }
-    return st;
-fail:
-    opus_fft_free(st, arch);
-    return NULL;
-}
-
-kiss_fft_state *opus_fft_alloc(int nfft,void * mem,size_t * lenmem, int arch)
-{
-   return opus_fft_alloc_twiddles(nfft, mem, lenmem, NULL, arch);
-}
-
-void opus_fft_free_arch_c(kiss_fft_state *st) {
-   (void)st;
-}
-
-void opus_fft_free(const kiss_fft_state *cfg, int arch)
-{
-   if (cfg)
-   {
-      opus_fft_free_arch((kiss_fft_state *)cfg, arch);
-      opus_free((opus_int16*)cfg->bitrev);
-      if (cfg->shift < 0)
-         opus_free((kiss_twiddle_cpx*)cfg->twiddles);
-      opus_free((kiss_fft_state*)cfg);
-   }
-}
-
-#endif
-
-#ifdef FIXED_POINT
-#ifndef OVERRIDE_fft_downshift
-static void fft_downshift(kiss_fft_cpx *x, int N, int *total, int step) {
-   int shift;
-   shift = IMIN(step, *total);
-   *total -= shift;
-   if (shift == 1) {
-      int i;
-      for (i=0;i<N;i++) {
-         x[i].r = SHR32(x[i].r, 1);
-         x[i].i = SHR32(x[i].i, 1);
-      }
-   } else if (shift>0) {
-      int i;
-      for (i=0;i<N;i++) {
-         x[i].r = PSHR32(x[i].r, shift);
-         x[i].i = PSHR32(x[i].i, shift);
-      }
-   }
-}
-#endif
-#else
 #define fft_downshift(x, N, total, step)
-#endif
 
 void opus_fft_impl(const kiss_fft_state *st,kiss_fft_cpx *fout ARG_FIXED(int downshift))
 {
@@ -12273,10 +10126,6 @@ void opus_fft_c(const kiss_fft_state *st,const kiss_fft_cpx *fin,kiss_fft_cpx *f
 {
    int i;
    celt_coef scale;
-#ifdef FIXED_POINT
-
-   int scale_shift = st->scale_shift-1;
-#endif
    scale = st->scale;
 
    celt_assert2 (fin != fout, "In-place FFT not supported");
@@ -12369,10 +10218,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -12540,10 +10385,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -12815,45 +10656,6 @@ int ec_laplace_decode_p0(ec_dec *dec, opus_uint16 p0, opus_uint16 decay)
    } else return 0;
 }
 
-#if 0
-
-#include <stdio.h>
-#define NB_VALS 10
-#define DATA_SIZE 10000
-int main() {
-   ec_enc enc;
-   ec_dec dec;
-   unsigned char *ptr;
-   int i;
-   int decay, p0;
-   int val[NB_VALS] = {6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
-
-   p0 = 16000;
-   decay = 16000;
-   ptr = (unsigned char *)malloc(DATA_SIZE);
-   ec_enc_init(&enc,ptr,DATA_SIZE);
-   for (i=0;i<NB_VALS;i++) {
-      printf("%d ", val[i]);
-   }
-   printf("\n");
-   for (i=0;i<NB_VALS;i++) {
-      ec_laplace_encode_p0(&enc, val[i], p0, decay);
-   }
-
-   ec_enc_done(&enc);
-
-   ec_dec_init(&dec,ec_get_buffer(&enc),ec_range_bytes(&enc));
-
-   for (i=0;i<NB_VALS;i++) {
-      val[i] = ec_laplace_decode_p0(&dec, p0, decay);
-   }
-   for (i=0;i<NB_VALS;i++) {
-      printf("%d ", val[i]);
-   }
-   printf("\n");
-}
-
-#endif
 #undef LAPLACE_LOG_MINP
 #undef LAPLACE_MINP
 #undef LAPLACE_NMIN
@@ -12886,200 +10688,6 @@ unsigned isqrt32(opus_uint32 _val){
   return g;
 }
 
-#ifdef FIXED_POINT
-
-opus_val32 frac_div32_q29(opus_val32 a, opus_val32 b)
-{
-   opus_val16 rcp;
-   opus_val32 result, rem;
-   int shift = celt_ilog2(b)-29;
-   a = VSHR32(a,shift);
-   b = VSHR32(b,shift);
-
-   rcp = ROUND16(celt_rcp(ROUND16(b,16)),3);
-   result = MULT16_32_Q15(rcp, a);
-   rem = PSHR32(a,2)-MULT32_32_Q31(result, b);
-   result = ADD32(result, SHL32(MULT16_32_Q15(rcp, rem),2));
-   return result;
-}
-
-opus_val32 frac_div32(opus_val32 a, opus_val32 b) {
-   opus_val32 result = frac_div32_q29(a,b);
-   if (result >= 536870912)
-      return 2147483647;
-   else if (result <= -536870912)
-      return -2147483647;
-   else
-      return SHL32(result, 2);
-}
-
-opus_val16 celt_rsqrt_norm(opus_val32 x)
-{
-   opus_val16 n;
-   opus_val16 r;
-   opus_val16 r2;
-   opus_val16 y;
-
-   n = x-32768;
-
-   r = ADD16(23557, MULT16_16_Q15(n, ADD16(-13490, MULT16_16_Q15(n, 6713))));
-
-   r2 = MULT16_16_Q15(r, r);
-   y = SHL16(SUB16(ADD16(MULT16_16_Q15(r2, n), r2), 16384), 1);
-
-   return ADD16(r, MULT16_16_Q15(r, MULT16_16_Q15(y,
-              SUB16(MULT16_16_Q15(y, 12288), 16384))));
-}
-
-opus_val32 celt_rsqrt_norm32(opus_val32 x)
-{
-   opus_int32 tmp;
-
-   opus_int32 r_q29 = SHL32(celt_rsqrt_norm(SHR32(x, 31-16)), 15);
-
-   tmp = MULT32_32_Q31(r_q29, r_q29);
-   tmp = MULT32_32_Q31(1073741824  , tmp);
-   tmp = MULT32_32_Q31(x, tmp);
-   return SHL32(MULT32_32_Q31(r_q29, SUB32(201326592  , tmp)), 4);
-}
-
-opus_val32 celt_sqrt(opus_val32 x)
-{
-   int k;
-   opus_val16 n;
-   opus_val32 rt;
-
-   static const opus_val16 C[6] = {23171, 11574, -2901, 1592, -1002, 336};
-   if (x==0)
-      return 0;
-   else if (x>=1073741824)
-      return 32767;
-   k = (celt_ilog2(x)>>1)-7;
-   x = VSHR32(x, 2*k);
-   n = x-32768;
-   rt = ADD32(C[0], MULT16_16_Q15(n, ADD16(C[1], MULT16_16_Q15(n, ADD16(C[2],
-              MULT16_16_Q15(n, ADD16(C[3], MULT16_16_Q15(n, ADD16(C[4], MULT16_16_Q15(n, (C[5])))))))))));
-   rt = VSHR32(rt,7-k);
-   return rt;
-}
-
-opus_val32 celt_sqrt32(opus_val32 x)
-{
-   int k;
-   opus_int32 x_frac;
-   if (x==0)
-      return 0;
-   else if (x>=1073741824)
-      return 2147483647;
-   k = (celt_ilog2(x)>>1);
-   x_frac = VSHR32(x, 2*(k-14)-1);
-   x_frac = MULT32_32_Q31(celt_rsqrt_norm32(x_frac), x_frac);
-   if (k < 12) return PSHR32(x_frac, 12-k);
-   else return SHL32(x_frac, k-12);
-}
-
-#define L1 32767
-#define L2 -7651
-#define L3 8277
-#define L4 -626
-
-static OPUS_INLINE opus_val16 _celt_cos_pi_2(opus_val16 x)
-{
-   opus_val16 x2;
-
-   x2 = MULT16_16_P15(x,x);
-   return ADD16(1,MIN16(32766,ADD32(SUB16(L1,x2), MULT16_16_P15(x2, ADD32(L2, MULT16_16_P15(x2, ADD32(L3, MULT16_16_P15(L4, x2
-                                                                                ))))))));
-}
-
-#undef L1
-#undef L2
-#undef L3
-#undef L4
-
-opus_val16 celt_cos_norm(opus_val32 x)
-{
-   x = x&0x0001ffff;
-   if (x>SHL32(EXTEND32(1), 16))
-      x = SUB32(SHL32(EXTEND32(1), 17),x);
-   if (x&0x00007fff)
-   {
-      if (x<SHL32(EXTEND32(1), 15))
-      {
-         return _celt_cos_pi_2(EXTRACT16(x));
-      } else {
-         return NEG16(_celt_cos_pi_2(EXTRACT16(65536-x)));
-      }
-   } else {
-      if (x&0x0000ffff)
-         return 0;
-      else if (x&0x0001ffff)
-         return -32767;
-      else
-         return 32767;
-   }
-}
-
-opus_val32 celt_cos_norm32(opus_val32 x)
-{
-   static const opus_val32 COS_NORM_COEFF_A0 = 134217720;
-   static const opus_val32 COS_NORM_COEFF_A1 = -662336704;
-   static const opus_val32 COS_NORM_COEFF_A2 = 544710848;
-   static const opus_val32 COS_NORM_COEFF_A3 = -178761936;
-   static const opus_val32 COS_NORM_COEFF_A4 = 29487206;
-   opus_int32 x_sq_q29, tmp;
-
-   celt_sig_assert((x >= -1073741824) && (x <= 1073741824));
-
-   if (ABS32(x) == 1<<30) return 0;
-   x_sq_q29 = MULT32_32_Q31(x, x);
-
-   tmp = ADD32(COS_NORM_COEFF_A3, MULT32_32_Q31(x_sq_q29, COS_NORM_COEFF_A4));
-   tmp = ADD32(COS_NORM_COEFF_A2, MULT32_32_Q31(x_sq_q29, tmp));
-   tmp = ADD32(COS_NORM_COEFF_A1, MULT32_32_Q31(x_sq_q29, tmp));
-   return SHL32(ADD32(COS_NORM_COEFF_A0, MULT32_32_Q31(x_sq_q29, tmp)), 4);
-}
-
-opus_val16 celt_rcp_norm16(opus_val16 x)
-{
-   opus_val16 r;
-
-   r = ADD16(30840, MULT16_16_Q15(-15420, x));
-
-   r = SUB16(r, MULT16_16_Q15(r,
-             ADD16(MULT16_16_Q15(r, x), ADD16(r, -32768))));
-
-   return SUB16(r, ADD16(1, MULT16_16_Q15(r,
-                ADD16(MULT16_16_Q15(r, x), ADD16(r, -32768)))));
-}
-
-opus_val32 celt_rcp_norm32(opus_val32 x)
-{
-   opus_val32 r_q30;
-   celt_sig_assert(x >= 1073741824);
-   r_q30 = SHL32(EXTEND32(celt_rcp_norm16(SHR32(x, 15)-32768)), 16);
-
-   return SUB32(r_q30, ADD32(SHL32(
-                MULT32_32_Q31(ADD32(MULT32_32_Q31(r_q30, x), -1073741824),
-                              r_q30), 1), 1));
-}
-
-opus_val32 celt_rcp(opus_val32 x)
-{
-   int i;
-   opus_val16 r;
-   celt_sig_assert(x>0);
-   i = celt_ilog2(x);
-
-   r = celt_rcp_norm16(VSHR32(x,i-15)-32768);
-
-   return VSHR32(EXTEND32(r),i-16);
-}
-
-#endif
-
-#ifndef DISABLE_FLOAT_API
-
 void celt_float2int16_c(const float * OPUS_RESTRICT in, short * OPUS_RESTRICT out, int cnt)
 {
    int i;
@@ -13108,7 +10716,6 @@ int opus_limit2_checkwithin1_c(float * samples, int cnt)
    return 0;
 }
 
-#endif
 #undef L1
 #undef L2
 #undef L3
@@ -13130,62 +10737,6 @@ int opus_limit2_checkwithin1_c(float * samples, int cnt)
 #define M_PI 3.141592653
 #endif
 
-#ifdef CUSTOM_MODES
-
-int clt_mdct_init(mdct_lookup *l,int N, int maxshift, int arch)
-{
-   int i;
-   kiss_twiddle_scalar *trig;
-   int shift;
-   int N2=N>>1;
-   l->n = N;
-   l->maxshift = maxshift;
-   for (i=0;i<=maxshift;i++)
-   {
-      if (i==0)
-         l->kfft[i] = opus_fft_alloc(N>>2>>i, 0, 0, arch);
-      else
-         l->kfft[i] = opus_fft_alloc_twiddles(N>>2>>i, 0, 0, l->kfft[0], arch);
-#ifndef ENABLE_TI_DSPLIB55
-      if (l->kfft[i]==NULL)
-         return 0;
-#endif
-   }
-   l->trig = trig = (kiss_twiddle_scalar*)opus_alloc((N-(N2>>maxshift))*sizeof(kiss_twiddle_scalar));
-   if (l->trig==NULL)
-     return 0;
-   for (shift=0;shift<=maxshift;shift++)
-   {
-
-#if defined(FIXED_POINT)
-#ifndef ENABLE_QEXT
-      for (i=0;i<N2;i++)
-         trig[i] = TRIG_UPSCALE*celt_cos_norm(DIV32(ADD32(SHL32(EXTEND32(i),17),N2+16384),N));
-#else
-      for (i=0;i<N2;i++)
-         trig[i] = (kiss_twiddle_scalar)MAX32(-2147483647,MIN32(2147483647,floor(.5+2147483648*cos(2*M_PI*(i+.125)/N))));
-#endif
-#else
-      for (i=0;i<N2;i++)
-         trig[i] = (kiss_twiddle_scalar)cos(2*PI*(i+.125)/N);
-#endif
-      trig += N2;
-      N2 >>= 1;
-      N >>= 1;
-   }
-   return 1;
-}
-
-void clt_mdct_clear(mdct_lookup *l, int arch)
-{
-   int i;
-   for (i=0;i<=l->maxshift;i++)
-      opus_fft_free(l->kfft[i], arch);
-   opus_free((kiss_twiddle_scalar*)l->trig);
-}
-
-#endif
-
 #ifndef OVERRIDE_clt_mdct_forward
 void clt_mdct_forward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_scalar * OPUS_RESTRICT out,
       const celt_coef *window, int overlap, int shift, int stride, int arch)
@@ -13197,11 +10748,6 @@ void clt_mdct_forward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_scal
    const kiss_fft_state *st = l->kfft[shift];
    const kiss_twiddle_scalar *trig;
    celt_coef scale;
-#ifdef FIXED_POINT
-
-   int scale_shift = st->scale_shift-1;
-   int headroom;
-#endif
    SAVE_STACK;
    (void)arch;
    scale = st->scale;
@@ -13261,9 +10807,6 @@ void clt_mdct_forward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_scal
    {
       kiss_fft_scalar * OPUS_RESTRICT yp = f;
       const kiss_twiddle_scalar *t = &trig[0];
-#ifdef FIXED_POINT
-      opus_val32 maxval=1;
-#endif
       for(i=0;i<N4;i++)
       {
          kiss_fft_cpx yc;
@@ -13276,21 +10819,10 @@ void clt_mdct_forward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_scal
          yr = S_MUL(re,t0)  -  S_MUL(im,t1);
          yi = S_MUL(im,t0)  +  S_MUL(re,t1);
 
-#ifdef ENABLE_QEXT
-         yc.r = yr;
-         yc.i = yi;
-#else
          yc.r = S_MUL2(yr, scale);
          yc.i = S_MUL2(yi, scale);
-#endif
-#ifdef FIXED_POINT
-         maxval = MAX32(maxval, MAX32(ABS32(yc.r), ABS32(yc.i)));
-#endif
          f2[st->bitrev[i]] = yc;
       }
-#ifdef FIXED_POINT
-      headroom = IMAX(0, IMIN(scale_shift, 28-celt_ilog2(maxval)));
-#endif
    }
 
    opus_fft_impl(st, f2 ARG_FIXED(scale_shift-headroom));
@@ -13306,13 +10838,8 @@ void clt_mdct_forward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_scal
       {
          kiss_fft_scalar yr, yi;
          kiss_fft_scalar t0, t1;
-#ifdef ENABLE_QEXT
-         t0 = S_MUL2(t[i], scale);
-         t1 = S_MUL2(t[N4+i], scale);
-#else
          t0 = t[i];
          t1 = t[N4+i];
-#endif
          yr = PSHR32(S_MUL(fp->i,t1) - S_MUL(fp->r,t0), headroom);
          yi = PSHR32(S_MUL(fp->r,t1) + S_MUL(fp->i,t0), headroom);
          *yp1 = yr;
@@ -13333,9 +10860,6 @@ void clt_mdct_backward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_sca
    int i;
    int N, N2, N4;
    const kiss_twiddle_scalar *trig;
-#ifdef FIXED_POINT
-   int pre_shift, post_shift, fft_shift;
-#endif
    (void) arch;
 
    N = l->n;
@@ -13347,22 +10871,6 @@ void clt_mdct_backward_c(const mdct_lookup *l, kiss_fft_scalar *in, kiss_fft_sca
    }
    N2 = N>>1;
    N4 = N>>2;
-
-#ifdef FIXED_POINT
-   {
-      opus_val32 sumval=N2;
-      opus_val32 maxval=0;
-      for (i=0;i<N2;i++) {
-         maxval = MAX32(maxval, ABS32(in[i*stride]));
-         sumval = ADD32_ovflw(sumval, ABS32(SHR32(in[i*stride],11)));
-      }
-      pre_shift = IMAX(0, 29-celt_zlog2(1+maxval));
-
-      post_shift = IMAX(0, 19-celt_ilog2(ABS32(sumval)));
-      post_shift = IMIN(post_shift, pre_shift);
-      fft_shift = pre_shift - post_shift;
-   }
-#endif
 
    {
 
@@ -13475,9 +10983,6 @@ static const unsigned char band_allocation[] = {
 };
 
 #ifndef CUSTOM_MODES_ONLY
- #ifdef FIXED_POINT
-  #include "static_modes_fixed.h"
- #else
 
 #ifdef HAVE_ARM_NE10
 #define OVERRIDE_FFT 1
@@ -13572,34 +11077,6 @@ static const unsigned char cache_caps50[168] = {
 193, 193, 193, 194, 194, 194, 184, 184, 173, 139, 65, 39, 204, 204, 204,
 204, 204, 204, 204, 204, 201, 201, 201, 201, 198, 198, 198, 187, 187, 175,
 140, 66, 40, };
-#endif
-
-#ifdef ENABLE_QEXT
-# ifndef DEF_QEXT_PULSE_CACHE50
-# define DEF_QEXT_PULSE_CACHE50
-static const opus_int16 qext_cache_index50[70] = {
-0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 41,
-41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 61, 61,
-61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 72, 72, 72,
-72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 80, 80, 80, 80,
-80, 80, 80, 80, 80, 80, 80, 80, 80, 80, };
-static const unsigned char qext_cache_bits50[86] = {
-40, 26, 45, 59, 70, 79, 87, 94, 100, 105, 110, 114, 118, 122, 125,
-128, 131, 136, 141, 146, 150, 153, 157, 160, 163, 168, 173, 178, 182, 185,
-189, 192, 195, 200, 205, 210, 214, 217, 221, 224, 227, 19, 34, 61, 83,
-101, 118, 132, 145, 157, 167, 177, 186, 194, 202, 209, 216, 222, 234, 245,
-254, 10, 42, 77, 107, 133, 157, 179, 200, 219, 236, 253, 7, 50, 93,
-131, 165, 197, 227, 255, 5, 58, 109, 155, 197, 237, };
-static const unsigned char qext_cache_caps50[112] = {
-159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 171,
-171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 167, 167, 167,
-167, 167, 167, 167, 167, 167, 167, 167, 167, 167, 167, 163, 163, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 166, 166, 166, 166, 166,
-166, 166, 166, 166, 166, 166, 166, 166, 166, 163, 163, 163, 163, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 165, 165, 165, 165, 165, 165, 165,
-165, 165, 165, 165, 165, 165, 165, };
-# endif
 #endif
 
 #ifndef FFT_TWIDDLES48000_960
@@ -14382,1769 +11859,21 @@ logN400,
 window120,
 {1920, 3, {&fft_state48000_960_0, &fft_state48000_960_1, &fft_state48000_960_2, &fft_state48000_960_3, }, mdct_twiddles960},
 {392, cache_index50, cache_bits50, cache_caps50},
-#ifdef ENABLE_QEXT
-{86, qext_cache_index50, qext_cache_bits50, qext_cache_caps50},
-#endif
 };
 
-#ifdef ENABLE_QEXT
-#ifndef DEF_WINDOW240
-#define DEF_WINDOW240
-static const celt_coef window240[240] = {
-1.6821922e-05f, 0.00015139297f, 0.00042051200f, 0.00082413284f, 0.0013621862f,
-0.0020345793f, 0.0028411964f, 0.0037818978f, 0.0048565203f, 0.0060648765f,
-0.0074067550f, 0.0088819198f, 0.010490110f, 0.012231040f, 0.014104398f,
-0.016109846f, 0.018247021f, 0.020515533f, 0.022914963f, 0.025444867f,
-0.028104770f, 0.030894170f, 0.033812535f, 0.036859304f, 0.040033885f,
-0.043335654f, 0.046763958f, 0.050318110f, 0.053997389f, 0.057801044f,
-0.061728287f, 0.065778297f, 0.069950217f, 0.074243155f, 0.078656182f,
-0.083188331f, 0.087838600f, 0.092605946f, 0.097489289f, 0.10248751f,
-0.10759945f, 0.11282390f, 0.11815964f, 0.12360536f, 0.12915977f,
-0.13482147f, 0.14058908f, 0.14646113f, 0.15243614f, 0.15851256f,
-0.16468882f, 0.17096330f, 0.17733432f, 0.18380017f, 0.19035910f,
-0.19700930f, 0.20374894f, 0.21057612f, 0.21748892f, 0.22448537f,
-0.23156343f, 0.23872106f, 0.24595615f, 0.25326656f, 0.26065010f,
-0.26810455f, 0.27562763f, 0.28321704f, 0.29087045f, 0.29858546f,
-0.30635965f, 0.31419058f, 0.32207574f, 0.33001263f, 0.33799866f,
-0.34603127f, 0.35410783f, 0.36222570f, 0.37038219f, 0.37857460f,
-0.38680022f, 0.39505629f, 0.40334003f, 0.41164867f, 0.41997939f,
-0.42832937f, 0.43669576f, 0.44507572f, 0.45346639f, 0.46186489f,
-0.47026835f, 0.47867389f, 0.48707862f, 0.49547965f, 0.50387411f,
-0.51225912f, 0.52063179f, 0.52898927f, 0.53732871f, 0.54564725f,
-0.55394208f, 0.56221039f, 0.57044938f, 0.57865628f, 0.58682836f,
-0.59496289f, 0.60305718f, 0.61110858f, 0.61911445f, 0.62707221f,
-0.63497931f, 0.64283322f, 0.65063147f, 0.65837163f, 0.66605132f,
-0.67366820f, 0.68121999f, 0.68870444f, 0.69611937f, 0.70346266f,
-0.71073222f, 0.71792606f, 0.72504220f, 0.73207877f, 0.73903393f,
-0.74590592f, 0.75269303f, 0.75939364f, 0.76600617f, 0.77252915f,
-0.77896113f, 0.78530077f, 0.79154678f, 0.79769796f, 0.80375317f,
-0.80971135f, 0.81557152f, 0.82133276f, 0.82699424f, 0.83255520f,
-0.83801496f, 0.84337291f, 0.84862851f, 0.85378132f, 0.85883095f,
-0.86377710f, 0.86861954f, 0.87335813f, 0.87799277f, 0.88252347f,
-0.88695029f, 0.89127338f, 0.89549294f, 0.89960926f, 0.90362268f,
-0.90753364f, 0.91134262f, 0.91505017f, 0.91865692f, 0.92216354f,
-0.92557078f, 0.92887945f, 0.93209042f, 0.93520460f, 0.93822298f,
-0.94114659f, 0.94397652f, 0.94671390f, 0.94935993f, 0.95191584f,
-0.95438290f, 0.95676245f, 0.95905584f, 0.96126449f, 0.96338982f,
-0.96543334f, 0.96739653f, 0.96928096f, 0.97108818f, 0.97281981f,
-0.97447746f, 0.97606279f, 0.97757746f, 0.97902317f, 0.98040162f,
-0.98171453f, 0.98296363f, 0.98415067f, 0.98527740f, 0.98634557f,
-0.98735696f, 0.98831332f, 0.98921643f, 0.99006803f, 0.99086991f,
-0.99162380f, 0.99233145f, 0.99299461f, 0.99361500f, 0.99419433f,
-0.99473429f, 0.99523657f, 0.99570284f, 0.99613472f, 0.99653384f,
-0.99690180f, 0.99724017f, 0.99755048f, 0.99783426f, 0.99809299f,
-0.99832812f, 0.99854108f, 0.99873324f, 0.99890597f, 0.99906057f,
-0.99919832f, 0.99932046f, 0.99942819f, 0.99952266f, 0.99960498f,
-0.99967623f, 0.99973742f, 0.99978953f, 0.99983351f, 0.99987023f,
-0.99990053f, 0.99992520f, 0.99994498f, 0.99996055f, 0.99997257f,
-0.99998161f, 0.99998821f, 0.99999285f, 0.99999596f, 0.99999793f,
-0.99999907f, 0.99999966f, 0.99999991f, 0.99999999f, 1.0000000f,
-};
-#endif
-
-#ifndef DEF_LOGN400
-#define DEF_LOGN400
-static const opus_int16 logN400[21] = {
-0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8, 16, 16, 16, 21, 21, 24, 29, 34, 36, };
-#endif
-
-#ifndef DEF_PULSE_CACHE50
-#define DEF_PULSE_CACHE50
-static const opus_int16 cache_index50[105] = {
--1, -1, -1, -1, -1, -1, -1, -1, 0, 0, 0, 0, 41, 41, 41,
-82, 82, 123, 164, 200, 222, 0, 0, 0, 0, 0, 0, 0, 0, 41,
-41, 41, 41, 123, 123, 123, 164, 164, 240, 266, 283, 295, 41, 41, 41,
-41, 41, 41, 41, 41, 123, 123, 123, 123, 240, 240, 240, 266, 266, 305,
-318, 328, 336, 123, 123, 123, 123, 123, 123, 123, 123, 240, 240, 240, 240,
-305, 305, 305, 318, 318, 343, 351, 358, 364, 240, 240, 240, 240, 240, 240,
-240, 240, 305, 305, 305, 305, 343, 343, 343, 351, 351, 370, 376, 382, 387,
-};
-static const unsigned char cache_bits50[392] = {
-40, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7,
-7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 7, 40, 15, 23, 28,
-31, 34, 36, 38, 39, 41, 42, 43, 44, 45, 46, 47, 47, 49, 50,
-51, 52, 53, 54, 55, 55, 57, 58, 59, 60, 61, 62, 63, 63, 65,
-66, 67, 68, 69, 70, 71, 71, 40, 20, 33, 41, 48, 53, 57, 61,
-64, 66, 69, 71, 73, 75, 76, 78, 80, 82, 85, 87, 89, 91, 92,
-94, 96, 98, 101, 103, 105, 107, 108, 110, 112, 114, 117, 119, 121, 123,
-124, 126, 128, 40, 23, 39, 51, 60, 67, 73, 79, 83, 87, 91, 94,
-97, 100, 102, 105, 107, 111, 115, 118, 121, 124, 126, 129, 131, 135, 139,
-142, 145, 148, 150, 153, 155, 159, 163, 166, 169, 172, 174, 177, 179, 35,
-28, 49, 65, 78, 89, 99, 107, 114, 120, 126, 132, 136, 141, 145, 149,
-153, 159, 165, 171, 176, 180, 185, 189, 192, 199, 205, 211, 216, 220, 225,
-229, 232, 239, 245, 251, 21, 33, 58, 79, 97, 112, 125, 137, 148, 157,
-166, 174, 182, 189, 195, 201, 207, 217, 227, 235, 243, 251, 17, 35, 63,
-86, 106, 123, 139, 152, 165, 177, 187, 197, 206, 214, 222, 230, 237, 250,
-25, 31, 55, 75, 91, 105, 117, 128, 138, 146, 154, 161, 168, 174, 180,
-185, 190, 200, 208, 215, 222, 229, 235, 240, 245, 255, 16, 36, 65, 89,
-110, 128, 144, 159, 173, 185, 196, 207, 217, 226, 234, 242, 250, 11, 41,
-74, 103, 128, 151, 172, 191, 209, 225, 241, 255, 9, 43, 79, 110, 138,
-163, 186, 207, 227, 246, 12, 39, 71, 99, 123, 144, 164, 182, 198, 214,
-228, 241, 253, 9, 44, 81, 113, 142, 168, 192, 214, 235, 255, 7, 49,
-90, 127, 160, 191, 220, 247, 6, 51, 95, 134, 170, 203, 234, 7, 47,
-87, 123, 155, 184, 212, 237, 6, 52, 97, 137, 174, 208, 240, 5, 57,
-106, 151, 192, 231, 5, 59, 111, 158, 202, 243, 5, 55, 103, 147, 187,
-224, 5, 60, 113, 161, 206, 248, 4, 65, 122, 175, 224, 4, 67, 127,
-182, 234, };
-static const unsigned char cache_caps50[168] = {
-224, 224, 224, 224, 224, 224, 224, 224, 160, 160, 160, 160, 185, 185, 185,
-178, 178, 168, 134, 61, 37, 224, 224, 224, 224, 224, 224, 224, 224, 240,
-240, 240, 240, 207, 207, 207, 198, 198, 183, 144, 66, 40, 160, 160, 160,
-160, 160, 160, 160, 160, 185, 185, 185, 185, 193, 193, 193, 183, 183, 172,
-138, 64, 38, 240, 240, 240, 240, 240, 240, 240, 240, 207, 207, 207, 207,
-204, 204, 204, 193, 193, 180, 143, 66, 40, 185, 185, 185, 185, 185, 185,
-185, 185, 193, 193, 193, 193, 193, 193, 193, 183, 183, 172, 138, 65, 39,
-207, 207, 207, 207, 207, 207, 207, 207, 204, 204, 204, 204, 201, 201, 201,
-188, 188, 176, 141, 66, 40, 193, 193, 193, 193, 193, 193, 193, 193, 193,
-193, 193, 193, 194, 194, 194, 184, 184, 173, 139, 65, 39, 204, 204, 204,
-204, 204, 204, 204, 204, 201, 201, 201, 201, 198, 198, 198, 187, 187, 175,
-140, 66, 40, };
-#endif
-
-#ifdef ENABLE_QEXT
-# ifndef DEF_QEXT_PULSE_CACHE50
-# define DEF_QEXT_PULSE_CACHE50
-static const opus_int16 qext_cache_index50[70] = {
-0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 41,
-41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 41, 61, 61,
-61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 61, 72, 72, 72,
-72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 72, 80, 80, 80, 80,
-80, 80, 80, 80, 80, 80, 80, 80, 80, 80, };
-static const unsigned char qext_cache_bits50[86] = {
-40, 26, 45, 59, 70, 79, 87, 94, 100, 105, 110, 114, 118, 122, 125,
-128, 131, 136, 141, 146, 150, 153, 157, 160, 163, 168, 173, 178, 182, 185,
-189, 192, 195, 200, 205, 210, 214, 217, 221, 224, 227, 19, 34, 61, 83,
-101, 118, 132, 145, 157, 167, 177, 186, 194, 202, 209, 216, 222, 234, 245,
-254, 10, 42, 77, 107, 133, 157, 179, 200, 219, 236, 253, 7, 50, 93,
-131, 165, 197, 227, 255, 5, 58, 109, 155, 197, 237, };
-static const unsigned char qext_cache_caps50[112] = {
-159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 159, 171,
-171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 171, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 167, 167, 167,
-167, 167, 167, 167, 167, 167, 167, 167, 167, 167, 167, 163, 163, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 163, 163, 166, 166, 166, 166, 166,
-166, 166, 166, 166, 166, 166, 166, 166, 166, 163, 163, 163, 163, 163, 163,
-163, 163, 163, 163, 163, 163, 163, 163, 165, 165, 165, 165, 165, 165, 165,
-165, 165, 165, 165, 165, 165, 165, };
-# endif
-#endif
-
-#ifndef FFT_TWIDDLES96000_1920
-#define FFT_TWIDDLES96000_1920
-static const kiss_twiddle_cpx fft_twiddles96000_1920[960] = {
-{1.0000000f, -0.0000000f}, {0.99997858f, -0.0065449380f},
-{0.99991433f, -0.013089596f}, {0.99980724f, -0.019633692f},
-{0.99965732f, -0.026176948f}, {0.99946459f, -0.032719083f},
-{0.99922904f, -0.039259816f}, {0.99895068f, -0.045798867f},
-{0.99862953f, -0.052335956f}, {0.99826561f, -0.058870804f},
-{0.99785892f, -0.065403129f}, {0.99740949f, -0.071932653f},
-{0.99691733f, -0.078459096f}, {0.99638247f, -0.084982177f},
-{0.99580493f, -0.091501619f}, {0.99518473f, -0.098017140f},
-{0.99452190f, -0.10452846f}, {0.99381646f, -0.11103531f},
-{0.99306846f, -0.11753740f}, {0.99227791f, -0.12403445f},
-{0.99144486f, -0.13052619f}, {0.99056934f, -0.13701234f},
-{0.98965139f, -0.14349262f}, {0.98869104f, -0.14996676f},
-{0.98768834f, -0.15643447f}, {0.98664333f, -0.16289547f},
-{0.98555606f, -0.16934950f}, {0.98442657f, -0.17579628f},
-{0.98325491f, -0.18223553f}, {0.98204113f, -0.18866696f},
-{0.98078528f, -0.19509032f}, {0.97948742f, -0.20150532f},
-{0.97814760f, -0.20791169f}, {0.97676588f, -0.21430915f},
-{0.97534232f, -0.22069744f}, {0.97387698f, -0.22707626f},
-{0.97236992f, -0.23344536f}, {0.97082121f, -0.23980446f},
-{0.96923091f, -0.24615329f}, {0.96759909f, -0.25249158f},
-{0.96592583f, -0.25881905f}, {0.96421118f, -0.26513543f},
-{0.96245524f, -0.27144045f}, {0.96065806f, -0.27773385f},
-{0.95881973f, -0.28401534f}, {0.95694034f, -0.29028468f},
-{0.95501994f, -0.29654157f}, {0.95305864f, -0.30278577f},
-{0.95105652f, -0.30901699f}, {0.94901365f, -0.31523498f},
-{0.94693013f, -0.32143947f}, {0.94480605f, -0.32763018f},
-{0.94264149f, -0.33380686f}, {0.94043656f, -0.33996924f},
-{0.93819134f, -0.34611706f}, {0.93590593f, -0.35225005f},
-{0.93358043f, -0.35836795f}, {0.93121493f, -0.36447050f},
-{0.92880955f, -0.37055744f}, {0.92636438f, -0.37662850f},
-{0.92387953f, -0.38268343f}, {0.92135511f, -0.38872197f},
-{0.91879121f, -0.39474386f}, {0.91618796f, -0.40074883f},
-{0.91354546f, -0.40673664f}, {0.91086382f, -0.41270703f},
-{0.90814317f, -0.41865974f}, {0.90538362f, -0.42459451f},
-{0.90258528f, -0.43051110f}, {0.89974828f, -0.43640924f},
-{0.89687274f, -0.44228869f}, {0.89395878f, -0.44814919f},
-{0.89100652f, -0.45399050f}, {0.88801610f, -0.45981236f},
-{0.88498764f, -0.46561452f}, {0.88192126f, -0.47139674f},
-{0.87881711f, -0.47715876f}, {0.87567532f, -0.48290034f},
-{0.87249601f, -0.48862124f}, {0.86927932f, -0.49432121f},
-{0.86602540f, -0.50000000f}, {0.86273439f, -0.50565737f},
-{0.85940641f, -0.51129309f}, {0.85604162f, -0.51690690f},
-{0.85264016f, -0.52249856f}, {0.84920218f, -0.52806785f},
-{0.84572782f, -0.53361452f}, {0.84221723f, -0.53913832f},
-{0.83867057f, -0.54463904f}, {0.83508798f, -0.55011642f},
-{0.83146961f, -0.55557023f}, {0.82781563f, -0.56100025f},
-{0.82412619f, -0.56640624f}, {0.82040144f, -0.57178796f},
-{0.81664156f, -0.57714519f}, {0.81284668f, -0.58247770f},
-{0.80901699f, -0.58778525f}, {0.80515265f, -0.59306763f},
-{0.80125381f, -0.59832460f}, {0.79732065f, -0.60355594f},
-{0.79335334f, -0.60876143f}, {0.78935204f, -0.61394084f},
-{0.78531693f, -0.61909395f}, {0.78124818f, -0.62422054f},
-{0.77714596f, -0.62932039f}, {0.77301045f, -0.63439328f},
-{0.76884183f, -0.63943900f}, {0.76464028f, -0.64445733f},
-{0.76040597f, -0.64944805f}, {0.75613908f, -0.65441095f},
-{0.75183981f, -0.65934582f}, {0.74750833f, -0.66425244f},
-{0.74314483f, -0.66913061f}, {0.73874949f, -0.67398011f},
-{0.73432251f, -0.67880075f}, {0.72986407f, -0.68359230f},
-{0.72537437f, -0.68835458f}, {0.72085360f, -0.69308736f},
-{0.71630194f, -0.69779046f}, {0.71171961f, -0.70246367f},
-{0.70710678f, -0.70710678f}, {0.70246367f, -0.71171961f},
-{0.69779046f, -0.71630194f}, {0.69308736f, -0.72085360f},
-{0.68835458f, -0.72537437f}, {0.68359230f, -0.72986407f},
-{0.67880075f, -0.73432251f}, {0.67398011f, -0.73874949f},
-{0.66913061f, -0.74314483f}, {0.66425244f, -0.74750833f},
-{0.65934582f, -0.75183981f}, {0.65441095f, -0.75613908f},
-{0.64944805f, -0.76040597f}, {0.64445733f, -0.76464028f},
-{0.63943900f, -0.76884183f}, {0.63439328f, -0.77301045f},
-{0.62932039f, -0.77714596f}, {0.62422054f, -0.78124818f},
-{0.61909395f, -0.78531693f}, {0.61394084f, -0.78935204f},
-{0.60876143f, -0.79335334f}, {0.60355594f, -0.79732065f},
-{0.59832460f, -0.80125381f}, {0.59306763f, -0.80515265f},
-{0.58778525f, -0.80901699f}, {0.58247770f, -0.81284668f},
-{0.57714519f, -0.81664156f}, {0.57178796f, -0.82040144f},
-{0.56640624f, -0.82412619f}, {0.56100025f, -0.82781563f},
-{0.55557023f, -0.83146961f}, {0.55011642f, -0.83508798f},
-{0.54463904f, -0.83867057f}, {0.53913832f, -0.84221723f},
-{0.53361452f, -0.84572782f}, {0.52806785f, -0.84920218f},
-{0.52249856f, -0.85264016f}, {0.51690690f, -0.85604162f},
-{0.51129309f, -0.85940641f}, {0.50565737f, -0.86273439f},
-{0.50000000f, -0.86602540f}, {0.49432121f, -0.86927932f},
-{0.48862124f, -0.87249601f}, {0.48290034f, -0.87567532f},
-{0.47715876f, -0.87881711f}, {0.47139674f, -0.88192126f},
-{0.46561452f, -0.88498764f}, {0.45981236f, -0.88801610f},
-{0.45399050f, -0.89100652f}, {0.44814919f, -0.89395878f},
-{0.44228869f, -0.89687274f}, {0.43640924f, -0.89974828f},
-{0.43051110f, -0.90258528f}, {0.42459451f, -0.90538362f},
-{0.41865974f, -0.90814317f}, {0.41270703f, -0.91086382f},
-{0.40673664f, -0.91354546f}, {0.40074883f, -0.91618796f},
-{0.39474386f, -0.91879121f}, {0.38872197f, -0.92135511f},
-{0.38268343f, -0.92387953f}, {0.37662850f, -0.92636438f},
-{0.37055744f, -0.92880955f}, {0.36447050f, -0.93121493f},
-{0.35836795f, -0.93358043f}, {0.35225005f, -0.93590593f},
-{0.34611706f, -0.93819134f}, {0.33996924f, -0.94043656f},
-{0.33380686f, -0.94264149f}, {0.32763018f, -0.94480605f},
-{0.32143947f, -0.94693013f}, {0.31523498f, -0.94901365f},
-{0.30901699f, -0.95105652f}, {0.30278577f, -0.95305864f},
-{0.29654157f, -0.95501994f}, {0.29028468f, -0.95694034f},
-{0.28401534f, -0.95881973f}, {0.27773385f, -0.96065806f},
-{0.27144045f, -0.96245524f}, {0.26513543f, -0.96421118f},
-{0.25881905f, -0.96592583f}, {0.25249158f, -0.96759909f},
-{0.24615329f, -0.96923091f}, {0.23980446f, -0.97082121f},
-{0.23344536f, -0.97236992f}, {0.22707626f, -0.97387698f},
-{0.22069744f, -0.97534232f}, {0.21430915f, -0.97676588f},
-{0.20791169f, -0.97814760f}, {0.20150532f, -0.97948742f},
-{0.19509032f, -0.98078528f}, {0.18866696f, -0.98204113f},
-{0.18223553f, -0.98325491f}, {0.17579628f, -0.98442657f},
-{0.16934950f, -0.98555606f}, {0.16289547f, -0.98664333f},
-{0.15643447f, -0.98768834f}, {0.14996676f, -0.98869104f},
-{0.14349262f, -0.98965139f}, {0.13701234f, -0.99056934f},
-{0.13052619f, -0.99144486f}, {0.12403445f, -0.99227791f},
-{0.11753740f, -0.99306846f}, {0.11103531f, -0.99381646f},
-{0.10452846f, -0.99452190f}, {0.098017140f, -0.99518473f},
-{0.091501619f, -0.99580493f}, {0.084982177f, -0.99638247f},
-{0.078459096f, -0.99691733f}, {0.071932653f, -0.99740949f},
-{0.065403129f, -0.99785892f}, {0.058870804f, -0.99826561f},
-{0.052335956f, -0.99862953f}, {0.045798867f, -0.99895068f},
-{0.039259816f, -0.99922904f}, {0.032719083f, -0.99946459f},
-{0.026176948f, -0.99965732f}, {0.019633692f, -0.99980724f},
-{0.013089596f, -0.99991433f}, {0.0065449380f, -0.99997858f},
-{6.1232340e-17f, -1.0000000f}, {-0.0065449380f, -0.99997858f},
-{-0.013089596f, -0.99991433f}, {-0.019633692f, -0.99980724f},
-{-0.026176948f, -0.99965732f}, {-0.032719083f, -0.99946459f},
-{-0.039259816f, -0.99922904f}, {-0.045798867f, -0.99895068f},
-{-0.052335956f, -0.99862953f}, {-0.058870804f, -0.99826561f},
-{-0.065403129f, -0.99785892f}, {-0.071932653f, -0.99740949f},
-{-0.078459096f, -0.99691733f}, {-0.084982177f, -0.99638247f},
-{-0.091501619f, -0.99580493f}, {-0.098017140f, -0.99518473f},
-{-0.10452846f, -0.99452190f}, {-0.11103531f, -0.99381646f},
-{-0.11753740f, -0.99306846f}, {-0.12403445f, -0.99227791f},
-{-0.13052619f, -0.99144486f}, {-0.13701234f, -0.99056934f},
-{-0.14349262f, -0.98965139f}, {-0.14996676f, -0.98869104f},
-{-0.15643447f, -0.98768834f}, {-0.16289547f, -0.98664333f},
-{-0.16934950f, -0.98555606f}, {-0.17579628f, -0.98442657f},
-{-0.18223553f, -0.98325491f}, {-0.18866696f, -0.98204113f},
-{-0.19509032f, -0.98078528f}, {-0.20150532f, -0.97948742f},
-{-0.20791169f, -0.97814760f}, {-0.21430915f, -0.97676588f},
-{-0.22069744f, -0.97534232f}, {-0.22707626f, -0.97387698f},
-{-0.23344536f, -0.97236992f}, {-0.23980446f, -0.97082121f},
-{-0.24615329f, -0.96923091f}, {-0.25249158f, -0.96759909f},
-{-0.25881905f, -0.96592583f}, {-0.26513543f, -0.96421118f},
-{-0.27144045f, -0.96245524f}, {-0.27773385f, -0.96065806f},
-{-0.28401534f, -0.95881973f}, {-0.29028468f, -0.95694034f},
-{-0.29654157f, -0.95501994f}, {-0.30278577f, -0.95305864f},
-{-0.30901699f, -0.95105652f}, {-0.31523498f, -0.94901365f},
-{-0.32143947f, -0.94693013f}, {-0.32763018f, -0.94480605f},
-{-0.33380686f, -0.94264149f}, {-0.33996924f, -0.94043656f},
-{-0.34611706f, -0.93819134f}, {-0.35225005f, -0.93590593f},
-{-0.35836795f, -0.93358043f}, {-0.36447050f, -0.93121493f},
-{-0.37055744f, -0.92880955f}, {-0.37662850f, -0.92636438f},
-{-0.38268343f, -0.92387953f}, {-0.38872197f, -0.92135511f},
-{-0.39474386f, -0.91879121f}, {-0.40074883f, -0.91618796f},
-{-0.40673664f, -0.91354546f}, {-0.41270703f, -0.91086382f},
-{-0.41865974f, -0.90814317f}, {-0.42459451f, -0.90538362f},
-{-0.43051110f, -0.90258528f}, {-0.43640924f, -0.89974828f},
-{-0.44228869f, -0.89687274f}, {-0.44814919f, -0.89395878f},
-{-0.45399050f, -0.89100652f}, {-0.45981236f, -0.88801610f},
-{-0.46561452f, -0.88498764f}, {-0.47139674f, -0.88192126f},
-{-0.47715876f, -0.87881711f}, {-0.48290034f, -0.87567532f},
-{-0.48862124f, -0.87249601f}, {-0.49432121f, -0.86927932f},
-{-0.50000000f, -0.86602540f}, {-0.50565737f, -0.86273439f},
-{-0.51129309f, -0.85940641f}, {-0.51690690f, -0.85604162f},
-{-0.52249856f, -0.85264016f}, {-0.52806785f, -0.84920218f},
-{-0.53361452f, -0.84572782f}, {-0.53913832f, -0.84221723f},
-{-0.54463904f, -0.83867057f}, {-0.55011642f, -0.83508798f},
-{-0.55557023f, -0.83146961f}, {-0.56100025f, -0.82781563f},
-{-0.56640624f, -0.82412619f}, {-0.57178796f, -0.82040144f},
-{-0.57714519f, -0.81664156f}, {-0.58247770f, -0.81284668f},
-{-0.58778525f, -0.80901699f}, {-0.59306763f, -0.80515265f},
-{-0.59832460f, -0.80125381f}, {-0.60355594f, -0.79732065f},
-{-0.60876143f, -0.79335334f}, {-0.61394084f, -0.78935204f},
-{-0.61909395f, -0.78531693f}, {-0.62422054f, -0.78124818f},
-{-0.62932039f, -0.77714596f}, {-0.63439328f, -0.77301045f},
-{-0.63943900f, -0.76884183f}, {-0.64445733f, -0.76464028f},
-{-0.64944805f, -0.76040597f}, {-0.65441095f, -0.75613908f},
-{-0.65934582f, -0.75183981f}, {-0.66425244f, -0.74750833f},
-{-0.66913061f, -0.74314483f}, {-0.67398011f, -0.73874949f},
-{-0.67880075f, -0.73432251f}, {-0.68359230f, -0.72986407f},
-{-0.68835458f, -0.72537437f}, {-0.69308736f, -0.72085360f},
-{-0.69779046f, -0.71630194f}, {-0.70246367f, -0.71171961f},
-{-0.70710678f, -0.70710678f}, {-0.71171961f, -0.70246367f},
-{-0.71630194f, -0.69779046f}, {-0.72085360f, -0.69308736f},
-{-0.72537437f, -0.68835458f}, {-0.72986407f, -0.68359230f},
-{-0.73432251f, -0.67880075f}, {-0.73874949f, -0.67398011f},
-{-0.74314483f, -0.66913061f}, {-0.74750833f, -0.66425244f},
-{-0.75183981f, -0.65934582f}, {-0.75613908f, -0.65441095f},
-{-0.76040597f, -0.64944805f}, {-0.76464028f, -0.64445733f},
-{-0.76884183f, -0.63943900f}, {-0.77301045f, -0.63439328f},
-{-0.77714596f, -0.62932039f}, {-0.78124818f, -0.62422054f},
-{-0.78531693f, -0.61909395f}, {-0.78935204f, -0.61394084f},
-{-0.79335334f, -0.60876143f}, {-0.79732065f, -0.60355594f},
-{-0.80125381f, -0.59832460f}, {-0.80515265f, -0.59306763f},
-{-0.80901699f, -0.58778525f}, {-0.81284668f, -0.58247770f},
-{-0.81664156f, -0.57714519f}, {-0.82040144f, -0.57178796f},
-{-0.82412619f, -0.56640624f}, {-0.82781563f, -0.56100025f},
-{-0.83146961f, -0.55557023f}, {-0.83508798f, -0.55011642f},
-{-0.83867057f, -0.54463904f}, {-0.84221723f, -0.53913832f},
-{-0.84572782f, -0.53361452f}, {-0.84920218f, -0.52806785f},
-{-0.85264016f, -0.52249856f}, {-0.85604162f, -0.51690690f},
-{-0.85940641f, -0.51129309f}, {-0.86273439f, -0.50565737f},
-{-0.86602540f, -0.50000000f}, {-0.86927932f, -0.49432121f},
-{-0.87249601f, -0.48862124f}, {-0.87567532f, -0.48290034f},
-{-0.87881711f, -0.47715876f}, {-0.88192126f, -0.47139674f},
-{-0.88498764f, -0.46561452f}, {-0.88801610f, -0.45981236f},
-{-0.89100652f, -0.45399050f}, {-0.89395878f, -0.44814919f},
-{-0.89687274f, -0.44228869f}, {-0.89974828f, -0.43640924f},
-{-0.90258528f, -0.43051110f}, {-0.90538362f, -0.42459451f},
-{-0.90814317f, -0.41865974f}, {-0.91086382f, -0.41270703f},
-{-0.91354546f, -0.40673664f}, {-0.91618796f, -0.40074883f},
-{-0.91879121f, -0.39474386f}, {-0.92135511f, -0.38872197f},
-{-0.92387953f, -0.38268343f}, {-0.92636438f, -0.37662850f},
-{-0.92880955f, -0.37055744f}, {-0.93121493f, -0.36447050f},
-{-0.93358043f, -0.35836795f}, {-0.93590593f, -0.35225005f},
-{-0.93819134f, -0.34611706f}, {-0.94043656f, -0.33996924f},
-{-0.94264149f, -0.33380686f}, {-0.94480605f, -0.32763018f},
-{-0.94693013f, -0.32143947f}, {-0.94901365f, -0.31523498f},
-{-0.95105652f, -0.30901699f}, {-0.95305864f, -0.30278577f},
-{-0.95501994f, -0.29654157f}, {-0.95694034f, -0.29028468f},
-{-0.95881973f, -0.28401534f}, {-0.96065806f, -0.27773385f},
-{-0.96245524f, -0.27144045f}, {-0.96421118f, -0.26513543f},
-{-0.96592583f, -0.25881905f}, {-0.96759909f, -0.25249158f},
-{-0.96923091f, -0.24615329f}, {-0.97082121f, -0.23980446f},
-{-0.97236992f, -0.23344536f}, {-0.97387698f, -0.22707626f},
-{-0.97534232f, -0.22069744f}, {-0.97676588f, -0.21430915f},
-{-0.97814760f, -0.20791169f}, {-0.97948742f, -0.20150532f},
-{-0.98078528f, -0.19509032f}, {-0.98204113f, -0.18866696f},
-{-0.98325491f, -0.18223553f}, {-0.98442657f, -0.17579628f},
-{-0.98555606f, -0.16934950f}, {-0.98664333f, -0.16289547f},
-{-0.98768834f, -0.15643447f}, {-0.98869104f, -0.14996676f},
-{-0.98965139f, -0.14349262f}, {-0.99056934f, -0.13701234f},
-{-0.99144486f, -0.13052619f}, {-0.99227791f, -0.12403445f},
-{-0.99306846f, -0.11753740f}, {-0.99381646f, -0.11103531f},
-{-0.99452190f, -0.10452846f}, {-0.99518473f, -0.098017140f},
-{-0.99580493f, -0.091501619f}, {-0.99638247f, -0.084982177f},
-{-0.99691733f, -0.078459096f}, {-0.99740949f, -0.071932653f},
-{-0.99785892f, -0.065403129f}, {-0.99826561f, -0.058870804f},
-{-0.99862953f, -0.052335956f}, {-0.99895068f, -0.045798867f},
-{-0.99922904f, -0.039259816f}, {-0.99946459f, -0.032719083f},
-{-0.99965732f, -0.026176948f}, {-0.99980724f, -0.019633692f},
-{-0.99991433f, -0.013089596f}, {-0.99997858f, -0.0065449380f},
-{-1.0000000f, -1.2246468e-16f}, {-0.99997858f, 0.0065449380f},
-{-0.99991433f, 0.013089596f}, {-0.99980724f, 0.019633692f},
-{-0.99965732f, 0.026176948f}, {-0.99946459f, 0.032719083f},
-{-0.99922904f, 0.039259816f}, {-0.99895068f, 0.045798867f},
-{-0.99862953f, 0.052335956f}, {-0.99826561f, 0.058870804f},
-{-0.99785892f, 0.065403129f}, {-0.99740949f, 0.071932653f},
-{-0.99691733f, 0.078459096f}, {-0.99638247f, 0.084982177f},
-{-0.99580493f, 0.091501619f}, {-0.99518473f, 0.098017140f},
-{-0.99452190f, 0.10452846f}, {-0.99381646f, 0.11103531f},
-{-0.99306846f, 0.11753740f}, {-0.99227791f, 0.12403445f},
-{-0.99144486f, 0.13052619f}, {-0.99056934f, 0.13701234f},
-{-0.98965139f, 0.14349262f}, {-0.98869104f, 0.14996676f},
-{-0.98768834f, 0.15643447f}, {-0.98664333f, 0.16289547f},
-{-0.98555606f, 0.16934950f}, {-0.98442657f, 0.17579628f},
-{-0.98325491f, 0.18223553f}, {-0.98204113f, 0.18866696f},
-{-0.98078528f, 0.19509032f}, {-0.97948742f, 0.20150532f},
-{-0.97814760f, 0.20791169f}, {-0.97676588f, 0.21430915f},
-{-0.97534232f, 0.22069744f}, {-0.97387698f, 0.22707626f},
-{-0.97236992f, 0.23344536f}, {-0.97082121f, 0.23980446f},
-{-0.96923091f, 0.24615329f}, {-0.96759909f, 0.25249158f},
-{-0.96592583f, 0.25881905f}, {-0.96421118f, 0.26513543f},
-{-0.96245524f, 0.27144045f}, {-0.96065806f, 0.27773385f},
-{-0.95881973f, 0.28401534f}, {-0.95694034f, 0.29028468f},
-{-0.95501994f, 0.29654157f}, {-0.95305864f, 0.30278577f},
-{-0.95105652f, 0.30901699f}, {-0.94901365f, 0.31523498f},
-{-0.94693013f, 0.32143947f}, {-0.94480605f, 0.32763018f},
-{-0.94264149f, 0.33380686f}, {-0.94043656f, 0.33996924f},
-{-0.93819134f, 0.34611706f}, {-0.93590593f, 0.35225005f},
-{-0.93358043f, 0.35836795f}, {-0.93121493f, 0.36447050f},
-{-0.92880955f, 0.37055744f}, {-0.92636438f, 0.37662850f},
-{-0.92387953f, 0.38268343f}, {-0.92135511f, 0.38872197f},
-{-0.91879121f, 0.39474386f}, {-0.91618796f, 0.40074883f},
-{-0.91354546f, 0.40673664f}, {-0.91086382f, 0.41270703f},
-{-0.90814317f, 0.41865974f}, {-0.90538362f, 0.42459451f},
-{-0.90258528f, 0.43051110f}, {-0.89974828f, 0.43640924f},
-{-0.89687274f, 0.44228869f}, {-0.89395878f, 0.44814919f},
-{-0.89100652f, 0.45399050f}, {-0.88801610f, 0.45981236f},
-{-0.88498764f, 0.46561452f}, {-0.88192126f, 0.47139674f},
-{-0.87881711f, 0.47715876f}, {-0.87567532f, 0.48290034f},
-{-0.87249601f, 0.48862124f}, {-0.86927932f, 0.49432121f},
-{-0.86602540f, 0.50000000f}, {-0.86273439f, 0.50565737f},
-{-0.85940641f, 0.51129309f}, {-0.85604162f, 0.51690690f},
-{-0.85264016f, 0.52249856f}, {-0.84920218f, 0.52806785f},
-{-0.84572782f, 0.53361452f}, {-0.84221723f, 0.53913832f},
-{-0.83867057f, 0.54463904f}, {-0.83508798f, 0.55011642f},
-{-0.83146961f, 0.55557023f}, {-0.82781563f, 0.56100025f},
-{-0.82412619f, 0.56640624f}, {-0.82040144f, 0.57178796f},
-{-0.81664156f, 0.57714519f}, {-0.81284668f, 0.58247770f},
-{-0.80901699f, 0.58778525f}, {-0.80515265f, 0.59306763f},
-{-0.80125381f, 0.59832460f}, {-0.79732065f, 0.60355594f},
-{-0.79335334f, 0.60876143f}, {-0.78935204f, 0.61394084f},
-{-0.78531693f, 0.61909395f}, {-0.78124818f, 0.62422054f},
-{-0.77714596f, 0.62932039f}, {-0.77301045f, 0.63439328f},
-{-0.76884183f, 0.63943900f}, {-0.76464028f, 0.64445733f},
-{-0.76040597f, 0.64944805f}, {-0.75613908f, 0.65441095f},
-{-0.75183981f, 0.65934582f}, {-0.74750833f, 0.66425244f},
-{-0.74314483f, 0.66913061f}, {-0.73874949f, 0.67398011f},
-{-0.73432251f, 0.67880075f}, {-0.72986407f, 0.68359230f},
-{-0.72537437f, 0.68835458f}, {-0.72085360f, 0.69308736f},
-{-0.71630194f, 0.69779046f}, {-0.71171961f, 0.70246367f},
-{-0.70710678f, 0.70710678f}, {-0.70246367f, 0.71171961f},
-{-0.69779046f, 0.71630194f}, {-0.69308736f, 0.72085360f},
-{-0.68835458f, 0.72537437f}, {-0.68359230f, 0.72986407f},
-{-0.67880075f, 0.73432251f}, {-0.67398011f, 0.73874949f},
-{-0.66913061f, 0.74314483f}, {-0.66425244f, 0.74750833f},
-{-0.65934582f, 0.75183981f}, {-0.65441095f, 0.75613908f},
-{-0.64944805f, 0.76040597f}, {-0.64445733f, 0.76464028f},
-{-0.63943900f, 0.76884183f}, {-0.63439328f, 0.77301045f},
-{-0.62932039f, 0.77714596f}, {-0.62422054f, 0.78124818f},
-{-0.61909395f, 0.78531693f}, {-0.61394084f, 0.78935204f},
-{-0.60876143f, 0.79335334f}, {-0.60355594f, 0.79732065f},
-{-0.59832460f, 0.80125381f}, {-0.59306763f, 0.80515265f},
-{-0.58778525f, 0.80901699f}, {-0.58247770f, 0.81284668f},
-{-0.57714519f, 0.81664156f}, {-0.57178796f, 0.82040144f},
-{-0.56640624f, 0.82412619f}, {-0.56100025f, 0.82781563f},
-{-0.55557023f, 0.83146961f}, {-0.55011642f, 0.83508798f},
-{-0.54463904f, 0.83867057f}, {-0.53913832f, 0.84221723f},
-{-0.53361452f, 0.84572782f}, {-0.52806785f, 0.84920218f},
-{-0.52249856f, 0.85264016f}, {-0.51690690f, 0.85604162f},
-{-0.51129309f, 0.85940641f}, {-0.50565737f, 0.86273439f},
-{-0.50000000f, 0.86602540f}, {-0.49432121f, 0.86927932f},
-{-0.48862124f, 0.87249601f}, {-0.48290034f, 0.87567532f},
-{-0.47715876f, 0.87881711f}, {-0.47139674f, 0.88192126f},
-{-0.46561452f, 0.88498764f}, {-0.45981236f, 0.88801610f},
-{-0.45399050f, 0.89100652f}, {-0.44814919f, 0.89395878f},
-{-0.44228869f, 0.89687274f}, {-0.43640924f, 0.89974828f},
-{-0.43051110f, 0.90258528f}, {-0.42459451f, 0.90538362f},
-{-0.41865974f, 0.90814317f}, {-0.41270703f, 0.91086382f},
-{-0.40673664f, 0.91354546f}, {-0.40074883f, 0.91618796f},
-{-0.39474386f, 0.91879121f}, {-0.38872197f, 0.92135511f},
-{-0.38268343f, 0.92387953f}, {-0.37662850f, 0.92636438f},
-{-0.37055744f, 0.92880955f}, {-0.36447050f, 0.93121493f},
-{-0.35836795f, 0.93358043f}, {-0.35225005f, 0.93590593f},
-{-0.34611706f, 0.93819134f}, {-0.33996924f, 0.94043656f},
-{-0.33380686f, 0.94264149f}, {-0.32763018f, 0.94480605f},
-{-0.32143947f, 0.94693013f}, {-0.31523498f, 0.94901365f},
-{-0.30901699f, 0.95105652f}, {-0.30278577f, 0.95305864f},
-{-0.29654157f, 0.95501994f}, {-0.29028468f, 0.95694034f},
-{-0.28401534f, 0.95881973f}, {-0.27773385f, 0.96065806f},
-{-0.27144045f, 0.96245524f}, {-0.26513543f, 0.96421118f},
-{-0.25881905f, 0.96592583f}, {-0.25249158f, 0.96759909f},
-{-0.24615329f, 0.96923091f}, {-0.23980446f, 0.97082121f},
-{-0.23344536f, 0.97236992f}, {-0.22707626f, 0.97387698f},
-{-0.22069744f, 0.97534232f}, {-0.21430915f, 0.97676588f},
-{-0.20791169f, 0.97814760f}, {-0.20150532f, 0.97948742f},
-{-0.19509032f, 0.98078528f}, {-0.18866696f, 0.98204113f},
-{-0.18223553f, 0.98325491f}, {-0.17579628f, 0.98442657f},
-{-0.16934950f, 0.98555606f}, {-0.16289547f, 0.98664333f},
-{-0.15643447f, 0.98768834f}, {-0.14996676f, 0.98869104f},
-{-0.14349262f, 0.98965139f}, {-0.13701234f, 0.99056934f},
-{-0.13052619f, 0.99144486f}, {-0.12403445f, 0.99227791f},
-{-0.11753740f, 0.99306846f}, {-0.11103531f, 0.99381646f},
-{-0.10452846f, 0.99452190f}, {-0.098017140f, 0.99518473f},
-{-0.091501619f, 0.99580493f}, {-0.084982177f, 0.99638247f},
-{-0.078459096f, 0.99691733f}, {-0.071932653f, 0.99740949f},
-{-0.065403129f, 0.99785892f}, {-0.058870804f, 0.99826561f},
-{-0.052335956f, 0.99862953f}, {-0.045798867f, 0.99895068f},
-{-0.039259816f, 0.99922904f}, {-0.032719083f, 0.99946459f},
-{-0.026176948f, 0.99965732f}, {-0.019633692f, 0.99980724f},
-{-0.013089596f, 0.99991433f}, {-0.0065449380f, 0.99997858f},
-{-1.8369702e-16f, 1.0000000f}, {0.0065449380f, 0.99997858f},
-{0.013089596f, 0.99991433f}, {0.019633692f, 0.99980724f},
-{0.026176948f, 0.99965732f}, {0.032719083f, 0.99946459f},
-{0.039259816f, 0.99922904f}, {0.045798867f, 0.99895068f},
-{0.052335956f, 0.99862953f}, {0.058870804f, 0.99826561f},
-{0.065403129f, 0.99785892f}, {0.071932653f, 0.99740949f},
-{0.078459096f, 0.99691733f}, {0.084982177f, 0.99638247f},
-{0.091501619f, 0.99580493f}, {0.098017140f, 0.99518473f},
-{0.10452846f, 0.99452190f}, {0.11103531f, 0.99381646f},
-{0.11753740f, 0.99306846f}, {0.12403445f, 0.99227791f},
-{0.13052619f, 0.99144486f}, {0.13701234f, 0.99056934f},
-{0.14349262f, 0.98965139f}, {0.14996676f, 0.98869104f},
-{0.15643447f, 0.98768834f}, {0.16289547f, 0.98664333f},
-{0.16934950f, 0.98555606f}, {0.17579628f, 0.98442657f},
-{0.18223553f, 0.98325491f}, {0.18866696f, 0.98204113f},
-{0.19509032f, 0.98078528f}, {0.20150532f, 0.97948742f},
-{0.20791169f, 0.97814760f}, {0.21430915f, 0.97676588f},
-{0.22069744f, 0.97534232f}, {0.22707626f, 0.97387698f},
-{0.23344536f, 0.97236992f}, {0.23980446f, 0.97082121f},
-{0.24615329f, 0.96923091f}, {0.25249158f, 0.96759909f},
-{0.25881905f, 0.96592583f}, {0.26513543f, 0.96421118f},
-{0.27144045f, 0.96245524f}, {0.27773385f, 0.96065806f},
-{0.28401534f, 0.95881973f}, {0.29028468f, 0.95694034f},
-{0.29654157f, 0.95501994f}, {0.30278577f, 0.95305864f},
-{0.30901699f, 0.95105652f}, {0.31523498f, 0.94901365f},
-{0.32143947f, 0.94693013f}, {0.32763018f, 0.94480605f},
-{0.33380686f, 0.94264149f}, {0.33996924f, 0.94043656f},
-{0.34611706f, 0.93819134f}, {0.35225005f, 0.93590593f},
-{0.35836795f, 0.93358043f}, {0.36447050f, 0.93121493f},
-{0.37055744f, 0.92880955f}, {0.37662850f, 0.92636438f},
-{0.38268343f, 0.92387953f}, {0.38872197f, 0.92135511f},
-{0.39474386f, 0.91879121f}, {0.40074883f, 0.91618796f},
-{0.40673664f, 0.91354546f}, {0.41270703f, 0.91086382f},
-{0.41865974f, 0.90814317f}, {0.42459451f, 0.90538362f},
-{0.43051110f, 0.90258528f}, {0.43640924f, 0.89974828f},
-{0.44228869f, 0.89687274f}, {0.44814919f, 0.89395878f},
-{0.45399050f, 0.89100652f}, {0.45981236f, 0.88801610f},
-{0.46561452f, 0.88498764f}, {0.47139674f, 0.88192126f},
-{0.47715876f, 0.87881711f}, {0.48290034f, 0.87567532f},
-{0.48862124f, 0.87249601f}, {0.49432121f, 0.86927932f},
-{0.50000000f, 0.86602540f}, {0.50565737f, 0.86273439f},
-{0.51129309f, 0.85940641f}, {0.51690690f, 0.85604162f},
-{0.52249856f, 0.85264016f}, {0.52806785f, 0.84920218f},
-{0.53361452f, 0.84572782f}, {0.53913832f, 0.84221723f},
-{0.54463904f, 0.83867057f}, {0.55011642f, 0.83508798f},
-{0.55557023f, 0.83146961f}, {0.56100025f, 0.82781563f},
-{0.56640624f, 0.82412619f}, {0.57178796f, 0.82040144f},
-{0.57714519f, 0.81664156f}, {0.58247770f, 0.81284668f},
-{0.58778525f, 0.80901699f}, {0.59306763f, 0.80515265f},
-{0.59832460f, 0.80125381f}, {0.60355594f, 0.79732065f},
-{0.60876143f, 0.79335334f}, {0.61394084f, 0.78935204f},
-{0.61909395f, 0.78531693f}, {0.62422054f, 0.78124818f},
-{0.62932039f, 0.77714596f}, {0.63439328f, 0.77301045f},
-{0.63943900f, 0.76884183f}, {0.64445733f, 0.76464028f},
-{0.64944805f, 0.76040597f}, {0.65441095f, 0.75613908f},
-{0.65934582f, 0.75183981f}, {0.66425244f, 0.74750833f},
-{0.66913061f, 0.74314483f}, {0.67398011f, 0.73874949f},
-{0.67880075f, 0.73432251f}, {0.68359230f, 0.72986407f},
-{0.68835458f, 0.72537437f}, {0.69308736f, 0.72085360f},
-{0.69779046f, 0.71630194f}, {0.70246367f, 0.71171961f},
-{0.70710678f, 0.70710678f}, {0.71171961f, 0.70246367f},
-{0.71630194f, 0.69779046f}, {0.72085360f, 0.69308736f},
-{0.72537437f, 0.68835458f}, {0.72986407f, 0.68359230f},
-{0.73432251f, 0.67880075f}, {0.73874949f, 0.67398011f},
-{0.74314483f, 0.66913061f}, {0.74750833f, 0.66425244f},
-{0.75183981f, 0.65934582f}, {0.75613908f, 0.65441095f},
-{0.76040597f, 0.64944805f}, {0.76464028f, 0.64445733f},
-{0.76884183f, 0.63943900f}, {0.77301045f, 0.63439328f},
-{0.77714596f, 0.62932039f}, {0.78124818f, 0.62422054f},
-{0.78531693f, 0.61909395f}, {0.78935204f, 0.61394084f},
-{0.79335334f, 0.60876143f}, {0.79732065f, 0.60355594f},
-{0.80125381f, 0.59832460f}, {0.80515265f, 0.59306763f},
-{0.80901699f, 0.58778525f}, {0.81284668f, 0.58247770f},
-{0.81664156f, 0.57714519f}, {0.82040144f, 0.57178796f},
-{0.82412619f, 0.56640624f}, {0.82781563f, 0.56100025f},
-{0.83146961f, 0.55557023f}, {0.83508798f, 0.55011642f},
-{0.83867057f, 0.54463904f}, {0.84221723f, 0.53913832f},
-{0.84572782f, 0.53361452f}, {0.84920218f, 0.52806785f},
-{0.85264016f, 0.52249856f}, {0.85604162f, 0.51690690f},
-{0.85940641f, 0.51129309f}, {0.86273439f, 0.50565737f},
-{0.86602540f, 0.50000000f}, {0.86927932f, 0.49432121f},
-{0.87249601f, 0.48862124f}, {0.87567532f, 0.48290034f},
-{0.87881711f, 0.47715876f}, {0.88192126f, 0.47139674f},
-{0.88498764f, 0.46561452f}, {0.88801610f, 0.45981236f},
-{0.89100652f, 0.45399050f}, {0.89395878f, 0.44814919f},
-{0.89687274f, 0.44228869f}, {0.89974828f, 0.43640924f},
-{0.90258528f, 0.43051110f}, {0.90538362f, 0.42459451f},
-{0.90814317f, 0.41865974f}, {0.91086382f, 0.41270703f},
-{0.91354546f, 0.40673664f}, {0.91618796f, 0.40074883f},
-{0.91879121f, 0.39474386f}, {0.92135511f, 0.38872197f},
-{0.92387953f, 0.38268343f}, {0.92636438f, 0.37662850f},
-{0.92880955f, 0.37055744f}, {0.93121493f, 0.36447050f},
-{0.93358043f, 0.35836795f}, {0.93590593f, 0.35225005f},
-{0.93819134f, 0.34611706f}, {0.94043656f, 0.33996924f},
-{0.94264149f, 0.33380686f}, {0.94480605f, 0.32763018f},
-{0.94693013f, 0.32143947f}, {0.94901365f, 0.31523498f},
-{0.95105652f, 0.30901699f}, {0.95305864f, 0.30278577f},
-{0.95501994f, 0.29654157f}, {0.95694034f, 0.29028468f},
-{0.95881973f, 0.28401534f}, {0.96065806f, 0.27773385f},
-{0.96245524f, 0.27144045f}, {0.96421118f, 0.26513543f},
-{0.96592583f, 0.25881905f}, {0.96759909f, 0.25249158f},
-{0.96923091f, 0.24615329f}, {0.97082121f, 0.23980446f},
-{0.97236992f, 0.23344536f}, {0.97387698f, 0.22707626f},
-{0.97534232f, 0.22069744f}, {0.97676588f, 0.21430915f},
-{0.97814760f, 0.20791169f}, {0.97948742f, 0.20150532f},
-{0.98078528f, 0.19509032f}, {0.98204113f, 0.18866696f},
-{0.98325491f, 0.18223553f}, {0.98442657f, 0.17579628f},
-{0.98555606f, 0.16934950f}, {0.98664333f, 0.16289547f},
-{0.98768834f, 0.15643447f}, {0.98869104f, 0.14996676f},
-{0.98965139f, 0.14349262f}, {0.99056934f, 0.13701234f},
-{0.99144486f, 0.13052619f}, {0.99227791f, 0.12403445f},
-{0.99306846f, 0.11753740f}, {0.99381646f, 0.11103531f},
-{0.99452190f, 0.10452846f}, {0.99518473f, 0.098017140f},
-{0.99580493f, 0.091501619f}, {0.99638247f, 0.084982177f},
-{0.99691733f, 0.078459096f}, {0.99740949f, 0.071932653f},
-{0.99785892f, 0.065403129f}, {0.99826561f, 0.058870804f},
-{0.99862953f, 0.052335956f}, {0.99895068f, 0.045798867f},
-{0.99922904f, 0.039259816f}, {0.99946459f, 0.032719083f},
-{0.99965732f, 0.026176948f}, {0.99980724f, 0.019633692f},
-{0.99991433f, 0.013089596f}, {0.99997858f, 0.0065449380f},
-};
-#ifndef FFT_BITREV960
-#define FFT_BITREV960
-static const opus_int16 fft_bitrev960[960] = {
-0, 192, 384, 576, 768, 64, 256, 448, 640, 832, 128, 320, 512, 704, 896,
-16, 208, 400, 592, 784, 80, 272, 464, 656, 848, 144, 336, 528, 720, 912,
-32, 224, 416, 608, 800, 96, 288, 480, 672, 864, 160, 352, 544, 736, 928,
-48, 240, 432, 624, 816, 112, 304, 496, 688, 880, 176, 368, 560, 752, 944,
-4, 196, 388, 580, 772, 68, 260, 452, 644, 836, 132, 324, 516, 708, 900,
-20, 212, 404, 596, 788, 84, 276, 468, 660, 852, 148, 340, 532, 724, 916,
-36, 228, 420, 612, 804, 100, 292, 484, 676, 868, 164, 356, 548, 740, 932,
-52, 244, 436, 628, 820, 116, 308, 500, 692, 884, 180, 372, 564, 756, 948,
-8, 200, 392, 584, 776, 72, 264, 456, 648, 840, 136, 328, 520, 712, 904,
-24, 216, 408, 600, 792, 88, 280, 472, 664, 856, 152, 344, 536, 728, 920,
-40, 232, 424, 616, 808, 104, 296, 488, 680, 872, 168, 360, 552, 744, 936,
-56, 248, 440, 632, 824, 120, 312, 504, 696, 888, 184, 376, 568, 760, 952,
-12, 204, 396, 588, 780, 76, 268, 460, 652, 844, 140, 332, 524, 716, 908,
-28, 220, 412, 604, 796, 92, 284, 476, 668, 860, 156, 348, 540, 732, 924,
-44, 236, 428, 620, 812, 108, 300, 492, 684, 876, 172, 364, 556, 748, 940,
-60, 252, 444, 636, 828, 124, 316, 508, 700, 892, 188, 380, 572, 764, 956,
-1, 193, 385, 577, 769, 65, 257, 449, 641, 833, 129, 321, 513, 705, 897,
-17, 209, 401, 593, 785, 81, 273, 465, 657, 849, 145, 337, 529, 721, 913,
-33, 225, 417, 609, 801, 97, 289, 481, 673, 865, 161, 353, 545, 737, 929,
-49, 241, 433, 625, 817, 113, 305, 497, 689, 881, 177, 369, 561, 753, 945,
-5, 197, 389, 581, 773, 69, 261, 453, 645, 837, 133, 325, 517, 709, 901,
-21, 213, 405, 597, 789, 85, 277, 469, 661, 853, 149, 341, 533, 725, 917,
-37, 229, 421, 613, 805, 101, 293, 485, 677, 869, 165, 357, 549, 741, 933,
-53, 245, 437, 629, 821, 117, 309, 501, 693, 885, 181, 373, 565, 757, 949,
-9, 201, 393, 585, 777, 73, 265, 457, 649, 841, 137, 329, 521, 713, 905,
-25, 217, 409, 601, 793, 89, 281, 473, 665, 857, 153, 345, 537, 729, 921,
-41, 233, 425, 617, 809, 105, 297, 489, 681, 873, 169, 361, 553, 745, 937,
-57, 249, 441, 633, 825, 121, 313, 505, 697, 889, 185, 377, 569, 761, 953,
-13, 205, 397, 589, 781, 77, 269, 461, 653, 845, 141, 333, 525, 717, 909,
-29, 221, 413, 605, 797, 93, 285, 477, 669, 861, 157, 349, 541, 733, 925,
-45, 237, 429, 621, 813, 109, 301, 493, 685, 877, 173, 365, 557, 749, 941,
-61, 253, 445, 637, 829, 125, 317, 509, 701, 893, 189, 381, 573, 765, 957,
-2, 194, 386, 578, 770, 66, 258, 450, 642, 834, 130, 322, 514, 706, 898,
-18, 210, 402, 594, 786, 82, 274, 466, 658, 850, 146, 338, 530, 722, 914,
-34, 226, 418, 610, 802, 98, 290, 482, 674, 866, 162, 354, 546, 738, 930,
-50, 242, 434, 626, 818, 114, 306, 498, 690, 882, 178, 370, 562, 754, 946,
-6, 198, 390, 582, 774, 70, 262, 454, 646, 838, 134, 326, 518, 710, 902,
-22, 214, 406, 598, 790, 86, 278, 470, 662, 854, 150, 342, 534, 726, 918,
-38, 230, 422, 614, 806, 102, 294, 486, 678, 870, 166, 358, 550, 742, 934,
-54, 246, 438, 630, 822, 118, 310, 502, 694, 886, 182, 374, 566, 758, 950,
-10, 202, 394, 586, 778, 74, 266, 458, 650, 842, 138, 330, 522, 714, 906,
-26, 218, 410, 602, 794, 90, 282, 474, 666, 858, 154, 346, 538, 730, 922,
-42, 234, 426, 618, 810, 106, 298, 490, 682, 874, 170, 362, 554, 746, 938,
-58, 250, 442, 634, 826, 122, 314, 506, 698, 890, 186, 378, 570, 762, 954,
-14, 206, 398, 590, 782, 78, 270, 462, 654, 846, 142, 334, 526, 718, 910,
-30, 222, 414, 606, 798, 94, 286, 478, 670, 862, 158, 350, 542, 734, 926,
-46, 238, 430, 622, 814, 110, 302, 494, 686, 878, 174, 366, 558, 750, 942,
-62, 254, 446, 638, 830, 126, 318, 510, 702, 894, 190, 382, 574, 766, 958,
-3, 195, 387, 579, 771, 67, 259, 451, 643, 835, 131, 323, 515, 707, 899,
-19, 211, 403, 595, 787, 83, 275, 467, 659, 851, 147, 339, 531, 723, 915,
-35, 227, 419, 611, 803, 99, 291, 483, 675, 867, 163, 355, 547, 739, 931,
-51, 243, 435, 627, 819, 115, 307, 499, 691, 883, 179, 371, 563, 755, 947,
-7, 199, 391, 583, 775, 71, 263, 455, 647, 839, 135, 327, 519, 711, 903,
-23, 215, 407, 599, 791, 87, 279, 471, 663, 855, 151, 343, 535, 727, 919,
-39, 231, 423, 615, 807, 103, 295, 487, 679, 871, 167, 359, 551, 743, 935,
-55, 247, 439, 631, 823, 119, 311, 503, 695, 887, 183, 375, 567, 759, 951,
-11, 203, 395, 587, 779, 75, 267, 459, 651, 843, 139, 331, 523, 715, 907,
-27, 219, 411, 603, 795, 91, 283, 475, 667, 859, 155, 347, 539, 731, 923,
-43, 235, 427, 619, 811, 107, 299, 491, 683, 875, 171, 363, 555, 747, 939,
-59, 251, 443, 635, 827, 123, 315, 507, 699, 891, 187, 379, 571, 763, 955,
-15, 207, 399, 591, 783, 79, 271, 463, 655, 847, 143, 335, 527, 719, 911,
-31, 223, 415, 607, 799, 95, 287, 479, 671, 863, 159, 351, 543, 735, 927,
-47, 239, 431, 623, 815, 111, 303, 495, 687, 879, 175, 367, 559, 751, 943,
-63, 255, 447, 639, 831, 127, 319, 511, 703, 895, 191, 383, 575, 767, 959,
-};
-#endif
-
-#ifndef FFT_BITREV480
-#define FFT_BITREV480
-static const opus_int16 fft_bitrev480[480] = {
-0, 96, 192, 288, 384, 32, 128, 224, 320, 416, 64, 160, 256, 352, 448,
-8, 104, 200, 296, 392, 40, 136, 232, 328, 424, 72, 168, 264, 360, 456,
-16, 112, 208, 304, 400, 48, 144, 240, 336, 432, 80, 176, 272, 368, 464,
-24, 120, 216, 312, 408, 56, 152, 248, 344, 440, 88, 184, 280, 376, 472,
-4, 100, 196, 292, 388, 36, 132, 228, 324, 420, 68, 164, 260, 356, 452,
-12, 108, 204, 300, 396, 44, 140, 236, 332, 428, 76, 172, 268, 364, 460,
-20, 116, 212, 308, 404, 52, 148, 244, 340, 436, 84, 180, 276, 372, 468,
-28, 124, 220, 316, 412, 60, 156, 252, 348, 444, 92, 188, 284, 380, 476,
-1, 97, 193, 289, 385, 33, 129, 225, 321, 417, 65, 161, 257, 353, 449,
-9, 105, 201, 297, 393, 41, 137, 233, 329, 425, 73, 169, 265, 361, 457,
-17, 113, 209, 305, 401, 49, 145, 241, 337, 433, 81, 177, 273, 369, 465,
-25, 121, 217, 313, 409, 57, 153, 249, 345, 441, 89, 185, 281, 377, 473,
-5, 101, 197, 293, 389, 37, 133, 229, 325, 421, 69, 165, 261, 357, 453,
-13, 109, 205, 301, 397, 45, 141, 237, 333, 429, 77, 173, 269, 365, 461,
-21, 117, 213, 309, 405, 53, 149, 245, 341, 437, 85, 181, 277, 373, 469,
-29, 125, 221, 317, 413, 61, 157, 253, 349, 445, 93, 189, 285, 381, 477,
-2, 98, 194, 290, 386, 34, 130, 226, 322, 418, 66, 162, 258, 354, 450,
-10, 106, 202, 298, 394, 42, 138, 234, 330, 426, 74, 170, 266, 362, 458,
-18, 114, 210, 306, 402, 50, 146, 242, 338, 434, 82, 178, 274, 370, 466,
-26, 122, 218, 314, 410, 58, 154, 250, 346, 442, 90, 186, 282, 378, 474,
-6, 102, 198, 294, 390, 38, 134, 230, 326, 422, 70, 166, 262, 358, 454,
-14, 110, 206, 302, 398, 46, 142, 238, 334, 430, 78, 174, 270, 366, 462,
-22, 118, 214, 310, 406, 54, 150, 246, 342, 438, 86, 182, 278, 374, 470,
-30, 126, 222, 318, 414, 62, 158, 254, 350, 446, 94, 190, 286, 382, 478,
-3, 99, 195, 291, 387, 35, 131, 227, 323, 419, 67, 163, 259, 355, 451,
-11, 107, 203, 299, 395, 43, 139, 235, 331, 427, 75, 171, 267, 363, 459,
-19, 115, 211, 307, 403, 51, 147, 243, 339, 435, 83, 179, 275, 371, 467,
-27, 123, 219, 315, 411, 59, 155, 251, 347, 443, 91, 187, 283, 379, 475,
-7, 103, 199, 295, 391, 39, 135, 231, 327, 423, 71, 167, 263, 359, 455,
-15, 111, 207, 303, 399, 47, 143, 239, 335, 431, 79, 175, 271, 367, 463,
-23, 119, 215, 311, 407, 55, 151, 247, 343, 439, 87, 183, 279, 375, 471,
-31, 127, 223, 319, 415, 63, 159, 255, 351, 447, 95, 191, 287, 383, 479,
-};
-#endif
-
-#ifndef FFT_BITREV240
-#define FFT_BITREV240
-static const opus_int16 fft_bitrev240[240] = {
-0, 48, 96, 144, 192, 16, 64, 112, 160, 208, 32, 80, 128, 176, 224,
-4, 52, 100, 148, 196, 20, 68, 116, 164, 212, 36, 84, 132, 180, 228,
-8, 56, 104, 152, 200, 24, 72, 120, 168, 216, 40, 88, 136, 184, 232,
-12, 60, 108, 156, 204, 28, 76, 124, 172, 220, 44, 92, 140, 188, 236,
-1, 49, 97, 145, 193, 17, 65, 113, 161, 209, 33, 81, 129, 177, 225,
-5, 53, 101, 149, 197, 21, 69, 117, 165, 213, 37, 85, 133, 181, 229,
-9, 57, 105, 153, 201, 25, 73, 121, 169, 217, 41, 89, 137, 185, 233,
-13, 61, 109, 157, 205, 29, 77, 125, 173, 221, 45, 93, 141, 189, 237,
-2, 50, 98, 146, 194, 18, 66, 114, 162, 210, 34, 82, 130, 178, 226,
-6, 54, 102, 150, 198, 22, 70, 118, 166, 214, 38, 86, 134, 182, 230,
-10, 58, 106, 154, 202, 26, 74, 122, 170, 218, 42, 90, 138, 186, 234,
-14, 62, 110, 158, 206, 30, 78, 126, 174, 222, 46, 94, 142, 190, 238,
-3, 51, 99, 147, 195, 19, 67, 115, 163, 211, 35, 83, 131, 179, 227,
-7, 55, 103, 151, 199, 23, 71, 119, 167, 215, 39, 87, 135, 183, 231,
-11, 59, 107, 155, 203, 27, 75, 123, 171, 219, 43, 91, 139, 187, 235,
-15, 63, 111, 159, 207, 31, 79, 127, 175, 223, 47, 95, 143, 191, 239,
-};
-#endif
-
-#ifndef FFT_BITREV120
-#define FFT_BITREV120
-static const opus_int16 fft_bitrev120[120] = {
-0, 24, 48, 72, 96, 8, 32, 56, 80, 104, 16, 40, 64, 88, 112,
-4, 28, 52, 76, 100, 12, 36, 60, 84, 108, 20, 44, 68, 92, 116,
-1, 25, 49, 73, 97, 9, 33, 57, 81, 105, 17, 41, 65, 89, 113,
-5, 29, 53, 77, 101, 13, 37, 61, 85, 109, 21, 45, 69, 93, 117,
-2, 26, 50, 74, 98, 10, 34, 58, 82, 106, 18, 42, 66, 90, 114,
-6, 30, 54, 78, 102, 14, 38, 62, 86, 110, 22, 46, 70, 94, 118,
-3, 27, 51, 75, 99, 11, 35, 59, 83, 107, 19, 43, 67, 91, 115,
-7, 31, 55, 79, 103, 15, 39, 63, 87, 111, 23, 47, 71, 95, 119,
-};
-#endif
-
-#ifndef FFT_STATE96000_1920_0
-#define FFT_STATE96000_1920_0
-static const kiss_fft_state fft_state96000_1920_0 = {
-960,
-0.0010416667f,
--1,
-{5, 192, 3, 64, 4, 16, 4, 4, 4, 1, 0, 0, 0, 0, 0, 0, },
-fft_bitrev960,
-fft_twiddles96000_1920,
-#ifdef OVERRIDE_FFT
-(arch_fft_state *)&cfg_arch_960,
-#else
-NULL,
-#endif
-};
-#endif
-
-#ifndef FFT_STATE96000_1920_1
-#define FFT_STATE96000_1920_1
-static const kiss_fft_state fft_state96000_1920_1 = {
-480,
-0.0020833334f,
-1,
-{5, 96, 3, 32, 4, 8, 2, 4, 4, 1, 0, 0, 0, 0, 0, 0, },
-fft_bitrev480,
-fft_twiddles96000_1920,
-#ifdef OVERRIDE_FFT
-(arch_fft_state *)&cfg_arch_480,
-#else
-NULL,
-#endif
-};
-#endif
-
-#ifndef FFT_STATE96000_1920_2
-#define FFT_STATE96000_1920_2
-static const kiss_fft_state fft_state96000_1920_2 = {
-240,
-0.0041666669f,
-2,
-{5, 48, 3, 16, 4, 4, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, },
-fft_bitrev240,
-fft_twiddles96000_1920,
-#ifdef OVERRIDE_FFT
-(arch_fft_state *)&cfg_arch_240,
-#else
-NULL,
-#endif
-};
-#endif
-
-#ifndef FFT_STATE96000_1920_3
-#define FFT_STATE96000_1920_3
-static const kiss_fft_state fft_state96000_1920_3 = {
-120,
-0.0083333338f,
-3,
-{5, 24, 3, 8, 2, 4, 4, 1, 0, 0, 0, 0, 0, 0, 0, 0, },
-fft_bitrev120,
-fft_twiddles96000_1920,
-#ifdef OVERRIDE_FFT
-(arch_fft_state *)&cfg_arch_120,
-#else
-NULL,
-#endif
-};
-#endif
-
-#endif
-
-#ifndef MDCT_TWIDDLES1920
-#define MDCT_TWIDDLES1920
-static const celt_coef mdct_twiddles1920[3600] = {
-0.99999998f, 0.99999831f, 0.99999396f, 0.99998693f, 0.99997722f,
-0.99996484f, 0.99994978f, 0.99993204f, 0.99991163f, 0.99988854f,
-0.99986277f, 0.99983433f, 0.99980320f, 0.99976941f, 0.99973293f,
-0.99969378f, 0.99965195f, 0.99960745f, 0.99956026f, 0.99951041f,
-0.99945787f, 0.99940267f, 0.99934478f, 0.99928422f, 0.99922099f,
-0.99915507f, 0.99908649f, 0.99901523f, 0.99894129f, 0.99886468f,
-0.99878540f, 0.99870344f, 0.99861881f, 0.99853150f, 0.99844153f,
-0.99834887f, 0.99825355f, 0.99815555f, 0.99805488f, 0.99795154f,
-0.99784553f, 0.99773684f, 0.99762548f, 0.99751146f, 0.99739476f,
-0.99727539f, 0.99715335f, 0.99702864f, 0.99690127f, 0.99677122f,
-0.99663850f, 0.99650312f, 0.99636507f, 0.99622435f, 0.99608096f,
-0.99593491f, 0.99578619f, 0.99563481f, 0.99548076f, 0.99532404f,
-0.99516466f, 0.99500261f, 0.99483790f, 0.99467053f, 0.99450050f,
-0.99432780f, 0.99415244f, 0.99397441f, 0.99379373f, 0.99361039f,
-0.99342438f, 0.99323572f, 0.99304440f, 0.99285041f, 0.99265377f,
-0.99245448f, 0.99225252f, 0.99204791f, 0.99184064f, 0.99163072f,
-0.99141814f, 0.99120291f, 0.99098503f, 0.99076449f, 0.99054130f,
-0.99031545f, 0.99008696f, 0.98985581f, 0.98962202f, 0.98938557f,
-0.98914648f, 0.98890474f, 0.98866035f, 0.98841331f, 0.98816363f,
-0.98791130f, 0.98765632f, 0.98739871f, 0.98713845f, 0.98687554f,
-0.98660999f, 0.98634181f, 0.98607098f, 0.98579751f, 0.98552140f,
-0.98524265f, 0.98496127f, 0.98467725f, 0.98439059f, 0.98410130f,
-0.98380937f, 0.98351481f, 0.98321761f, 0.98291779f, 0.98261533f,
-0.98231024f, 0.98200252f, 0.98169217f, 0.98137919f, 0.98106359f,
-0.98074536f, 0.98042450f, 0.98010102f, 0.97977491f, 0.97944619f,
-0.97911483f, 0.97878086f, 0.97844427f, 0.97810506f, 0.97776322f,
-0.97741878f, 0.97707171f, 0.97672203f, 0.97636973f, 0.97601482f,
-0.97565730f, 0.97529716f, 0.97493441f, 0.97456906f, 0.97420109f,
-0.97383051f, 0.97345733f, 0.97308154f, 0.97270315f, 0.97232215f,
-0.97193855f, 0.97155235f, 0.97116355f, 0.97077214f, 0.97037814f,
-0.96998154f, 0.96958234f, 0.96918054f, 0.96877615f, 0.96836917f,
-0.96795960f, 0.96754743f, 0.96713267f, 0.96671533f, 0.96629539f,
-0.96587287f, 0.96544776f, 0.96502007f, 0.96458979f, 0.96415693f,
-0.96372149f, 0.96328347f, 0.96284288f, 0.96239970f, 0.96195394f,
-0.96150562f, 0.96105471f, 0.96060124f, 0.96014519f, 0.95968657f,
-0.95922538f, 0.95876162f, 0.95829530f, 0.95782641f, 0.95735496f,
-0.95688094f, 0.95640437f, 0.95592523f, 0.95544353f, 0.95495927f,
-0.95447246f, 0.95398309f, 0.95349117f, 0.95299669f, 0.95249967f,
-0.95200009f, 0.95149797f, 0.95099329f, 0.95048607f, 0.94997631f,
-0.94946400f, 0.94894915f, 0.94843176f, 0.94791184f, 0.94738937f,
-0.94686437f, 0.94633683f, 0.94580676f, 0.94527415f, 0.94473902f,
-0.94420135f, 0.94366116f, 0.94311844f, 0.94257320f, 0.94202543f,
-0.94147514f, 0.94092233f, 0.94036700f, 0.93980916f, 0.93924879f,
-0.93868592f, 0.93812052f, 0.93755262f, 0.93698221f, 0.93640929f,
-0.93583386f, 0.93525593f, 0.93467549f, 0.93409255f, 0.93350711f,
-0.93291917f, 0.93232873f, 0.93173580f, 0.93114037f, 0.93054245f,
-0.92994204f, 0.92933913f, 0.92873374f, 0.92812587f, 0.92751550f,
-0.92690266f, 0.92628733f, 0.92566953f, 0.92504924f, 0.92442648f,
-0.92380124f, 0.92317353f, 0.92254335f, 0.92191070f, 0.92127558f,
-0.92063799f, 0.91999794f, 0.91935543f, 0.91871045f, 0.91806302f,
-0.91741313f, 0.91676078f, 0.91610597f, 0.91544872f, 0.91478901f,
-0.91412685f, 0.91346225f, 0.91279520f, 0.91212571f, 0.91145377f,
-0.91077939f, 0.91010258f, 0.90942333f, 0.90874164f, 0.90805753f,
-0.90737098f, 0.90668200f, 0.90599059f, 0.90529676f, 0.90460050f,
-0.90390183f, 0.90320073f, 0.90249721f, 0.90179128f, 0.90108293f,
-0.90037218f, 0.89965901f, 0.89894343f, 0.89822544f, 0.89750505f,
-0.89678226f, 0.89605707f, 0.89532948f, 0.89459949f, 0.89386710f,
-0.89313232f, 0.89239515f, 0.89165560f, 0.89091365f, 0.89016932f,
-0.88942261f, 0.88867351f, 0.88792204f, 0.88716818f, 0.88641196f,
-0.88565336f, 0.88489239f, 0.88412905f, 0.88336334f, 0.88259527f,
-0.88182483f, 0.88105203f, 0.88027688f, 0.87949937f, 0.87871950f,
-0.87793728f, 0.87715271f, 0.87636579f, 0.87557653f, 0.87478492f,
-0.87399097f, 0.87319468f, 0.87239605f, 0.87159509f, 0.87079179f,
-0.86998616f, 0.86917820f, 0.86836792f, 0.86755531f, 0.86674037f,
-0.86592312f, 0.86510355f, 0.86428166f, 0.86345746f, 0.86263095f,
-0.86180212f, 0.86097099f, 0.86013756f, 0.85930182f, 0.85846378f,
-0.85762344f, 0.85678081f, 0.85593588f, 0.85508866f, 0.85423915f,
-0.85338736f, 0.85253328f, 0.85167692f, 0.85081827f, 0.84995735f,
-0.84909416f, 0.84822869f, 0.84736095f, 0.84649094f, 0.84561866f,
-0.84474412f, 0.84386732f, 0.84298826f, 0.84210695f, 0.84122337f,
-0.84033755f, 0.83944948f, 0.83855915f, 0.83766659f, 0.83677178f,
-0.83587473f, 0.83497544f, 0.83407392f, 0.83317016f, 0.83226418f,
-0.83135596f, 0.83044552f, 0.82953286f, 0.82861797f, 0.82770087f,
-0.82678155f, 0.82586002f, 0.82493628f, 0.82401032f, 0.82308217f,
-0.82215180f, 0.82121924f, 0.82028448f, 0.81934752f, 0.81840837f,
-0.81746703f, 0.81652349f, 0.81557778f, 0.81462988f, 0.81367979f,
-0.81272753f, 0.81177310f, 0.81081649f, 0.80985771f, 0.80889676f,
-0.80793364f, 0.80696837f, 0.80600093f, 0.80503133f, 0.80405958f,
-0.80308568f, 0.80210962f, 0.80113142f, 0.80015107f, 0.79916858f,
-0.79818396f, 0.79719719f, 0.79620829f, 0.79521726f, 0.79422410f,
-0.79322881f, 0.79223140f, 0.79123187f, 0.79023022f, 0.78922646f,
-0.78822058f, 0.78721259f, 0.78620249f, 0.78519029f, 0.78417599f,
-0.78315958f, 0.78214108f, 0.78112049f, 0.78009781f, 0.77907303f,
-0.77804617f, 0.77701723f, 0.77598621f, 0.77495311f, 0.77391793f,
-0.77288068f, 0.77184137f, 0.77079998f, 0.76975654f, 0.76871103f,
-0.76766347f, 0.76661384f, 0.76556217f, 0.76450845f, 0.76345268f,
-0.76239487f, 0.76133501f, 0.76027312f, 0.75920919f, 0.75814323f,
-0.75707524f, 0.75600522f, 0.75493318f, 0.75385911f, 0.75278303f,
-0.75170494f, 0.75062483f, 0.74954271f, 0.74845858f, 0.74737245f,
-0.74628432f, 0.74519419f, 0.74410207f, 0.74300795f, 0.74191185f,
-0.74081376f, 0.73971368f, 0.73861163f, 0.73750759f, 0.73640158f,
-0.73529361f, 0.73418366f, 0.73307175f, 0.73195787f, 0.73084203f,
-0.72972424f, 0.72860450f, 0.72748280f, 0.72635916f, 0.72523357f,
-0.72410604f, 0.72297657f, 0.72184516f, 0.72071182f, 0.71957656f,
-0.71843936f, 0.71730025f, 0.71615921f, 0.71501625f, 0.71387138f,
-0.71272460f, 0.71157592f, 0.71042532f, 0.70927283f, 0.70811843f,
-0.70696214f, 0.70580396f, 0.70464389f, 0.70348193f, 0.70231808f,
-0.70115236f, 0.69998476f, 0.69881528f, 0.69764394f, 0.69647073f,
-0.69529565f, 0.69411871f, 0.69293991f, 0.69175926f, 0.69057675f,
-0.68939240f, 0.68820620f, 0.68701816f, 0.68582828f, 0.68463656f,
-0.68344301f, 0.68224763f, 0.68105042f, 0.67985139f, 0.67865054f,
-0.67744787f, 0.67624339f, 0.67503710f, 0.67382900f, 0.67261910f,
-0.67140739f, 0.67019389f, 0.66897860f, 0.66776151f, 0.66654264f,
-0.66532198f, 0.66409954f, 0.66287532f, 0.66164932f, 0.66042156f,
-0.65919203f, 0.65796073f, 0.65672767f, 0.65549285f, 0.65425628f,
-0.65301796f, 0.65177788f, 0.65053607f, 0.64929251f, 0.64804721f,
-0.64680018f, 0.64555141f, 0.64430092f, 0.64304871f, 0.64179477f,
-0.64053911f, 0.63928174f, 0.63802265f, 0.63676186f, 0.63549936f,
-0.63423517f, 0.63296927f, 0.63170168f, 0.63043240f, 0.62916143f,
-0.62788877f, 0.62661444f, 0.62533842f, 0.62406074f, 0.62278138f,
-0.62150035f, 0.62021766f, 0.61893331f, 0.61764731f, 0.61635965f,
-0.61507034f, 0.61377938f, 0.61248678f, 0.61119254f, 0.60989666f,
-0.60859915f, 0.60730001f, 0.60599925f, 0.60469686f, 0.60339285f,
-0.60208723f, 0.60078000f, 0.59947115f, 0.59816071f, 0.59684866f,
-0.59553501f, 0.59421977f, 0.59290294f, 0.59158452f, 0.59026452f,
-0.58894293f, 0.58761977f, 0.58629504f, 0.58496873f, 0.58364086f,
-0.58231143f, 0.58098044f, 0.57964789f, 0.57831380f, 0.57697815f,
-0.57564096f, 0.57430223f, 0.57296196f, 0.57162015f, 0.57027682f,
-0.56893195f, 0.56758557f, 0.56623767f, 0.56488825f, 0.56353731f,
-0.56218487f, 0.56083093f, 0.55947548f, 0.55811853f, 0.55676009f,
-0.55540016f, 0.55403874f, 0.55267584f, 0.55131146f, 0.54994560f,
-0.54857827f, 0.54720948f, 0.54583921f, 0.54446749f, 0.54309431f,
-0.54171967f, 0.54034359f, 0.53896605f, 0.53758708f, 0.53620666f,
-0.53482481f, 0.53344153f, 0.53205682f, 0.53067068f, 0.52928312f,
-0.52789415f, 0.52650377f, 0.52511197f, 0.52371877f, 0.52232416f,
-0.52092816f, 0.51953076f, 0.51813197f, 0.51673180f, 0.51533024f,
-0.51392730f, 0.51252299f, 0.51111730f, 0.50971025f, 0.50830183f,
-0.50689204f, 0.50548091f, 0.50406842f, 0.50265458f, 0.50123939f,
-0.49982286f, 0.49840499f, 0.49698579f, 0.49556526f, 0.49414340f,
-0.49272022f, 0.49129572f, 0.48986991f, 0.48844278f, 0.48701434f,
-0.48558461f, 0.48415357f, 0.48272123f, 0.48128760f, 0.47985269f,
-0.47841649f, 0.47697901f, 0.47554025f, 0.47410021f, 0.47265891f,
-0.47121635f, 0.46977252f, 0.46832743f, 0.46688109f, 0.46543350f,
-0.46398467f, 0.46253459f, 0.46108327f, 0.45963072f, 0.45817694f,
-0.45672193f, 0.45526570f, 0.45380825f, 0.45234959f, 0.45088971f,
-0.44942863f, 0.44796634f, 0.44650286f, 0.44503818f, 0.44357230f,
-0.44210524f, 0.44063700f, 0.43916758f, 0.43769698f, 0.43622521f,
-0.43475227f, 0.43327816f, 0.43180290f, 0.43032648f, 0.42884891f,
-0.42737019f, 0.42589033f, 0.42440932f, 0.42292718f, 0.42144391f,
-0.41995951f, 0.41847399f, 0.41698734f, 0.41549958f, 0.41401070f,
-0.41252072f, 0.41102963f, 0.40953745f, 0.40804416f, 0.40654979f,
-0.40505432f, 0.40355777f, 0.40206014f, 0.40056144f, 0.39906166f,
-0.39756081f, 0.39605890f, 0.39455593f, 0.39305190f, 0.39154682f,
-0.39004069f, 0.38853352f, 0.38702530f, 0.38551605f, 0.38400577f,
-0.38249446f, 0.38098213f, 0.37946878f, 0.37795441f, 0.37643902f,
-0.37492263f, 0.37340524f, 0.37188685f, 0.37036746f, 0.36884708f,
-0.36732571f, 0.36580336f, 0.36428003f, 0.36275572f, 0.36123045f,
-0.35970420f, 0.35817700f, 0.35664883f, 0.35511971f, 0.35358964f,
-0.35205862f, 0.35052666f, 0.34899376f, 0.34745992f, 0.34592516f,
-0.34438947f, 0.34285286f, 0.34131533f, 0.33977688f, 0.33823753f,
-0.33669727f, 0.33515611f, 0.33361405f, 0.33207110f, 0.33052726f,
-0.32898254f, 0.32743693f, 0.32589045f, 0.32434309f, 0.32279487f,
-0.32124578f, 0.31969583f, 0.31814503f, 0.31659338f, 0.31504087f,
-0.31348753f, 0.31193334f, 0.31037832f, 0.30882247f, 0.30726579f,
-0.30570829f, 0.30414997f, 0.30259083f, 0.30103089f, 0.29947014f,
-0.29790859f, 0.29634624f, 0.29478309f, 0.29321916f, 0.29165445f,
-0.29008895f, 0.28852267f, 0.28695563f, 0.28538781f, 0.28381923f,
-0.28224989f, 0.28067980f, 0.27910895f, 0.27753736f, 0.27596502f,
-0.27439194f, 0.27281813f, 0.27124359f, 0.26966833f, 0.26809234f,
-0.26651563f, 0.26493821f, 0.26336008f, 0.26178125f, 0.26020171f,
-0.25862148f, 0.25704055f, 0.25545894f, 0.25387664f, 0.25229367f,
-0.25071002f, 0.24912569f, 0.24754070f, 0.24595505f, 0.24436874f,
-0.24278177f, 0.24119416f, 0.23960590f, 0.23801699f, 0.23642745f,
-0.23483728f, 0.23324648f, 0.23165505f, 0.23006301f, 0.22847034f,
-0.22687707f, 0.22528319f, 0.22368870f, 0.22209362f, 0.22049794f,
-0.21890167f, 0.21730482f, 0.21570738f, 0.21410937f, 0.21251078f,
-0.21091163f, 0.20931191f, 0.20771163f, 0.20611079f, 0.20450940f,
-0.20290746f, 0.20130498f, 0.19970196f, 0.19809841f, 0.19649433f,
-0.19488972f, 0.19328459f, 0.19167894f, 0.19007277f, 0.18846610f,
-0.18685893f, 0.18525125f, 0.18364308f, 0.18203442f, 0.18042526f,
-0.17881563f, 0.17720552f, 0.17559493f, 0.17398387f, 0.17237235f,
-0.17076037f, 0.16914792f, 0.16753503f, 0.16592169f, 0.16430790f,
-0.16269367f, 0.16107901f, 0.15946391f, 0.15784839f, 0.15623245f,
-0.15461609f, 0.15299931f, 0.15138213f, 0.14976453f, 0.14814654f,
-0.14652815f, 0.14490937f, 0.14329020f, 0.14167065f, 0.14005072f,
-0.13843041f, 0.13680974f, 0.13518869f, 0.13356729f, 0.13194552f,
-0.13032341f, 0.12870094f, 0.12707813f, 0.12545498f, 0.12383150f,
-0.12220768f, 0.12058354f, 0.11895907f, 0.11733428f, 0.11570918f,
-0.11408377f, 0.11245806f, 0.11083204f, 0.10920573f, 0.10757912f,
-0.10595223f, 0.10432505f, 0.10269759f, 0.10106986f, 0.099441861f,
-0.097813592f, 0.096185062f, 0.094556275f, 0.092927234f, 0.091297944f,
-0.089668410f, 0.088038636f, 0.086408626f, 0.084778385f, 0.083147917f,
-0.081517226f, 0.079886317f, 0.078255194f, 0.076623861f, 0.074992324f,
-0.073360585f, 0.071728651f, 0.070096524f, 0.068464209f, 0.066831712f,
-0.065199035f, 0.063566184f, 0.061933162f, 0.060299975f, 0.058666626f,
-0.057033121f, 0.055399462f, 0.053765655f, 0.052131705f, 0.050497614f,
-0.048863389f, 0.047229033f, 0.045594550f, 0.043959945f, 0.042325222f,
-0.040690387f, 0.039055442f, 0.037420393f, 0.035785243f, 0.034149998f,
-0.032514661f, 0.030879237f, 0.029243731f, 0.027608146f, 0.025972487f,
-0.024336759f, 0.022700965f, 0.021065111f, 0.019429201f, 0.017793238f,
-0.016157228f, 0.014521174f, 0.012885082f, 0.011248955f, 0.0096127982f,
-0.0079766155f, 0.0063404114f, 0.0047041904f, 0.0030679568f, 0.0014317149f,
--0.00020453077f, -0.0018407759f, -0.0034770161f, -0.0051132470f, -0.0067494642f,
--0.0083856634f, -0.010021840f, -0.011657990f, -0.013294109f, -0.014930192f,
--0.016566235f, -0.018202233f, -0.019838183f, -0.021474080f, -0.023109920f,
--0.024745697f, -0.026381408f, -0.028017049f, -0.029652615f, -0.031288101f,
--0.032923503f, -0.034558818f, -0.036194040f, -0.037829164f, -0.039464188f,
--0.041099106f, -0.042733914f, -0.044368607f, -0.046003182f, -0.047637634f,
--0.049271958f, -0.050906150f, -0.052540206f, -0.054174121f, -0.055807891f,
--0.057441512f, -0.059074978f, -0.060708287f, -0.062341433f, -0.063974413f,
--0.065607221f, -0.067239853f, -0.068872305f, -0.070504573f, -0.072136653f,
--0.073768539f, -0.075400227f, -0.077031714f, -0.078662994f, -0.080294064f,
--0.081924919f, -0.083555555f, -0.085185966f, -0.086816150f, -0.088446102f,
--0.090075816f, -0.091705289f, -0.093334517f, -0.094963495f, -0.096592219f,
--0.098220684f, -0.099848886f, -0.10147682f, -0.10310448f, -0.10473187f,
--0.10635898f, -0.10798580f, -0.10961233f, -0.11123857f, -0.11286451f,
--0.11449015f, -0.11611549f, -0.11774051f, -0.11936521f, -0.12098960f,
--0.12261367f, -0.12423740f, -0.12586080f, -0.12748387f, -0.12910659f,
--0.13072897f, -0.13235100f, -0.13397267f, -0.13559399f, -0.13721494f,
--0.13883553f, -0.14045574f, -0.14207558f, -0.14369503f, -0.14531411f,
--0.14693279f, -0.14855108f, -0.15016897f, -0.15178646f, -0.15340354f,
--0.15502022f, -0.15663647f, -0.15825231f, -0.15986773f, -0.16148271f,
--0.16309727f, -0.16471139f, -0.16632506f, -0.16793829f, -0.16955108f,
--0.17116340f, -0.17277527f, -0.17438668f, -0.17599762f, -0.17760809f,
--0.17921808f, -0.18082760f, -0.18243663f, -0.18404517f, -0.18565322f,
--0.18726077f, -0.18886782f, -0.19047436f, -0.19208040f, -0.19368592f,
--0.19529092f, -0.19689540f, -0.19849935f, -0.20010277f, -0.20170565f,
--0.20330800f, -0.20490980f, -0.20651105f, -0.20811175f, -0.20971189f,
--0.21131147f, -0.21291048f, -0.21450893f, -0.21610680f, -0.21770409f,
--0.21930080f, -0.22089692f, -0.22249245f, -0.22408738f, -0.22568172f,
--0.22727545f, -0.22886857f, -0.23046108f, -0.23205297f, -0.23364424f,
--0.23523488f, -0.23682490f, -0.23841428f, -0.24000302f, -0.24159112f,
--0.24317858f, -0.24476538f, -0.24635153f, -0.24793701f, -0.24952184f,
--0.25110599f, -0.25268948f, -0.25427228f, -0.25585441f, -0.25743585f,
--0.25901660f, -0.26059666f, -0.26217602f, -0.26375468f, -0.26533263f,
--0.26690987f, -0.26848640f, -0.27006221f, -0.27163730f, -0.27321165f,
--0.27478528f, -0.27635817f, -0.27793032f, -0.27950173f, -0.28107239f,
--0.28264230f, -0.28421145f, -0.28577984f, -0.28734746f, -0.28891431f,
--0.29048039f, -0.29204570f, -0.29361022f, -0.29517395f, -0.29673690f,
--0.29829905f, -0.29986040f, -0.30142095f, -0.30298069f, -0.30453962f,
--0.30609774f, -0.30765504f, -0.30921151f, -0.31076715f, -0.31232197f,
--0.31387594f, -0.31542908f, -0.31698137f, -0.31853281f, -0.32008340f,
--0.32163313f, -0.32318201f, -0.32473001f, -0.32627715f, -0.32782341f,
--0.32936880f, -0.33091330f, -0.33245692f, -0.33399965f, -0.33554149f,
--0.33708242f, -0.33862245f, -0.34016158f, -0.34169980f, -0.34323710f,
--0.34477348f, -0.34630894f, -0.34784347f, -0.34937707f, -0.35090974f,
--0.35244146f, -0.35397224f, -0.35550208f, -0.35703096f, -0.35855889f,
--0.36008585f, -0.36161186f, -0.36313689f, -0.36466095f, -0.36618404f,
--0.36770615f, -0.36922727f, -0.37074740f, -0.37226654f, -0.37378468f,
--0.37530183f, -0.37681796f, -0.37833309f, -0.37984721f, -0.38136031f,
--0.38287239f, -0.38438344f, -0.38589346f, -0.38740245f, -0.38891041f,
--0.39041732f, -0.39192319f, -0.39342800f, -0.39493177f, -0.39643448f,
--0.39793612f, -0.39943670f, -0.40093621f, -0.40243465f, -0.40393201f,
--0.40542829f, -0.40692348f, -0.40841759f, -0.40991060f, -0.41140251f,
--0.41289332f, -0.41438303f, -0.41587162f, -0.41735911f, -0.41884547f,
--0.42033072f, -0.42181484f, -0.42329782f, -0.42477968f, -0.42626040f,
--0.42773998f, -0.42921841f, -0.43069569f, -0.43217182f, -0.43364680f,
--0.43512061f, -0.43659326f, -0.43806474f, -0.43953504f, -0.44100417f,
--0.44247212f, -0.44393888f, -0.44540446f, -0.44686884f, -0.44833203f,
--0.44979401f, -0.45125479f, -0.45271437f, -0.45417273f, -0.45562987f,
--0.45708580f, -0.45854050f, -0.45999398f, -0.46144622f, -0.46289723f,
--0.46434699f, -0.46579552f, -0.46724280f, -0.46868882f, -0.47013359f,
--0.47157711f, -0.47301936f, -0.47446034f, -0.47590006f, -0.47733850f,
--0.47877566f, -0.48021154f, -0.48164613f, -0.48307944f, -0.48451145f,
--0.48594216f, -0.48737158f, -0.48879968f, -0.49022648f, -0.49165197f,
--0.49307614f, -0.49449899f, -0.49592052f, -0.49734072f, -0.49875959f,
--0.50017712f, -0.50159331f, -0.50300816f, -0.50442167f, -0.50583382f,
--0.50724462f, -0.50865406f, -0.51006214f, -0.51146885f, -0.51287419f,
--0.51427817f, -0.51568076f, -0.51708197f, -0.51848180f, -0.51988024f,
--0.52127729f, -0.52267294f, -0.52406720f, -0.52546005f, -0.52685149f,
--0.52824153f, -0.52963015f, -0.53101735f, -0.53240313f, -0.53378748f,
--0.53517041f, -0.53655190f, -0.53793196f, -0.53931057f, -0.54068774f,
--0.54206347f, -0.54343774f, -0.54481056f, -0.54618192f, -0.54755181f,
--0.54892024f, -0.55028721f, -0.55165269f, -0.55301671f, -0.55437924f,
--0.55574028f, -0.55709984f, -0.55845791f, -0.55981448f, -0.56116955f,
--0.56252312f, -0.56387519f, -0.56522574f, -0.56657478f, -0.56792231f,
--0.56926831f, -0.57061279f, -0.57195575f, -0.57329717f, -0.57463705f,
--0.57597540f, -0.57731221f, -0.57864747f, -0.57998118f, -0.58131334f,
--0.58264394f, -0.58397298f, -0.58530046f, -0.58662637f, -0.58795071f,
--0.58927348f, -0.59059466f, -0.59191427f, -0.59323230f, -0.59454873f,
--0.59586357f, -0.59717682f, -0.59848847f, -0.59979852f, -0.60110696f,
--0.60241379f, -0.60371901f, -0.60502261f, -0.60632459f, -0.60762495f,
--0.60892368f, -0.61022078f, -0.61151625f, -0.61281008f, -0.61410227f,
--0.61539282f, -0.61668172f, -0.61796896f, -0.61925456f, -0.62053849f,
--0.62182077f, -0.62310138f, -0.62438032f, -0.62565759f, -0.62693318f,
--0.62820709f, -0.62947933f, -0.63074988f, -0.63201874f, -0.63328590f,
--0.63455138f, -0.63581515f, -0.63707722f, -0.63833758f, -0.63959624f,
--0.64085318f, -0.64210841f, -0.64336192f, -0.64461371f, -0.64586377f,
--0.64711210f, -0.64835870f, -0.64960356f, -0.65084668f, -0.65208807f,
--0.65332770f, -0.65456559f, -0.65580172f, -0.65703610f, -0.65826872f,
--0.65949958f, -0.66072867f, -0.66195599f, -0.66318154f, -0.66440531f,
--0.66562731f, -0.66684752f, -0.66806595f, -0.66928259f, -0.67049744f,
--0.67171049f, -0.67292174f, -0.67413119f, -0.67533884f, -0.67654468f,
--0.67774871f, -0.67895092f, -0.68015132f, -0.68134989f, -0.68254664f,
--0.68374157f, -0.68493466f, -0.68612592f, -0.68731534f, -0.68850292f,
--0.68968866f, -0.69087255f, -0.69205460f, -0.69323478f, -0.69441312f,
--0.69558959f, -0.69676420f, -0.69793695f, -0.69910783f, -0.70027684f,
--0.70144397f, -0.70260922f, -0.70377259f, -0.70493408f, -0.70609368f,
--0.70725139f, -0.70840721f, -0.70956113f, -0.71071315f, -0.71186327f,
--0.71301148f, -0.71415778f, -0.71530217f, -0.71644465f, -0.71758521f,
--0.71872384f, -0.71986055f, -0.72099534f, -0.72212819f, -0.72325912f,
--0.72438810f, -0.72551515f, -0.72664025f, -0.72776341f, -0.72888462f,
--0.73000387f, -0.73112118f, -0.73223652f, -0.73334991f, -0.73446133f,
--0.73557079f, -0.73667827f, -0.73778379f, -0.73888732f, -0.73998888f,
--0.74108846f, -0.74218606f, -0.74328167f, -0.74437529f, -0.74546691f,
--0.74655654f, -0.74764417f, -0.74872980f, -0.74981342f, -0.75089504f,
--0.75197465f, -0.75305224f, -0.75412782f, -0.75520138f, -0.75627291f,
--0.75734242f, -0.75840991f, -0.75947536f, -0.76053878f, -0.76160017f,
--0.76265951f, -0.76371681f, -0.76477207f, -0.76582528f, -0.76687644f,
--0.76792555f, -0.76897260f, -0.77001759f, -0.77106052f, -0.77210139f,
--0.77314019f, -0.77417692f, -0.77521158f, -0.77624416f, -0.77727466f,
--0.77830308f, -0.77932942f, -0.78035367f, -0.78137584f, -0.78239591f,
--0.78341388f, -0.78442976f, -0.78544354f, -0.78645521f, -0.78746478f,
--0.78847224f, -0.78947760f, -0.79048083f, -0.79148195f, -0.79248095f,
--0.79347783f, -0.79447259f, -0.79546522f, -0.79645572f, -0.79744408f,
--0.79843031f, -0.79941441f, -0.80039636f, -0.80137617f, -0.80235384f,
--0.80332935f, -0.80430272f, -0.80527393f, -0.80624299f, -0.80720989f,
--0.80817462f, -0.80913720f, -0.81009760f, -0.81105584f, -0.81201191f,
--0.81296580f, -0.81391752f, -0.81486706f, -0.81581441f, -0.81675958f,
--0.81770257f, -0.81864336f, -0.81958197f, -0.82051837f, -0.82145259f,
--0.82238460f, -0.82331441f, -0.82424202f, -0.82516742f, -0.82609061f,
--0.82701159f, -0.82793036f, -0.82884690f, -0.82976123f, -0.83067334f,
--0.83158323f, -0.83249088f, -0.83339631f, -0.83429951f, -0.83520047f,
--0.83609920f, -0.83699569f, -0.83788994f, -0.83878195f, -0.83967171f,
--0.84055922f, -0.84144448f, -0.84232749f, -0.84320824f, -0.84408674f,
--0.84496297f, -0.84583694f, -0.84670865f, -0.84757810f, -0.84844527f,
--0.84931017f, -0.85017280f, -0.85103315f, -0.85189122f, -0.85274701f,
--0.85360052f, -0.85445175f, -0.85530068f, -0.85614733f, -0.85699168f,
--0.85783374f, -0.85867350f, -0.85951097f, -0.86034613f, -0.86117899f,
--0.86200954f, -0.86283779f, -0.86366373f, -0.86448735f, -0.86530866f,
--0.86612765f, -0.86694432f, -0.86775868f, -0.86857071f, -0.86938041f,
--0.87018779f, -0.87099283f, -0.87179555f, -0.87259593f, -0.87339397f,
--0.87418968f, -0.87498304f, -0.87577407f, -0.87656274f, -0.87734907f,
--0.87813306f, -0.87891469f, -0.87969397f, -0.88047089f, -0.88124545f,
--0.88201766f, -0.88278751f, -0.88355499f, -0.88432010f, -0.88508285f,
--0.88584323f, -0.88660124f, -0.88735687f, -0.88811013f, -0.88886101f,
--0.88960951f, -0.89035563f, -0.89109936f, -0.89184071f, -0.89257967f,
--0.89331624f, -0.89405042f, -0.89478221f, -0.89551160f, -0.89623859f,
--0.89696318f, -0.89768538f, -0.89840516f, -0.89912255f, -0.89983752f,
--0.90055009f, -0.90126025f, -0.90196799f, -0.90267332f, -0.90337623f,
--0.90407672f, -0.90477479f, -0.90547044f, -0.90616367f, -0.90685447f,
--0.90754284f, -0.90822878f, -0.90891229f, -0.90959337f, -0.91027201f,
--0.91094822f, -0.91162198f, -0.91229331f, -0.91296219f, -0.91362863f,
--0.91429262f, -0.91495417f, -0.91561326f, -0.91626990f, -0.91692409f,
--0.91757583f, -0.91822511f, -0.91887193f, -0.91951629f, -0.92015819f,
--0.92079762f, -0.92143459f, -0.92206909f, -0.92270113f, -0.92333069f,
--0.92395778f, -0.92458240f, -0.92520454f, -0.92582421f, -0.92644140f,
--0.92705610f, -0.92766833f, -0.92827807f, -0.92888532f, -0.92949009f,
--0.93009237f, -0.93069216f, -0.93128946f, -0.93188427f, -0.93247658f,
--0.93306639f, -0.93365370f, -0.93423852f, -0.93482083f, -0.93540065f,
--0.93597795f, -0.93655275f, -0.93712505f, -0.93769483f, -0.93826211f,
--0.93882687f, -0.93938912f, -0.93994885f, -0.94050607f, -0.94106077f,
--0.94161295f, -0.94216261f, -0.94270975f, -0.94325436f, -0.94379644f,
--0.94433601f, -0.94487304f, -0.94540754f, -0.94593951f, -0.94646895f,
--0.94699585f, -0.94752022f, -0.94804206f, -0.94856135f, -0.94907810f,
--0.94959232f, -0.95010399f, -0.95061312f, -0.95111970f, -0.95162374f,
--0.95212522f, -0.95262416f, -0.95312055f, -0.95361439f, -0.95410567f,
--0.95459440f, -0.95508058f, -0.95556419f, -0.95604525f, -0.95652375f,
--0.95699969f, -0.95747306f, -0.95794388f, -0.95841212f, -0.95887780f,
--0.95934092f, -0.95980146f, -0.96025944f, -0.96071485f, -0.96116768f,
--0.96161794f, -0.96206562f, -0.96251073f, -0.96295327f, -0.96339322f,
--0.96383060f, -0.96426539f, -0.96469760f, -0.96512723f, -0.96555428f,
--0.96597874f, -0.96640062f, -0.96681991f, -0.96723660f, -0.96765071f,
--0.96806223f, -0.96847116f, -0.96887749f, -0.96928124f, -0.96968238f,
--0.97008093f, -0.97047688f, -0.97087024f, -0.97126099f, -0.97164914f,
--0.97203470f, -0.97241765f, -0.97279799f, -0.97317574f, -0.97355087f,
--0.97392340f, -0.97429333f, -0.97466064f, -0.97502535f, -0.97538744f,
--0.97574692f, -0.97610379f, -0.97645805f, -0.97680969f, -0.97715872f,
--0.97750513f, -0.97784893f, -0.97819010f, -0.97852866f, -0.97886460f,
--0.97919792f, -0.97952861f, -0.97985669f, -0.98018214f, -0.98050496f,
--0.98082516f, -0.98114274f, -0.98145768f, -0.98177000f, -0.98207970f,
--0.98238676f, -0.98269119f, -0.98299299f, -0.98329216f, -0.98358870f,
--0.98388260f, -0.98417387f, -0.98446250f, -0.98474850f, -0.98503186f,
--0.98531259f, -0.98559068f, -0.98586612f, -0.98613893f, -0.98640910f,
--0.98667663f, -0.98694151f, -0.98720376f, -0.98746336f, -0.98772032f,
--0.98797463f, -0.98822630f, -0.98847532f, -0.98872169f, -0.98896542f,
--0.98920650f, -0.98944493f, -0.98968071f, -0.98991385f, -0.99014433f,
--0.99037216f, -0.99059734f, -0.99081987f, -0.99103975f, -0.99125697f,
--0.99147154f, -0.99168345f, -0.99189271f, -0.99209931f, -0.99230326f,
--0.99250455f, -0.99270318f, -0.99289916f, -0.99309248f, -0.99328313f,
--0.99347113f, -0.99365647f, -0.99383915f, -0.99401917f, -0.99419653f,
--0.99437122f, -0.99454325f, -0.99471262f, -0.99487933f, -0.99504337f,
--0.99520475f, -0.99536347f, -0.99551952f, -0.99567290f, -0.99582362f,
--0.99597167f, -0.99611706f, -0.99625978f, -0.99639983f, -0.99653722f,
--0.99667193f, -0.99680398f, -0.99693336f, -0.99706007f, -0.99718411f,
--0.99730548f, -0.99742418f, -0.99754021f, -0.99765357f, -0.99776426f,
--0.99787228f, -0.99797763f, -0.99808030f, -0.99818030f, -0.99827763f,
--0.99837229f, -0.99846427f, -0.99855358f, -0.99864022f, -0.99872418f,
--0.99880547f, -0.99888409f, -0.99896003f, -0.99903329f, -0.99910389f,
--0.99917180f, -0.99923705f, -0.99929961f, -0.99935950f, -0.99941672f,
--0.99947126f, -0.99952312f, -0.99957231f, -0.99961882f, -0.99966266f,
--0.99970382f, -0.99974230f, -0.99977811f, -0.99981124f, -0.99984169f,
--0.99986946f, -0.99989456f, -0.99991698f, -0.99993673f, -0.99995380f,
--0.99996819f, -0.99997990f, -0.99998894f, -0.99999529f, -0.99999898f,
-0.99999992f, 0.99999322f, 0.99997582f, 0.99994771f, 0.99990889f,
-0.99985936f, 0.99979913f, 0.99972818f, 0.99964653f, 0.99955418f,
-0.99945112f, 0.99933736f, 0.99921289f, 0.99907773f, 0.99893186f,
-0.99877530f, 0.99860804f, 0.99843009f, 0.99824144f, 0.99804211f,
-0.99783209f, 0.99761138f, 0.99737998f, 0.99713791f, 0.99688516f,
-0.99662173f, 0.99634763f, 0.99606285f, 0.99576741f, 0.99546131f,
-0.99514455f, 0.99481713f, 0.99447905f, 0.99413033f, 0.99377096f,
-0.99340095f, 0.99302029f, 0.99262901f, 0.99222709f, 0.99181455f,
-0.99139139f, 0.99095760f, 0.99051321f, 0.99005821f, 0.98959261f,
-0.98911641f, 0.98862961f, 0.98813223f, 0.98762427f, 0.98710573f,
-0.98657662f, 0.98603694f, 0.98548670f, 0.98492591f, 0.98435457f,
-0.98377269f, 0.98318028f, 0.98257734f, 0.98196387f, 0.98133989f,
-0.98070539f, 0.98006040f, 0.97940491f, 0.97873893f, 0.97806247f,
-0.97737554f, 0.97667813f, 0.97597027f, 0.97525196f, 0.97452320f,
-0.97378401f, 0.97303439f, 0.97227435f, 0.97150389f, 0.97072303f,
-0.96993178f, 0.96913014f, 0.96831812f, 0.96749573f, 0.96666298f,
-0.96581987f, 0.96496643f, 0.96410265f, 0.96322854f, 0.96234412f,
-0.96144939f, 0.96054437f, 0.95962906f, 0.95870347f, 0.95776762f,
-0.95682151f, 0.95586515f, 0.95489856f, 0.95392174f, 0.95293471f,
-0.95193746f, 0.95093003f, 0.94991241f, 0.94888462f, 0.94784667f,
-0.94679856f, 0.94574032f, 0.94467195f, 0.94359346f, 0.94250486f,
-0.94140618f, 0.94029741f, 0.93917857f, 0.93804967f, 0.93691073f,
-0.93576176f, 0.93460276f, 0.93343375f, 0.93225475f, 0.93106577f,
-0.92986681f, 0.92865789f, 0.92743903f, 0.92621024f, 0.92497153f,
-0.92372291f, 0.92246440f, 0.92119602f, 0.91991776f, 0.91862966f,
-0.91733172f, 0.91602395f, 0.91470637f, 0.91337900f, 0.91204185f,
-0.91069493f, 0.90933825f, 0.90797184f, 0.90659570f, 0.90520986f,
-0.90381432f, 0.90240910f, 0.90099422f, 0.89956969f, 0.89813553f,
-0.89669174f, 0.89523836f, 0.89377538f, 0.89230284f, 0.89082074f,
-0.88932910f, 0.88782793f, 0.88631726f, 0.88479710f, 0.88326746f,
-0.88172836f, 0.88017982f, 0.87862185f, 0.87705448f, 0.87547771f,
-0.87389156f, 0.87229606f, 0.87069121f, 0.86907704f, 0.86745357f,
-0.86582080f, 0.86417876f, 0.86252747f, 0.86086694f, 0.85919719f,
-0.85751824f, 0.85583010f, 0.85413281f, 0.85242636f, 0.85071078f,
-0.84898610f, 0.84725232f, 0.84550947f, 0.84375756f, 0.84199662f,
-0.84022666f, 0.83844771f, 0.83665977f, 0.83486287f, 0.83305704f,
-0.83124228f, 0.82941862f, 0.82758608f, 0.82574467f, 0.82389442f,
-0.82203535f, 0.82016748f, 0.81829082f, 0.81640540f, 0.81451123f,
-0.81260835f, 0.81069676f, 0.80877649f, 0.80684755f, 0.80490998f,
-0.80296379f, 0.80100899f, 0.79904562f, 0.79707370f, 0.79509323f,
-0.79310425f, 0.79110678f, 0.78910084f, 0.78708644f, 0.78506362f,
-0.78303239f, 0.78099277f, 0.77894479f, 0.77688847f, 0.77482382f,
-0.77275088f, 0.77066967f, 0.76858020f, 0.76648250f, 0.76437659f,
-0.76226250f, 0.76014024f, 0.75800984f, 0.75587132f, 0.75372471f,
-0.75157003f, 0.74940730f, 0.74723654f, 0.74505779f, 0.74287105f,
-0.74067635f, 0.73847373f, 0.73626320f, 0.73404478f, 0.73181850f,
-0.72958438f, 0.72734245f, 0.72509273f, 0.72283525f, 0.72057002f,
-0.71829708f, 0.71601644f, 0.71372814f, 0.71143220f, 0.70912863f,
-0.70681747f, 0.70449874f, 0.70217247f, 0.69983868f, 0.69749739f,
-0.69514863f, 0.69279243f, 0.69042881f, 0.68805780f, 0.68567941f,
-0.68329369f, 0.68090064f, 0.67850031f, 0.67609270f, 0.67367786f,
-0.67125580f, 0.66882656f, 0.66639015f, 0.66394661f, 0.66149595f,
-0.65903821f, 0.65657341f, 0.65410159f, 0.65162275f, 0.64913694f,
-0.64664418f, 0.64414449f, 0.64163790f, 0.63912444f, 0.63660414f,
-0.63407702f, 0.63154311f, 0.62900244f, 0.62645503f, 0.62390091f,
-0.62134011f, 0.61877265f, 0.61619857f, 0.61361789f, 0.61103064f,
-0.60843685f, 0.60583654f, 0.60322974f, 0.60061648f, 0.59799679f,
-0.59537069f, 0.59273822f, 0.59009940f, 0.58745427f, 0.58480284f,
-0.58214514f, 0.57948122f, 0.57681109f, 0.57413478f, 0.57145232f,
-0.56876374f, 0.56606907f, 0.56336834f, 0.56066158f, 0.55794881f,
-0.55523006f, 0.55250537f, 0.54977477f, 0.54703827f, 0.54429592f,
-0.54154774f, 0.53879376f, 0.53603401f, 0.53326852f, 0.53049731f,
-0.52772043f, 0.52493790f, 0.52214974f, 0.51935599f, 0.51655668f,
-0.51375184f, 0.51094149f, 0.50812568f, 0.50530442f, 0.50247775f,
-0.49964570f, 0.49680830f, 0.49396558f, 0.49111757f, 0.48826430f,
-0.48540580f, 0.48254210f, 0.47967323f, 0.47679923f, 0.47392012f,
-0.47103594f, 0.46814671f, 0.46525247f, 0.46235324f, 0.45944907f,
-0.45653997f, 0.45362599f, 0.45070714f, 0.44778347f, 0.44485501f,
-0.44192178f, 0.43898381f, 0.43604115f, 0.43309382f, 0.43014185f,
-0.42718527f, 0.42422412f, 0.42125842f, 0.41828822f, 0.41531353f,
-0.41233440f, 0.40935085f, 0.40636291f, 0.40337063f, 0.40037402f,
-0.39737313f, 0.39436798f, 0.39135861f, 0.38834505f, 0.38532733f,
-0.38230548f, 0.37927953f, 0.37624953f, 0.37321550f, 0.37017747f,
-0.36713547f, 0.36408955f, 0.36103972f, 0.35798603f, 0.35492850f,
-0.35186718f, 0.34880208f, 0.34573325f, 0.34266072f, 0.33958451f,
-0.33650468f, 0.33342123f, 0.33033422f, 0.32724367f, 0.32414961f,
-0.32105209f, 0.31795112f, 0.31484675f, 0.31173901f, 0.30862793f,
-0.30551354f, 0.30239588f, 0.29927499f, 0.29615089f, 0.29302362f,
-0.28989321f, 0.28675969f, 0.28362310f, 0.28048348f, 0.27734085f,
-0.27419526f, 0.27104672f, 0.26789529f, 0.26474098f, 0.26158384f,
-0.25842390f, 0.25526119f, 0.25209575f, 0.24892761f, 0.24575680f,
-0.24258336f, 0.23940732f, 0.23622872f, 0.23304759f, 0.22986396f,
-0.22667787f, 0.22348935f, 0.22029844f, 0.21710517f, 0.21390958f,
-0.21071169f, 0.20751155f, 0.20430919f, 0.20110463f, 0.19789793f,
-0.19468910f, 0.19147819f, 0.18826523f, 0.18505026f, 0.18183330f,
-0.17861439f, 0.17539357f, 0.17217088f, 0.16894634f, 0.16571999f,
-0.16249186f, 0.15926200f, 0.15603043f, 0.15279719f, 0.14956231f,
-0.14632583f, 0.14308778f, 0.13984820f, 0.13660713f, 0.13336459f,
-0.13012062f, 0.12687526f, 0.12362854f, 0.12038049f, 0.11713116f,
-0.11388057f, 0.11062877f, 0.10737578f, 0.10412163f, 0.10086638f,
-0.097610040f, 0.094352658f, 0.091094266f, 0.087834897f, 0.084574589f,
-0.081313374f, 0.078051289f, 0.074788367f, 0.071524645f, 0.068260157f,
-0.064994938f, 0.061729023f, 0.058462447f, 0.055195244f, 0.051927451f,
-0.048659101f, 0.045390231f, 0.042120874f, 0.038851066f, 0.035580842f,
-0.032310238f, 0.029039287f, 0.025768025f, 0.022496487f, 0.019224708f,
-0.015952723f, 0.012680568f, 0.0094082767f, 0.0061358846f, 0.0028634269f,
--0.00040906153f, -0.0036815456f, -0.0069539902f, -0.010226360f, -0.013498621f,
--0.016770737f, -0.020042673f, -0.023314395f, -0.026585867f, -0.029857055f,
--0.033127923f, -0.036398436f, -0.039668559f, -0.042938257f, -0.046207495f,
--0.049476239f, -0.052744453f, -0.056012102f, -0.059279151f, -0.062545565f,
--0.065811309f, -0.069076349f, -0.072340649f, -0.075604174f, -0.078866890f,
--0.082128761f, -0.085389752f, -0.088649829f, -0.091908956f, -0.095167100f,
--0.098424224f, -0.10168029f, -0.10493528f, -0.10818913f, -0.11144183f,
--0.11469334f, -0.11794361f, -0.12119263f, -0.12444034f, -0.12768673f,
--0.13093174f, -0.13417536f, -0.13741753f, -0.14065824f, -0.14389744f,
--0.14713510f, -0.15037118f, -0.15360565f, -0.15683848f, -0.16006962f,
--0.16329906f, -0.16652674f, -0.16975264f, -0.17297673f, -0.17619896f,
--0.17941930f, -0.18263772f, -0.18585419f, -0.18906866f, -0.19228112f,
--0.19549151f, -0.19869981f, -0.20190598f, -0.20510998f, -0.20831180f,
--0.21151138f, -0.21470869f, -0.21790371f, -0.22109639f, -0.22428671f,
--0.22747462f, -0.23066010f, -0.23384310f, -0.23702361f, -0.24020157f,
--0.24337696f, -0.24654975f, -0.24971989f, -0.25288736f, -0.25605213f,
--0.25921415f, -0.26237339f, -0.26552983f, -0.26868342f, -0.27183413f,
--0.27498193f, -0.27812679f, -0.28126867f, -0.28440754f, -0.28754336f,
--0.29067610f, -0.29380573f, -0.29693221f, -0.30005551f, -0.30317560f,
--0.30629245f, -0.30940601f, -0.31251626f, -0.31562316f, -0.31872668f,
--0.32182679f, -0.32492345f, -0.32801664f, -0.33110631f, -0.33419243f,
--0.33727497f, -0.34035391f, -0.34342920f, -0.34650081f, -0.34956871f,
--0.35263286f, -0.35569324f, -0.35874981f, -0.36180254f, -0.36485139f,
--0.36789634f, -0.37093735f, -0.37397438f, -0.37700741f, -0.38003640f,
--0.38306132f, -0.38608214f, -0.38909883f, -0.39211135f, -0.39511967f,
--0.39812375f, -0.40112358f, -0.40411910f, -0.40711031f, -0.41009715f,
--0.41307959f, -0.41605762f, -0.41903119f, -0.42200027f, -0.42496483f,
--0.42792484f, -0.43088027f, -0.43383109f, -0.43677726f, -0.43971875f,
--0.44265553f, -0.44558757f, -0.44851484f, -0.45143731f, -0.45435494f,
--0.45726770f, -0.46017557f, -0.46307851f, -0.46597650f, -0.46886949f,
--0.47175746f, -0.47464038f, -0.47751821f, -0.48039093f, -0.48325851f,
--0.48612091f, -0.48897811f, -0.49183006f, -0.49467676f, -0.49751815f,
--0.50035422f, -0.50318492f, -0.50601024f, -0.50883014f, -0.51164459f,
--0.51445356f, -0.51725703f, -0.52005495f, -0.52284730f, -0.52563406f,
--0.52841518f, -0.53119065f, -0.53396043f, -0.53672449f, -0.53948280f,
--0.54223533f, -0.54498206f, -0.54772295f, -0.55045797f, -0.55318710f,
--0.55591031f, -0.55862756f, -0.56133883f, -0.56404409f, -0.56674331f,
--0.56943646f, -0.57212351f, -0.57480443f, -0.57747920f, -0.58014778f,
--0.58281015f, -0.58546628f, -0.58811614f, -0.59075970f, -0.59339694f,
--0.59602782f, -0.59865231f, -0.60127040f, -0.60388204f, -0.60648722f,
--0.60908591f, -0.61167807f, -0.61426368f, -0.61684271f, -0.61941514f,
--0.62198093f, -0.62454007f, -0.62709251f, -0.62963824f, -0.63217722f,
--0.63470944f, -0.63723486f, -0.63975345f, -0.64226519f, -0.64477006f,
--0.64726802f, -0.64975905f, -0.65224312f, -0.65472020f, -0.65719027f,
--0.65965331f, -0.66210928f, -0.66455816f, -0.66699992f, -0.66943454f,
--0.67186199f, -0.67428225f, -0.67669528f, -0.67910107f, -0.68149959f,
--0.68389080f, -0.68627470f, -0.68865124f, -0.69102041f, -0.69338218f,
--0.69573652f, -0.69808341f, -0.70042283f, -0.70275474f, -0.70507913f,
--0.70739597f, -0.70970524f, -0.71200690f, -0.71430093f, -0.71658732f,
--0.71886604f, -0.72113705f, -0.72340034f, -0.72565589f, -0.72790366f,
--0.73014364f, -0.73237580f, -0.73460012f, -0.73681657f, -0.73902513f,
--0.74122577f, -0.74341848f, -0.74560322f, -0.74777998f, -0.74994874f,
--0.75210946f, -0.75426212f, -0.75640671f, -0.75854320f, -0.76067157f,
--0.76279178f, -0.76490383f, -0.76700769f, -0.76910334f, -0.77119075f,
--0.77326989f, -0.77534076f, -0.77740333f, -0.77945757f, -0.78150346f,
--0.78354098f, -0.78557011f, -0.78759083f, -0.78960312f, -0.79160694f,
--0.79360229f, -0.79558915f, -0.79756748f, -0.79953727f, -0.80149850f,
--0.80345114f, -0.80539518f, -0.80733060f, -0.80925737f, -0.81117547f,
--0.81308489f, -0.81498559f, -0.81687757f, -0.81876081f, -0.82063527f,
--0.82250095f, -0.82435781f, -0.82620585f, -0.82804505f, -0.82987537f,
--0.83169681f, -0.83350933f, -0.83531294f, -0.83710760f, -0.83889329f,
--0.84067000f, -0.84243770f, -0.84419639f, -0.84594603f, -0.84768662f,
--0.84941812f, -0.85114053f, -0.85285383f, -0.85455799f, -0.85625300f,
--0.85793884f, -0.85961549f, -0.86128294f, -0.86294116f, -0.86459014f,
--0.86622986f, -0.86786031f, -0.86948146f, -0.87109330f, -0.87269581f,
--0.87428898f, -0.87587278f, -0.87744720f, -0.87901223f, -0.88056784f,
--0.88211402f, -0.88365076f, -0.88517803f, -0.88669582f, -0.88820412f,
--0.88970290f, -0.89119216f, -0.89267187f, -0.89414203f, -0.89560260f,
--0.89705359f, -0.89849497f, -0.89992673f, -0.90134885f, -0.90276131f,
--0.90416411f, -0.90555723f, -0.90694065f, -0.90831436f, -0.90967833f,
--0.91103257f, -0.91237705f, -0.91371176f, -0.91503669f, -0.91635181f,
--0.91765712f, -0.91895261f, -0.92023825f, -0.92151404f, -0.92277996f,
--0.92403600f, -0.92528214f, -0.92651837f, -0.92774468f, -0.92896106f,
--0.93016748f, -0.93136395f, -0.93255044f, -0.93372694f, -0.93489345f,
--0.93604994f, -0.93719641f, -0.93833284f, -0.93945922f, -0.94057555f,
--0.94168180f, -0.94277796f, -0.94386403f, -0.94493999f, -0.94600583f,
--0.94706154f, -0.94810711f, -0.94914252f, -0.95016777f, -0.95118284f,
--0.95218773f, -0.95318242f, -0.95416690f, -0.95514117f, -0.95610520f,
--0.95705900f, -0.95800255f, -0.95893583f, -0.95985885f, -0.96077159f,
--0.96167404f, -0.96256619f, -0.96344803f, -0.96431956f, -0.96518076f,
--0.96603162f, -0.96687213f, -0.96770230f, -0.96852209f, -0.96933152f,
--0.97013057f, -0.97091922f, -0.97169748f, -0.97246533f, -0.97322277f,
--0.97396979f, -0.97470637f, -0.97543252f, -0.97614822f, -0.97685347f,
--0.97754825f, -0.97823257f, -0.97890641f, -0.97956977f, -0.98022263f,
--0.98086500f, -0.98149687f, -0.98211822f, -0.98272906f, -0.98332937f,
--0.98391915f, -0.98449840f, -0.98506710f, -0.98562525f, -0.98617285f,
--0.98670988f, -0.98723635f, -0.98775225f, -0.98825757f, -0.98875230f,
--0.98923645f, -0.98971000f, -0.99017295f, -0.99062530f, -0.99106704f,
--0.99149817f, -0.99191868f, -0.99232857f, -0.99272783f, -0.99311645f,
--0.99349445f, -0.99386180f, -0.99421851f, -0.99456457f, -0.99489998f,
--0.99522474f, -0.99553884f, -0.99584227f, -0.99613505f, -0.99641715f,
--0.99668858f, -0.99694934f, -0.99719943f, -0.99743883f, -0.99766756f,
--0.99788559f, -0.99809295f, -0.99828961f, -0.99847558f, -0.99865086f,
--0.99881544f, -0.99896933f, -0.99911252f, -0.99924501f, -0.99936680f,
--0.99947789f, -0.99957827f, -0.99966795f, -0.99974692f, -0.99981519f,
--0.99987275f, -0.99991960f, -0.99995574f, -0.99998118f, -0.99999590f,
-0.99999967f, 0.99997289f, 0.99990328f, 0.99979084f, 0.99963557f,
-0.99943748f, 0.99919658f, 0.99891288f, 0.99858638f, 0.99821711f,
-0.99780508f, 0.99735031f, 0.99685281f, 0.99631261f, 0.99572973f,
-0.99510420f, 0.99443605f, 0.99372529f, 0.99297196f, 0.99217610f,
-0.99133774f, 0.99045692f, 0.98953366f, 0.98856802f, 0.98756003f,
-0.98650973f, 0.98541718f, 0.98428242f, 0.98310549f, 0.98188645f,
-0.98062534f, 0.97932224f, 0.97797718f, 0.97659022f, 0.97516144f,
-0.97369088f, 0.97217861f, 0.97062469f, 0.96902920f, 0.96739220f,
-0.96571376f, 0.96399395f, 0.96223284f, 0.96043052f, 0.95858705f,
-0.95670253f, 0.95477702f, 0.95281061f, 0.95080338f, 0.94875543f,
-0.94666684f, 0.94453769f, 0.94236808f, 0.94015810f, 0.93790786f,
-0.93561743f, 0.93328693f, 0.93091644f, 0.92850608f, 0.92605595f,
-0.92356614f, 0.92103677f, 0.91846795f, 0.91585979f, 0.91321239f,
-0.91052587f, 0.90780035f, 0.90503595f, 0.90223277f, 0.89939095f,
-0.89651059f, 0.89359184f, 0.89063481f, 0.88763962f, 0.88460641f,
-0.88153531f, 0.87842644f, 0.87527995f, 0.87209596f, 0.86887462f,
-0.86561605f, 0.86232041f, 0.85898782f, 0.85561844f, 0.85221241f,
-0.84876987f, 0.84529098f, 0.84177587f, 0.83822471f, 0.83463763f,
-0.83101481f, 0.82735639f, 0.82366252f, 0.81993338f, 0.81616911f,
-0.81236987f, 0.80853584f, 0.80466718f, 0.80076404f, 0.79682660f,
-0.79285503f, 0.78884950f, 0.78481017f, 0.78073723f, 0.77663084f,
-0.77249118f, 0.76831844f, 0.76411277f, 0.75987438f, 0.75560344f,
-0.75130013f, 0.74696464f, 0.74259715f, 0.73819784f, 0.73376692f,
-0.72930457f, 0.72481097f, 0.72028632f, 0.71573083f, 0.71114467f,
-0.70652804f, 0.70188116f, 0.69720420f, 0.69249738f, 0.68776090f,
-0.68299495f, 0.67819975f, 0.67337550f, 0.66852240f, 0.66364066f,
-0.65873050f, 0.65379211f, 0.64882573f, 0.64383154f, 0.63880978f,
-0.63376065f, 0.62868438f, 0.62358117f, 0.61845126f, 0.61329485f,
-0.60811216f, 0.60290343f, 0.59766888f, 0.59240872f, 0.58712318f,
-0.58181249f, 0.57647688f, 0.57111658f, 0.56573181f, 0.56032281f,
-0.55488980f, 0.54943303f, 0.54395272f, 0.53844911f, 0.53292243f,
-0.52737292f, 0.52180083f, 0.51620638f, 0.51058981f, 0.50495138f,
-0.49929132f, 0.49360987f, 0.48790727f, 0.48218377f, 0.47643962f,
-0.47067506f, 0.46489034f, 0.45908570f, 0.45326139f, 0.44741768f,
-0.44155479f, 0.43567299f, 0.42977253f, 0.42385365f, 0.41791662f,
-0.41196169f, 0.40598911f, 0.39999914f, 0.39399204f, 0.38796806f,
-0.38192746f, 0.37587050f, 0.36979743f, 0.36370853f, 0.35760405f,
-0.35148424f, 0.34534939f, 0.33919973f, 0.33303555f, 0.32685710f,
-0.32066465f, 0.31445847f, 0.30823881f, 0.30200595f, 0.29576015f,
-0.28950169f, 0.28323082f, 0.27694782f, 0.27065295f, 0.26434649f,
-0.25802871f, 0.25169988f, 0.24536026f, 0.23901013f, 0.23264977f,
-0.22627944f, 0.21989941f, 0.21350997f, 0.20711138f, 0.20070391f,
-0.19428785f, 0.18786347f, 0.18143104f, 0.17499084f, 0.16854314f,
-0.16208822f, 0.15562636f, 0.14915783f, 0.14268292f, 0.13620189f,
-0.12971502f, 0.12322260f, 0.11672491f, 0.11022221f, 0.10371479f,
-0.097202924f, 0.090686897f, 0.084166986f, 0.077643468f, 0.071116625f,
-0.064586736f, 0.058054080f, 0.051518937f, 0.044981587f, 0.038442310f,
-0.031901387f, 0.025359097f, 0.018815721f, 0.012271538f, 0.0057268303f,
--0.00081812300f, -0.0073630412f, -0.013907644f, -0.020451651f, -0.026994782f,
--0.033536757f, -0.040077295f, -0.046616116f, -0.053152941f, -0.059687488f,
--0.066219479f, -0.072748633f, -0.079274670f, -0.085797312f, -0.092316279f,
--0.098831291f, -0.10534207f, -0.11184834f, -0.11834981f, -0.12484622f,
--0.13133727f, -0.13782270f, -0.14430223f, -0.15077558f, -0.15724246f,
--0.16370261f, -0.17015575f, -0.17660160f, -0.18303989f, -0.18947033f,
--0.19589266f, -0.20230660f, -0.20871187f, -0.21510820f, -0.22149531f,
--0.22787294f, -0.23424080f, -0.24059864f, -0.24694616f, -0.25328311f,
--0.25960920f, -0.26592418f, -0.27222777f, -0.27851969f, -0.28479968f,
--0.29106748f, -0.29732280f, -0.30356539f, -0.30979497f, -0.31601129f,
--0.32221406f, -0.32840304f, -0.33457794f, -0.34073852f, -0.34688450f,
--0.35301562f, -0.35913161f, -0.36523223f, -0.37131719f, -0.37738626f,
--0.38343915f, -0.38947562f, -0.39549541f, -0.40149825f, -0.40748390f,
--0.41345209f, -0.41940257f, -0.42533508f, -0.43124938f, -0.43714520f,
--0.44302229f, -0.44888041f, -0.45471930f, -0.46053871f, -0.46633839f,
--0.47211810f, -0.47787758f, -0.48361659f, -0.48933489f, -0.49503222f,
--0.50070835f, -0.50636303f, -0.51199602f, -0.51760707f, -0.52319595f,
--0.52876243f, -0.53430625f, -0.53982718f, -0.54532499f, -0.55079944f,
--0.55625029f, -0.56167732f, -0.56708028f, -0.57245896f, -0.57781311f,
--0.58314251f, -0.58844693f, -0.59372614f, -0.59897992f, -0.60420805f,
--0.60941029f, -0.61458642f, -0.61973623f, -0.62485949f, -0.62995598f,
--0.63502549f, -0.64006780f, -0.64508268f, -0.65006994f, -0.65502934f,
--0.65996069f, -0.66486377f, -0.66973837f, -0.67458427f, -0.67940128f,
--0.68418919f, -0.68894779f, -0.69367688f, -0.69837625f, -0.70304571f,
--0.70768504f, -0.71229407f, -0.71687258f, -0.72142039f, -0.72593729f,
--0.73042309f, -0.73487761f, -0.73930064f, -0.74369201f, -0.74805152f,
--0.75237898f, -0.75667422f, -0.76093704f, -0.76516727f, -0.76936471f,
--0.77352921f, -0.77766056f, -0.78175861f, -0.78582316f, -0.78985406f,
--0.79385112f, -0.79781417f, -0.80174305f, -0.80563758f, -0.80949760f,
--0.81332295f, -0.81711346f, -0.82086896f, -0.82458930f, -0.82827432f,
--0.83192386f, -0.83553776f, -0.83911587f, -0.84265803f, -0.84616410f,
--0.84963392f, -0.85306735f, -0.85646423f, -0.85982442f, -0.86314779f,
--0.86643418f, -0.86968345f, -0.87289547f, -0.87607009f, -0.87920719f,
--0.88230663f, -0.88536827f, -0.88839199f, -0.89137765f, -0.89432512f,
--0.89723429f, -0.90010502f, -0.90293719f, -0.90573069f, -0.90848539f,
--0.91120117f, -0.91387791f, -0.91651551f, -0.91911385f, -0.92167282f,
--0.92419231f, -0.92667220f, -0.92911240f, -0.93151280f, -0.93387330f,
--0.93619380f, -0.93847419f, -0.94071438f, -0.94291427f, -0.94507377f,
--0.94719279f, -0.94927123f, -0.95130901f, -0.95330604f, -0.95526223f,
--0.95717750f, -0.95905177f, -0.96088496f, -0.96267699f, -0.96442777f,
--0.96613725f, -0.96780534f, -0.96943197f, -0.97101707f, -0.97256058f,
--0.97406243f, -0.97552255f, -0.97694089f, -0.97831737f, -0.97965195f,
--0.98094456f, -0.98219515f, -0.98340367f, -0.98457006f, -0.98569428f,
--0.98677627f, -0.98781599f, -0.98881340f, -0.98976845f, -0.99068110f,
--0.99155132f, -0.99237906f, -0.99316428f, -0.99390697f, -0.99460708f,
--0.99526458f, -0.99587945f, -0.99645166f, -0.99698119f, -0.99746801f,
--0.99791210f, -0.99831344f, -0.99867202f, -0.99898782f, -0.99926082f,
--0.99949102f, -0.99967841f, -0.99982297f, -0.99992470f, -0.99998360f,
-0.99999866f, 0.99989157f, 0.99961315f, 0.99916346f, 0.99854256f,
-0.99775057f, 0.99678762f, 0.99565388f, 0.99434953f, 0.99287481f,
-0.99122996f, 0.98941527f, 0.98743105f, 0.98527764f, 0.98295541f,
-0.98046475f, 0.97780610f, 0.97497990f, 0.97198664f, 0.96882685f,
-0.96550104f, 0.96200980f, 0.95835373f, 0.95453345f, 0.95054962f,
-0.94640291f, 0.94209404f, 0.93762375f, 0.93299280f, 0.92820199f,
-0.92325213f, 0.91814408f, 0.91287871f, 0.90745693f, 0.90187965f,
-0.89614785f, 0.89026249f, 0.88422459f, 0.87803519f, 0.87169533f,
-0.86520612f, 0.85856866f, 0.85178409f, 0.84485357f, 0.83777828f,
-0.83055945f, 0.82319831f, 0.81569611f, 0.80805415f, 0.80027373f,
-0.79235620f, 0.78430289f, 0.77611520f, 0.76779452f, 0.75934229f,
-0.75075995f, 0.74204897f, 0.73321084f, 0.72424708f, 0.71515923f,
-0.70594883f, 0.69661748f, 0.68716676f, 0.67759830f, 0.66791374f,
-0.65811474f, 0.64820297f, 0.63818013f, 0.62804795f, 0.61780815f,
-0.60746249f, 0.59701275f, 0.58646072f, 0.57580819f, 0.56505701f,
-0.55420900f, 0.54326604f, 0.53222998f, 0.52110274f, 0.50988620f,
-0.49858230f, 0.48719297f, 0.47572016f, 0.46416584f, 0.45253199f,
-0.44082059f, 0.42903367f, 0.41717323f, 0.40524131f, 0.39323996f,
-0.38117123f, 0.36903718f, 0.35683990f, 0.34458148f, 0.33226402f,
-0.31988962f, 0.30746042f, 0.29497853f, 0.28244610f, 0.26986527f,
-0.25723821f, 0.24456706f, 0.23185402f, 0.21910124f, 0.20631092f,
-0.19348526f, 0.18062644f, 0.16773667f, 0.15481816f, 0.14187312f,
-0.12890377f, 0.11591234f, 0.10290104f, 0.089872115f, 0.076827789f,
-0.063770300f, 0.050701883f, 0.037624779f, 0.024541229f, 0.011453473f,
--0.0016362454f, -0.014725683f, -0.027812598f, -0.040894747f, -0.053969889f,
--0.067035784f, -0.080090192f, -0.093130877f, -0.10615561f, -0.11916214f,
--0.13214826f, -0.14511174f, -0.15805036f, -0.17096189f, -0.18384413f,
--0.19669487f, -0.20951190f, -0.22229304f, -0.23503609f, -0.24773886f,
--0.26039919f, -0.27301490f, -0.28558383f, -0.29810383f, -0.31057274f,
--0.32298845f, -0.33534881f, -0.34765171f, -0.35989504f, -0.37207670f,
--0.38419461f, -0.39624670f, -0.40823088f, -0.42014512f, -0.43198737f,
--0.44375560f, -0.45544780f, -0.46706195f, -0.47859608f, -0.49004821f,
--0.50141636f, -0.51269860f, -0.52389299f, -0.53499762f, -0.54601058f,
--0.55692998f, -0.56775395f, -0.57848064f, -0.58910822f, -0.59963485f,
--0.61005873f, -0.62037809f, -0.63059115f, -0.64069616f, -0.65069139f,
--0.66057513f, -0.67034568f, -0.68000137f, -0.68954054f, -0.69896157f,
--0.70826283f, -0.71744274f, -0.72649972f, -0.73543221f, -0.74423869f,
--0.75291765f, -0.76146760f, -0.76988708f, -0.77817464f, -0.78632887f,
--0.79434836f, -0.80223175f, -0.80997767f, -0.81758481f, -0.82505187f,
--0.83237755f, -0.83956061f, -0.84659981f, -0.85349396f, -0.86024186f,
--0.86684237f, -0.87329434f, -0.87959669f, -0.88574831f, -0.89174817f,
--0.89759523f, -0.90328850f, -0.90882699f, -0.91420976f, -0.91943588f,
--0.92450446f, -0.92941463f, -0.93416555f, -0.93875641f, -0.94318642f,
--0.94745482f, -0.95156087f, -0.95550388f, -0.95928317f, -0.96289809f,
--0.96634802f, -0.96963238f, -0.97275059f, -0.97570213f, -0.97848649f,
--0.98110318f, -0.98355177f, -0.98583184f, -0.98794298f, -0.98988485f,
--0.99165711f, -0.99325945f, -0.99469160f, -0.99595331f, -0.99704438f,
--0.99796460f, -0.99871383f, -0.99929194f, -0.99969882f, -0.99993441f,
-};
-#endif
-
-static const CELTMode mode96000_1920_240 = {
-96000,
-240,
-21,
-21,
-{0.92300415f, 0.22000122f, 1.5128347f, 0.66101074f, },
-eband5ms,
-3,
-8,
-240,
-11,
-band_allocation,
-logN400,
-window240,
-{3840, 3, {&fft_state96000_1920_0, &fft_state96000_1920_1, &fft_state96000_1920_2, &fft_state96000_1920_3, }, mdct_twiddles1920},
-{392, cache_index50, cache_bits50, cache_caps50},
-#ifdef ENABLE_QEXT
-{86, qext_cache_index50, qext_cache_bits50, qext_cache_caps50},
-#endif
-};
-#endif
-
-#ifdef ENABLE_QEXT
-#define TOTAL_MODES 2
-static const CELTMode * const static_mode_list[TOTAL_MODES] = {
-&mode48000_960_120,
-&mode96000_1920_240,
-};
-#else
 #define TOTAL_MODES 1
 static const CELTMode * const static_mode_list[TOTAL_MODES] = {
 &mode48000_960_120,
 };
-#endif
- #endif
 #endif
 
 #ifndef M_PI
 #define M_PI 3.1415926535897931
 #endif
 
-#ifdef CUSTOM_MODES
-
-#define BARK_BANDS 25
-static const opus_int16 bark_freq[BARK_BANDS+1] = {
-      0,   100,   200,   300,   400,
-    510,   630,   770,   920,  1080,
-   1270,  1480,  1720,  2000,  2320,
-   2700,  3150,  3700,  4400,  5300,
-   6400,  7700,  9500, 12000, 15500,
-  20000};
-
-static opus_int16 *compute_ebands(opus_int32 Fs, int frame_size, int res, int *nbEBands)
-{
-   opus_int16 *eBands;
-   int i, j, lin, low, high, nBark, offset=0;
-
-   if (Fs == 400*(opus_int32)frame_size)
-   {
-      *nbEBands = sizeof(eband5ms)/sizeof(eband5ms[0])-1;
-      eBands = opus_alloc(sizeof(opus_int16)*(*nbEBands+1));
-      for (i=0;i<*nbEBands+1;i++)
-         eBands[i] = eband5ms[i];
-      return eBands;
-   }
-
-   for (nBark=1;nBark<BARK_BANDS;nBark++)
-    if (bark_freq[nBark+1]*2 >= Fs)
-       break;
-
-   for (lin=0;lin<nBark;lin++)
-      if (bark_freq[lin+1]-bark_freq[lin] >= res)
-         break;
-
-   low = (bark_freq[lin]+res/2)/res;
-   high = nBark-lin;
-   *nbEBands = low+high;
-   eBands = opus_alloc(sizeof(opus_int16)*(*nbEBands+2));
-
-   if (eBands==NULL)
-      return NULL;
-
-   for (i=0;i<low;i++)
-      eBands[i] = i;
-   if (low>0)
-      offset = eBands[low-1]*res - bark_freq[lin-1];
-
-   for (i=0;i<high;i++)
-   {
-      int target = bark_freq[lin+i];
-
-      eBands[i+low] = (target+offset/2+res)/(2*res)*2;
-      offset = eBands[i+low]*res - target;
-   }
-
-   for (i=0;i<*nbEBands;i++)
-      if (eBands[i] < i)
-         eBands[i] = i;
-
-   eBands[*nbEBands] = (bark_freq[nBark]+res)/(2*res)*2;
-   if (eBands[*nbEBands] > frame_size)
-      eBands[*nbEBands] = frame_size;
-   for (i=1;i<*nbEBands-1;i++)
-   {
-      if (eBands[i+1]-eBands[i] < eBands[i]-eBands[i-1])
-      {
-         eBands[i] -= (2*eBands[i]-eBands[i-1]-eBands[i+1])/2;
-      }
-   }
-
-   for (i=j=0;i<*nbEBands;i++)
-      if(eBands[i+1]>eBands[j])
-         eBands[++j]=eBands[i+1];
-   *nbEBands=j;
-
-   for (i=1;i<*nbEBands;i++)
-   {
-
-      celt_assert(eBands[i]-eBands[i-1]<=eBands[*nbEBands]-eBands[*nbEBands-1]);
-
-      celt_assert(eBands[i+1]-eBands[i]<=2*(eBands[i]-eBands[i-1]));
-   }
-
-   return eBands;
-}
-
-static void compute_allocation_table(CELTMode *mode)
-{
-   int i, j;
-   unsigned char *allocVectors;
-   int maxBands = sizeof(eband5ms)/sizeof(eband5ms[0])-1;
-
-   mode->nbAllocVectors = BITALLOC_SIZE;
-   allocVectors = opus_alloc(sizeof(unsigned char)*(BITALLOC_SIZE*mode->nbEBands));
-   if (allocVectors==NULL)
-   {
-      mode->allocVectors = NULL;
-      return;
-   }
-
-   if (mode->Fs == 400*(opus_int32)mode->shortMdctSize)
-   {
-      for (i=0;i<BITALLOC_SIZE*mode->nbEBands;i++)
-         allocVectors[i] = band_allocation[i];
-      mode->allocVectors = allocVectors;
-      return;
-   }
-
-   for (i=0;i<BITALLOC_SIZE;i++)
-   {
-      for (j=0;j<mode->nbEBands;j++)
-      {
-         int k;
-         for (k=0;k<maxBands;k++)
-         {
-            if (400*(opus_int32)eband5ms[k] > mode->eBands[j]*(opus_int32)mode->Fs/mode->shortMdctSize)
-               break;
-         }
-         if (k>maxBands-1)
-            allocVectors[i*mode->nbEBands+j] = band_allocation[i*maxBands + maxBands-1];
-         else {
-            opus_int32 a0, a1;
-            a1 = mode->eBands[j]*(opus_int32)mode->Fs/mode->shortMdctSize - 400*(opus_int32)eband5ms[k-1];
-            a0 = 400*(opus_int32)eband5ms[k] - mode->eBands[j]*(opus_int32)mode->Fs/mode->shortMdctSize;
-            allocVectors[i*mode->nbEBands+j] = (a0*band_allocation[i*maxBands+k-1]
-                                             + a1*band_allocation[i*maxBands+k])/(a0+a1);
-         }
-      }
-   }
-
-   mode->allocVectors = allocVectors;
-}
-
-#endif
-
 CELTMode *opus_custom_mode_create(opus_int32 Fs, int frame_size, int *error)
 {
    int i;
-#ifdef CUSTOM_MODES
-   CELTMode *mode=NULL;
-   int res;
-   celt_coef *window;
-   opus_int16 *logN;
-   int LM;
-   int arch = opus_select_arch();
-   ALLOC_STACK;
-#if !defined(VAR_ARRAYS) && !defined(USE_ALLOCA)
-   if (global_stack==NULL)
-      goto failure;
-#endif
-#endif
 
 #ifndef CUSTOM_MODES_ONLY
    for (i=0;i<TOTAL_MODES;i++)
@@ -16163,175 +11892,9 @@ CELTMode *opus_custom_mode_create(opus_int32 Fs, int frame_size, int *error)
    }
 #endif
 
-#ifndef CUSTOM_MODES
    if (error)
       *error = OPUS_BAD_ARG;
    return NULL;
-#else
-
-   if (Fs < 8000 || Fs > 96000)
-   {
-      if (error)
-         *error = OPUS_BAD_ARG;
-      return NULL;
-   }
-#ifdef ENABLE_QEXT
-   if (frame_size < 40 || frame_size > 2048 || frame_size%2!=0)
-#else
-   if (frame_size < 40 || frame_size > 1024 || frame_size%2!=0)
-#endif
-   {
-      if (error)
-         *error = OPUS_BAD_ARG;
-      return NULL;
-   }
-
-   if ((opus_int32)frame_size*1000 < Fs)
-   {
-      if (error)
-         *error = OPUS_BAD_ARG;
-      return NULL;
-   }
-
-   if ((opus_int32)frame_size*75 >= Fs && (frame_size%16)==0)
-   {
-     LM = 3;
-   } else if ((opus_int32)frame_size*150 >= Fs && (frame_size%8)==0)
-   {
-     LM = 2;
-   } else if ((opus_int32)frame_size*300 >= Fs && (frame_size%4)==0)
-   {
-     LM = 1;
-   } else
-   {
-     LM = 0;
-   }
-
-   if ((opus_int32)(frame_size>>LM)*300 > Fs)
-   {
-      if (error)
-         *error = OPUS_BAD_ARG;
-      return NULL;
-   }
-
-   mode = opus_alloc(sizeof(CELTMode));
-   if (mode==NULL)
-      goto failure;
-   mode->Fs = Fs;
-
-#ifdef ENABLE_QEXT
-   if(Fs == 96000)
-   {
-      mode->preemph[0] =  QCONST16(0.9230041504f, 15);
-      mode->preemph[1] =  QCONST16(0.2200012207f, 15);
-      mode->preemph[2] =  QCONST16(1.5128347184f, SIG_SHIFT);
-      mode->preemph[3] =  QCONST16(0.6610107422f, 13);
-   } else
-#endif
-   if(Fs < 12000)
-   {
-      mode->preemph[0] =  QCONST16(0.3500061035f, 15);
-      mode->preemph[1] = -QCONST16(0.1799926758f, 15);
-      mode->preemph[2] =  QCONST16(0.2719968125f, SIG_SHIFT);
-      mode->preemph[3] =  QCONST16(3.6765136719f, 13);
-   } else if(Fs < 24000)
-   {
-      mode->preemph[0] =  QCONST16(0.6000061035f, 15);
-      mode->preemph[1] = -QCONST16(0.1799926758f, 15);
-      mode->preemph[2] =  QCONST16(0.4424998650f, SIG_SHIFT);
-      mode->preemph[3] =  QCONST16(2.2598876953f, 13);
-   } else if(Fs < 40000)
-   {
-      mode->preemph[0] =  QCONST16(0.7799987793f, 15);
-      mode->preemph[1] = -QCONST16(0.1000061035f, 15);
-      mode->preemph[2] =  QCONST16(0.7499771125f, SIG_SHIFT);
-      mode->preemph[3] =  QCONST16(1.3333740234f, 13);
-   } else
-   {
-      mode->preemph[0] =  QCONST16(0.8500061035f, 15);
-      mode->preemph[1] =  QCONST16(0.0f, 15);
-      mode->preemph[2] =  QCONST16(1.f, SIG_SHIFT);
-      mode->preemph[3] =  QCONST16(1.f, 13);
-   }
-
-   mode->maxLM = LM;
-   mode->nbShortMdcts = 1<<LM;
-   mode->shortMdctSize = frame_size/mode->nbShortMdcts;
-   res = (mode->Fs+mode->shortMdctSize)/(2*mode->shortMdctSize);
-
-   mode->eBands = compute_ebands(Fs, mode->shortMdctSize, res, &mode->nbEBands);
-   if (mode->eBands==NULL)
-      goto failure;
-#if !defined(SMALL_FOOTPRINT)
-
-   if ((mode->eBands[mode->nbEBands] - mode->eBands[mode->nbEBands-1])<<LM >
-    208) {
-       goto failure;
-   }
-#endif
-
-   mode->effEBands = mode->nbEBands;
-   while (mode->eBands[mode->effEBands] > mode->shortMdctSize)
-      mode->effEBands--;
-
-   mode->overlap = ((mode->shortMdctSize>>2)<<2);
-
-   compute_allocation_table(mode);
-   if (mode->allocVectors==NULL)
-      goto failure;
-
-   window = (celt_coef*)opus_alloc(mode->overlap*sizeof(*window));
-   if (window==NULL)
-      goto failure;
-
-#ifndef FIXED_POINT
-   for (i=0;i<mode->overlap;i++)
-      window[i] = Q15ONE*sin(.5*M_PI* sin(.5*M_PI*(i+.5)/mode->overlap) * sin(.5*M_PI*(i+.5)/mode->overlap));
-#else
-# ifdef ENABLE_QEXT
-   for (i=0;i<mode->overlap;i++)
-      window[i] = MIN32(2147483647, 2147483648*sin(.5*M_PI* sin(.5*M_PI*(i+.5)/mode->overlap) * sin(.5*M_PI*(i+.5)/mode->overlap)));
-# else
-   for (i=0;i<mode->overlap;i++)
-      window[i] = MIN32(32767,floor(.5+32768.*sin(.5*M_PI* sin(.5*M_PI*(i+.5)/mode->overlap) * sin(.5*M_PI*(i+.5)/mode->overlap))));
-# endif
-#endif
-   mode->window = window;
-
-   logN = (opus_int16*)opus_alloc(mode->nbEBands*sizeof(opus_int16));
-   if (logN==NULL)
-      goto failure;
-
-   for (i=0;i<mode->nbEBands;i++)
-      logN[i] = log2_frac(mode->eBands[i+1]-mode->eBands[i], BITRES);
-   mode->logN = logN;
-
-   compute_pulse_cache(mode, mode->maxLM);
-#ifdef ENABLE_QEXT
-   OPUS_CLEAR(&mode->qext_cache, 1);
-   if ( (mode->Fs == 48000 && (mode->shortMdctSize==120 || mode->shortMdctSize==90)) || (mode->Fs == 96000 && (mode->shortMdctSize==240 || mode->shortMdctSize==180)) ) {
-      CELTMode dummy;
-      compute_qext_mode(&dummy, mode);
-      compute_pulse_cache(&dummy, dummy.maxLM);
-      OPUS_COPY(&mode->qext_cache, &dummy.cache, 1);
-   }
-#endif
-
-   if (clt_mdct_init(&mode->mdct, 2*mode->shortMdctSize*mode->nbShortMdcts,
-           mode->maxLM, arch) == 0)
-      goto failure;
-
-   if (error)
-      *error = OPUS_OK;
-
-   return mode;
-failure:
-   if (error)
-      *error = OPUS_ALLOC_FAIL;
-   if (mode!=NULL)
-      opus_custom_mode_destroy(mode);
-   return NULL;
-#endif
 }
 
 #if defined(CUSTOM_MODES) || defined(ENABLE_OPUS_CUSTOM_API)
@@ -16353,67 +11916,11 @@ void opus_custom_mode_destroy(CELTMode *mode)
      }
    }
 #endif
-#ifdef CUSTOM_MODES
-#ifdef ENABLE_QEXT
-   if (mode->qext_cache.index) opus_free((opus_int16*)mode->qext_cache.index);
-   if (mode->qext_cache.bits) opus_free((unsigned char*)mode->qext_cache.bits);
-   if (mode->qext_cache.caps) opus_free((unsigned char*)mode->qext_cache.caps);
-#endif
-   opus_free((opus_int16*)mode->eBands);
-   opus_free((unsigned char*)mode->allocVectors);
-
-   opus_free((opus_val16*)mode->window);
-   opus_free((opus_int16*)mode->logN);
-
-   opus_free((opus_int16*)mode->cache.index);
-   opus_free((unsigned char*)mode->cache.bits);
-   opus_free((unsigned char*)mode->cache.caps);
-   clt_mdct_clear(&mode->mdct, arch);
-
-   opus_free((CELTMode *)mode);
-#else
    (void)arch;
    celt_assert(0);
-#endif
 }
 #endif
 
-#ifdef ENABLE_QEXT
-
-static const opus_int16 qext_eBands_180[] = {
-
-    74,  82,  90,  98, 106, 114, 122, 130, 138, 146, 154, 162, 168, 174, 180
-};
-
-static const opus_int16 qext_logN_180[] = {24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 24, 21, 21, 21};
-
-static const opus_int16 qext_eBands_240[] = {
-
-   100, 110, 120, 130, 140, 150, 160, 170, 180, 190, 200, 210, 220, 230, 240
-};
-
-static const opus_int16 qext_logN_240[] = {27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27, 27};
-
-void compute_qext_mode(CELTMode *qext, const CELTMode *m)
-{
-   OPUS_COPY(qext, m, 1);
-   if (m->shortMdctSize*48000 == 120*m->Fs) {
-      qext->eBands = qext_eBands_240;
-      qext->logN = qext_logN_240;
-   } else if (m->shortMdctSize*48000 == 90*m->Fs) {
-      qext->eBands = qext_eBands_180;
-      qext->logN = qext_logN_180;
-   } else {
-      celt_assert(0);
-   }
-   qext->nbEBands = qext->effEBands = NB_QEXT_BANDS;
-   while (qext->eBands[qext->effEBands] > qext->shortMdctSize)
-      qext->effEBands--;
-   qext->nbAllocVectors = 0;
-   qext->allocVectors = NULL;
-   OPUS_COPY(&qext->cache, &m->qext_cache, 1);
-}
-#endif
 #undef BITALLOC_SIZE
 #undef M_PI
 #undef BARK_BANDS
@@ -16424,20 +11931,12 @@ void compute_qext_mode(CELTMode *qext, const CELTMode *m)
 
 static void find_best_pitch(opus_val32 *xcorr, opus_val16 *y, int len,
                             int max_pitch, int *best_pitch
-#ifdef FIXED_POINT
-                            , int yshift, opus_val32 maxcorr
-#endif
                             )
 {
    int i, j;
    opus_val32 Syy=1;
    opus_val16 best_num[2];
    opus_val32 best_den[2];
-#ifdef FIXED_POINT
-   int xshift;
-
-   xshift = celt_ilog2(maxcorr)-14;
-#endif
 
    best_num[0] = -1;
    best_num[1] = -1;
@@ -16454,10 +11953,8 @@ static void find_best_pitch(opus_val32 *xcorr, opus_val16 *y, int len,
          opus_val16 num;
          opus_val32 xcorr16;
          xcorr16 = EXTRACT16(VSHR32(xcorr[i], xshift));
-#ifndef FIXED_POINT
 
          xcorr16 *= 1e-12f;
-#endif
          num = MULT16_16_Q15(xcorr16,xcorr16);
          if (MULT16_32_Q15(num,best_den[1]) > MULT16_32_Q15(best_num[1],Syy))
          {
@@ -16525,35 +12022,7 @@ void pitch_downsample(celt_sig * OPUS_RESTRICT x[], opus_val16 * OPUS_RESTRICT x
    opus_val16 lpc2[5];
    opus_val16 c1 = QCONST16(.8f,15);
    int offset;
-#ifdef FIXED_POINT
-   int shift;
-   opus_val32 maxabs;
-#endif
    offset = factor/2;
-#ifdef FIXED_POINT
-   maxabs = celt_maxabs32(x[0], len*factor);
-   if (C==2)
-   {
-      opus_val32 maxabs_1 = celt_maxabs32(x[1], len*factor);
-      maxabs = MAX32(maxabs, maxabs_1);
-   }
-   if (maxabs<1)
-      maxabs=1;
-   shift = celt_ilog2(maxabs)-10;
-   if (shift<0)
-      shift=0;
-   if (C==2)
-      shift++;
-   for (i=1;i<len;i++)
-      x_lp[i] = SHR32(x[0][(factor*i-offset)], shift+2) + SHR32(x[0][(factor*i+offset)], shift+2) + SHR32(x[0][factor*i], shift+1);
-   x_lp[0] = SHR32(x[0][offset], shift+2) + SHR32(x[0][0], shift+1);
-   if (C==2)
-   {
-      for (i=1;i<len;i++)
-         x_lp[i] += SHR32(x[1][(factor*i-offset)], shift+2) + SHR32(x[1][(factor*i+offset)], shift+2) + SHR32(x[1][factor*i], shift+1);
-      x_lp[0] += SHR32(x[1][offset], shift+2) + SHR32(x[1][0], shift+1);
-   }
-#else
    for (i=1;i<len;i++)
       x_lp[i] = .25f*x[0][(factor*i-offset)] + .25f*x[0][(factor*i+offset)] + .5f*x[0][factor*i];
    x_lp[0] = .25f*x[0][offset] + .5f*x[0][0];
@@ -16563,24 +12032,15 @@ void pitch_downsample(celt_sig * OPUS_RESTRICT x[], opus_val16 * OPUS_RESTRICT x
          x_lp[i] += .25f*x[1][(factor*i-offset)] + .25f*x[1][(factor*i+offset)] + .5f*x[1][factor*i];
       x_lp[0] += .25f*x[1][offset] + .5f*x[1][0];
    }
-#endif
    _celt_autocorr(x_lp, ac, NULL, 0,
                   4, len, arch);
 
-#ifdef FIXED_POINT
-   ac[0] += SHR32(ac[0],13);
-#else
    ac[0] *= 1.0001f;
-#endif
 
    for (i=1;i<=4;i++)
    {
 
-#ifdef FIXED_POINT
-      ac[i] -= MULT16_32_Q15(2*i*i, ac[i]);
-#else
       ac[i] -= ac[i]*(.008f*i)*(.008f*i);
-#endif
    }
 
    _celt_lpc(lpc, ac, 4);
@@ -16598,68 +12058,23 @@ void pitch_downsample(celt_sig * OPUS_RESTRICT x[], opus_val16 * OPUS_RESTRICT x
    celt_fir5(x_lp, lpc2, len);
 }
 
-#ifdef FIXED_POINT
-opus_val32
-#else
 void
-#endif
 celt_pitch_xcorr_c(const opus_val16 *_x, const opus_val16 *_y,
       opus_val32 *xcorr, int len, int max_pitch, int arch)
 {
 
-#if 0
-   int i, j;
-#ifdef FIXED_POINT
-   opus_val32 maxcorr=1;
-#endif
-#if !defined(OVERRIDE_PITCH_XCORR)
-   (void)arch;
-#endif
-   for (i=0;i<max_pitch;i++)
-   {
-      opus_val32 sum = 0;
-      for (j=0;j<len;j++)
-         sum = MAC16_16(sum, _x[j], _y[i+j]);
-      xcorr[i] = sum;
-#ifdef FIXED_POINT
-      maxcorr = MAX32(maxcorr, sum);
-#endif
-   }
-#ifdef FIXED_POINT
-   return maxcorr;
-#endif
-
-#else
    int i;
 
-#ifdef FIXED_POINT
-   opus_val32 maxcorr=1;
-#endif
    celt_assert(max_pitch>0);
    celt_sig_assert(((size_t)_x&3)==0);
    for (i=0;i<max_pitch-3;i+=4)
    {
       opus_val32 sum[4]={0,0,0,0};
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-      {
-         opus_val32 sum_c[4]={0,0,0,0};
-         xcorr_kernel_c(_x, _y+i, sum_c, len);
-#endif
          xcorr_kernel(_x, _y+i, sum, len, arch);
-#if defined(OPUS_CHECK_ASM) && defined(FIXED_POINT)
-         celt_assert(memcmp(sum, sum_c, sizeof(sum)) == 0);
-      }
-#endif
       xcorr[i]=sum[0];
       xcorr[i+1]=sum[1];
       xcorr[i+2]=sum[2];
       xcorr[i+3]=sum[3];
-#ifdef FIXED_POINT
-      sum[0] = MAX32(sum[0], sum[1]);
-      sum[2] = MAX32(sum[2], sum[3]);
-      sum[0] = MAX32(sum[0], sum[2]);
-      maxcorr = MAX32(maxcorr, sum[0]);
-#endif
    }
 
    for (;i<max_pitch;i++)
@@ -16667,14 +12082,7 @@ celt_pitch_xcorr_c(const opus_val16 *_x, const opus_val16 *_y,
       opus_val32 sum;
       sum = celt_inner_prod(_x, _y+i, len, arch);
       xcorr[i] = sum;
-#ifdef FIXED_POINT
-      maxcorr = MAX32(maxcorr, sum);
-#endif
    }
-#ifdef FIXED_POINT
-   return maxcorr;
-#endif
-#endif
 }
 
 void pitch_search(const opus_val16 * OPUS_RESTRICT x_lp, opus_val16 * OPUS_RESTRICT y,
@@ -16686,11 +12094,6 @@ void pitch_search(const opus_val16 * OPUS_RESTRICT x_lp, opus_val16 * OPUS_RESTR
    VARDECL(opus_val16, x_lp4);
    VARDECL(opus_val16, y_lp4);
    VARDECL(opus_val32, xcorr);
-#ifdef FIXED_POINT
-   opus_val32 maxcorr;
-   opus_val32 xmax, ymax;
-   int shift=0;
-#endif
    int offset;
 
    SAVE_STACK;
@@ -16708,59 +12111,21 @@ void pitch_search(const opus_val16 * OPUS_RESTRICT x_lp, opus_val16 * OPUS_RESTR
    for (j=0;j<lag>>2;j++)
       y_lp4[j] = y[2*j];
 
-#ifdef FIXED_POINT
-   xmax = celt_maxabs16(x_lp4, len>>2);
-   ymax = celt_maxabs16(y_lp4, lag>>2);
-   shift = celt_ilog2(MAX32(1, MAX32(xmax, ymax))) - 14 + celt_ilog2(len)/2;
-   if (shift>0)
-   {
-      for (j=0;j<len>>2;j++)
-         x_lp4[j] = SHR16(x_lp4[j], shift);
-      for (j=0;j<lag>>2;j++)
-         y_lp4[j] = SHR16(y_lp4[j], shift);
-
-      shift *= 2;
-   } else {
-      shift = 0;
-   }
-#endif
-
-#ifdef FIXED_POINT
-   maxcorr =
-#endif
    celt_pitch_xcorr(x_lp4, y_lp4, xcorr, len>>2, max_pitch>>2, arch);
 
    find_best_pitch(xcorr, y_lp4, len>>2, max_pitch>>2, best_pitch
-#ifdef FIXED_POINT
-                   , 0, maxcorr
-#endif
                    );
 
-#ifdef FIXED_POINT
-   maxcorr=1;
-#endif
    for (i=0;i<max_pitch>>1;i++)
    {
       opus_val32 sum;
       xcorr[i] = 0;
       if (abs(i-2*best_pitch[0])>2 && abs(i-2*best_pitch[1])>2)
          continue;
-#ifdef FIXED_POINT
-      sum = 0;
-      for (j=0;j<len>>1;j++)
-         sum += SHR32(MULT16_16(x_lp[j],y[i+j]), shift);
-#else
       sum = celt_inner_prod(x_lp, y+i, len>>1, arch);
-#endif
       xcorr[i] = MAX32(-1, sum);
-#ifdef FIXED_POINT
-      maxcorr = MAX32(maxcorr, sum);
-#endif
    }
    find_best_pitch(xcorr, y, len>>1, max_pitch>>1, best_pitch
-#ifdef FIXED_POINT
-                   , shift+1, maxcorr
-#endif
                    );
 
    if (best_pitch[0]>0 && best_pitch[0]<(max_pitch>>1)-1)
@@ -16783,40 +12148,10 @@ void pitch_search(const opus_val16 * OPUS_RESTRICT x_lp, opus_val16 * OPUS_RESTR
    RESTORE_STACK;
 }
 
-#ifdef FIXED_POINT
-static opus_val16 compute_pitch_gain(opus_val32 xy, opus_val32 xx, opus_val32 yy)
-{
-   opus_val32 x2y2;
-   int sx, sy, shift;
-   opus_val32 g;
-   opus_val16 den;
-   if (xy == 0 || xx == 0 || yy == 0)
-      return 0;
-   sx = celt_ilog2(xx)-14;
-   sy = celt_ilog2(yy)-14;
-   shift = sx + sy;
-   x2y2 = SHR32(MULT16_16(VSHR32(xx, sx), VSHR32(yy, sy)), 14);
-   if (shift & 1) {
-      if (x2y2 < 32768)
-      {
-         x2y2 <<= 1;
-         shift--;
-      } else {
-         x2y2 >>= 1;
-         shift++;
-      }
-   }
-   den = celt_rsqrt_norm(x2y2);
-   g = MULT16_32_Q15(den, xy);
-   g = VSHR32(g, (shift>>1)-1);
-   return EXTRACT16(MAX32(-Q15ONE, MIN32(g, Q15ONE)));
-}
-#else
 static opus_val16 compute_pitch_gain(opus_val32 xy, opus_val32 xx, opus_val32 yy)
 {
    return xy/celt_sqrt(1+xx*yy);
 }
-#endif
 
 static const int second_check[16] = {0, 0, 3, 2, 3, 2, 5, 2, 3, 2, 3, 2, 5, 2, 3, 2};
 opus_val16 remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
@@ -16932,17 +12267,6 @@ opus_val16 remove_doubling(opus_val16 *x, int maxperiod, int minperiod,
 
 #include <math.h>
 
-#ifdef FIXED_POINT
-
-const signed char eMeans[25] = {
-      103,100, 92, 85, 81,
-       77, 72, 70, 78, 75,
-       73, 71, 78, 74, 69,
-       72, 70, 74, 76, 71,
-       60, 60, 60, 60, 60
-};
-#else
-
 const opus_val16 eMeans[25] = {
       6.437500f, 6.250000f, 5.750000f, 5.312500f, 5.062500f,
       4.812500f, 4.500000f, 4.375000f, 4.875000f, 4.687500f,
@@ -16950,17 +12274,10 @@ const opus_val16 eMeans[25] = {
       4.500000f, 4.375000f, 4.625000f, 4.750000f, 4.437500f,
       3.750000f, 3.750000f, 3.750000f, 3.750000f, 3.750000f
 };
-#endif
 
-#ifdef FIXED_POINT
-static const opus_val16 pred_coef[4] = {29440, 26112, 21248, 16384};
-static const opus_val16 beta_coef[4] = {30147, 22282, 12124, 6554};
-static const opus_val16 beta_intra = 4915;
-#else
 static const opus_val16 pred_coef[4] = {29440/32768., 26112/32768., 21248/32768., 16384/32768.};
 static const opus_val16 beta_coef[4] = {30147/32768., 22282/32768., 12124/32768., 6554/32768.};
 static const opus_val16 beta_intra = 4915/32768.;
-#endif
 
 static const unsigned char e_prob_model[4][2][42] = {
 
@@ -17077,17 +12394,10 @@ static int quant_coarse_energy_impl(const CELTMode *m, int start, int end,
          celt_glog decay_bound;
          x = eBands[i+c*m->nbEBands];
          oldE = MAXG(-GCONST(9.f), oldEBands[i+c*m->nbEBands]);
-#ifdef FIXED_POINT
-         f = x - MULT16_32_Q15(coef,oldE) - prev[c];
-
-         qi = (f+QCONST32(.5f,DB_SHIFT))>>DB_SHIFT;
-         decay_bound = MAXG(-GCONST(28.f), SUB32((opus_val32)oldEBands[i+c*m->nbEBands],max_decay));
-#else
          f = x-coef*oldE-prev[c];
 
          qi = (int)floor(.5f+f);
          decay_bound = MAXG(-GCONST(28.f), oldEBands[i+c*m->nbEBands]) - max_decay;
-#endif
 
          if (qi < 0 && x < decay_bound)
          {
@@ -17132,9 +12442,6 @@ static int quant_coarse_energy_impl(const CELTMode *m, int start, int end,
          q = (opus_val32)SHL32(EXTEND32(qi),DB_SHIFT);
 
          tmp = MULT16_32_Q15(coef,oldE) + prev[c] + q;
-#ifdef FIXED_POINT
-         tmp = MAX32(-GCONST(28.f), tmp);
-#endif
          oldEBands[i+c*m->nbEBands] = tmp;
          prev[c] = prev[c] + q - MULT16_32_Q15(beta,q);
       } while (++c < C);
@@ -17169,11 +12476,7 @@ void quant_coarse_energy(const CELTMode *m, int start, int end, int effEnd,
    max_decay = GCONST(16.f);
    if (end-start>10)
    {
-#ifdef FIXED_POINT
-      max_decay = SHL32(MIN32(SHR32(max_decay,DB_SHIFT-3), EXTEND32(nbAvailableBytes)),DB_SHIFT-3);
-#else
       max_decay = MIN32(max_decay, .125f*nbAvailableBytes);
-#endif
    }
    if (lfe)
       max_decay = GCONST(3.f);
@@ -17258,24 +12561,14 @@ void quant_fine_energy(const CELTMode *m, int start, int end, celt_glog *oldEBan
       do {
          int q2;
          celt_glog offset;
-#ifdef FIXED_POINT
-
-         q2 = VSHR32(ADD32(error[i+c*m->nbEBands], SHR32(GCONST(.5f), prev)), DB_SHIFT-extra_quant[i]-prev);
-#else
          q2 = (int)floor((error[i+c*m->nbEBands]*(1<<prev)+.5f)*extra);
-#endif
          if (q2 > extra-1)
             q2 = extra-1;
          if (q2<0)
             q2 = 0;
          ec_enc_bits(enc, q2, extra_quant[i]);
-#ifdef FIXED_POINT
-         offset = SUB32(VSHR32(2*q2+1, extra_quant[i]-DB_SHIFT+1), GCONST(.5f));
-         offset = SHR32(offset, prev);
-#else
          offset = (q2+.5f)*(1<<(14-extra_quant[i]))*(1.f/16384) - .5f;
          offset *= (1<<(14-prev))*(1.f/16384);
-#endif
          oldEBands[i+c*m->nbEBands] += offset;
          error[i+c*m->nbEBands] -= offset;
 
@@ -17299,11 +12592,7 @@ void quant_energy_finalise(const CELTMode *m, int start, int end, celt_glog *old
             celt_glog offset;
             q2 = error[i+c*m->nbEBands]<0 ? 0 : 1;
             ec_enc_bits(enc, q2, 1);
-#ifdef FIXED_POINT
-            offset = SHR32(SHL32(q2,DB_SHIFT)-GCONST(.5f),fine_quant[i]+1);
-#else
             offset = (q2-.5f)*(1<<(14-fine_quant[i]-1))*(1.f/16384);
-#endif
             if (oldEBands != NULL) oldEBands[i+c*m->nbEBands] += offset;
             error[i+c*m->nbEBands] -= offset;
             bits_left--;
@@ -17365,9 +12654,6 @@ void unquant_coarse_energy(const CELTMode *m, int start, int end, celt_glog *old
 
          oldEBands[i+c*m->nbEBands] = MAXG(-GCONST(9.f), oldEBands[i+c*m->nbEBands]);
          tmp = MULT16_32_Q15(coef,oldEBands[i+c*m->nbEBands]) + prev[c] + q;
-#ifdef FIXED_POINT
-         tmp = MIN32(GCONST(28.f), MAX32(-GCONST(28.f), tmp));
-#endif
          oldEBands[i+c*m->nbEBands] = tmp;
          prev[c] = prev[c] + q - MULT16_32_Q15(beta,q);
       } while (++c < C);
@@ -17391,13 +12677,8 @@ void unquant_fine_energy(const CELTMode *m, int start, int end, celt_glog *oldEB
          int q2;
          celt_glog offset;
          q2 = ec_dec_bits(dec, extra);
-#ifdef FIXED_POINT
-         offset = SUB32(VSHR32(2*q2+1, extra-DB_SHIFT+1), GCONST(.5f));
-         offset = SHR32(offset, prev);
-#else
          offset = (q2+.5f)*(1<<(14-extra))*(1.f/16384) - .5f;
          offset *= (1<<(14-prev))*(1.f/16384);
-#endif
          oldEBands[i+c*m->nbEBands] += offset;
       } while (++c < C);
    }
@@ -17418,11 +12699,7 @@ void unquant_energy_finalise(const CELTMode *m, int start, int end, celt_glog *o
             int q2;
             celt_glog offset;
             q2 = ec_dec_bits(dec, 1);
-#ifdef FIXED_POINT
-            offset = SHR32(SHL32(q2,DB_SHIFT)-GCONST(.5f),fine_quant[i]+1);
-#else
             offset = (q2-.5f)*(1<<(14-fine_quant[i]-1))*(1.f/16384);
-#endif
             if (oldEBands != NULL) oldEBands[i+c*m->nbEBands] += offset;
             bits_left--;
          } while (++c < C);
@@ -17441,10 +12718,6 @@ void amp2Log2(const CELTMode *m, int effEnd, int end,
          bandLogE[i+c*m->nbEBands] =
                celt_log2_db(bandE[i+c*m->nbEBands])
                - SHL32((celt_glog)eMeans[i],DB_SHIFT-4);
-#ifdef FIXED_POINT
-
-         bandLogE[i+c*m->nbEBands] += GCONST(2.f);
-#endif
       }
       for (i=effEnd;i<end;i++)
          bandLogE[c*m->nbEBands+i] = -GCONST(14.f);
@@ -17509,10 +12782,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -17607,186 +12876,6 @@ static const unsigned char LOG2_FRAC_TABLE[24]={
   24,26,27,28,29,30,31,32,
   32,33,34,34,35,36,36,37,37
 };
-
-#if defined(CUSTOM_MODES)
-
-static int fits_in32(int _n, int _k)
-{
-   static const opus_int16 maxN[15] = {
-      32767, 32767, 32767, 1476, 283, 109,  60,  40,
-       29,  24,  20,  18,  16,  14,  13};
-   static const opus_int16 maxK[15] = {
-      32767, 32767, 32767, 32767, 1172, 238,  95,  53,
-       36,  27,  22,  18,  16,  15,  13};
-   if (_n>=14)
-   {
-      if (_k>=14)
-         return 0;
-      else
-         return _n <= maxN[_k];
-   } else {
-      return _k <= maxK[_n];
-   }
-}
-
-void compute_pulse_cache(CELTMode *m, int LM)
-{
-   int C;
-   int i;
-   int j;
-   int curr=0;
-   int nbEntries=0;
-   int entryN[100], entryK[100], entryI[100];
-   const opus_int16 *eBands = m->eBands;
-   PulseCache *cache = &m->cache;
-   opus_int16 *cindex;
-   unsigned char *bits;
-   unsigned char *cap;
-
-   cindex = (opus_int16 *)opus_alloc(sizeof(cache->index[0])*m->nbEBands*(LM+2));
-   cache->index = cindex;
-
-   for (i=0;i<=LM+1;i++)
-   {
-      for (j=0;j<m->nbEBands;j++)
-      {
-         int k;
-         int N = (eBands[j+1]-eBands[j])<<i>>1;
-         cindex[i*m->nbEBands+j] = -1;
-
-         for (k=0;k<=i;k++)
-         {
-            int n;
-            for (n=0;n<m->nbEBands && (k!=i || n<j);n++)
-            {
-               if (N == (eBands[n+1]-eBands[n])<<k>>1)
-               {
-                  cindex[i*m->nbEBands+j] = cindex[k*m->nbEBands+n];
-                  break;
-               }
-            }
-         }
-         if (cache->index[i*m->nbEBands+j] == -1 && N!=0)
-         {
-            int K;
-            entryN[nbEntries] = N;
-            K = 0;
-            while (fits_in32(N,get_pulses(K+1)) && K<MAX_PSEUDO)
-               K++;
-            entryK[nbEntries] = K;
-            cindex[i*m->nbEBands+j] = curr;
-            entryI[nbEntries] = curr;
-
-            curr += K+1;
-            nbEntries++;
-         }
-      }
-   }
-   bits = (unsigned char *)opus_alloc(sizeof(unsigned char)*curr);
-   cache->bits = bits;
-   cache->size = curr;
-
-   for (i=0;i<nbEntries;i++)
-   {
-      unsigned char *ptr = bits+entryI[i];
-      opus_int16 tmp[CELT_MAX_PULSES+1];
-      get_required_bits(tmp, entryN[i], get_pulses(entryK[i]), BITRES);
-      for (j=1;j<=entryK[i];j++)
-         ptr[j] = tmp[get_pulses(j)]-1;
-      ptr[0] = entryK[i];
-   }
-
-   cache->caps = cap = (unsigned char *)opus_alloc(sizeof(cache->caps[0])*(LM+1)*2*m->nbEBands);
-   for (i=0;i<=LM;i++)
-   {
-      for (C=1;C<=2;C++)
-      {
-         for (j=0;j<m->nbEBands;j++)
-         {
-            int N0;
-            int max_bits;
-            N0 = m->eBands[j+1]-m->eBands[j];
-
-            if (N0<<i == 1)
-               max_bits = C*(1+MAX_FINE_BITS)<<BITRES;
-            else
-            {
-               const unsigned char *pcache;
-               opus_int32           num;
-               opus_int32           den;
-               int                  LM0;
-               int                  N;
-               int                  offset;
-               int                  ndof;
-               int                  qb;
-               int                  k;
-               LM0 = 0;
-
-               if (N0 > 2)
-               {
-                  N0>>=1;
-                  LM0--;
-               }
-
-               else if (N0 <= 1)
-               {
-                  LM0=IMIN(i,1);
-                  N0<<=LM0;
-               }
-
-               pcache = bits + cindex[(LM0+1)*m->nbEBands+j];
-               max_bits = pcache[pcache[0]]+1;
-
-               N = N0;
-               for(k=0;k<i-LM0;k++){
-                  max_bits <<= 1;
-
-                  offset = ((m->logN[j]+(opus_int32)((opus_uint32)(LM0+k)<<BITRES))>>1)-QTHETA_OFFSET;
-
-                  num=459*(opus_int32)((2*N-1)*offset+max_bits);
-                  den=((opus_int32)(2*N-1)<<9)-459;
-                  qb = IMIN((num+(den>>1))/den, 57);
-                  celt_assert(qb >= 0);
-                  max_bits += qb;
-                  N <<= 1;
-               }
-
-               if (C==2)
-               {
-                  max_bits <<= 1;
-                  offset = ((m->logN[j]+(i<<BITRES))>>1)-(N==2?QTHETA_OFFSET_TWOPHASE:QTHETA_OFFSET);
-                  ndof = 2*N-1-(N==2);
-
-                  num = (N==2?512:487)*(opus_int32)(max_bits+ndof*offset);
-                  den = ((opus_int32)ndof<<9)-(N==2?512:487);
-                  qb = IMIN((num+(den>>1))/den, (N==2?64:61));
-                  celt_assert(qb >= 0);
-                  max_bits += qb;
-               }
-
-               ndof = C*N + ((C==2 && N>2) ? 1 : 0);
-
-               offset = ((m->logN[j] + (i<<BITRES))>>1)-FINE_OFFSET;
-
-               if (N==2)
-                  offset += 1<<BITRES>>2;
-
-               num = max_bits+ndof*offset;
-               den = (ndof-1)<<BITRES;
-               qb = IMIN((num+(den>>1))/den, MAX_FINE_BITS);
-               celt_assert(qb >= 0);
-               max_bits += C*qb<<BITRES;
-            }
-            max_bits = (4*max_bits/(C*((m->eBands[j+1]-m->eBands[j])<<i)))-64;
-            celt_assert(max_bits >= 0);
-            celt_assert(max_bits < 256);
-            *cap++ = (unsigned char)max_bits;
-         }
-      }
-   }
-}
-
-#endif
 
 #define ALLOC_STEPS 6
 
@@ -17888,13 +12977,7 @@ static OPUS_INLINE int interp_bits2pulses(const CELTMode *m, int start, int end,
                depth_threshold = j<prev ? 7 : 9;
             else
                depth_threshold = 0;
-#ifdef FUZZING
-            (void)signalBandwidth;
-            (void)depth_threshold;
-            if ((rand()&0x1) == 0)
-#else
             if (codedBands<=start+2 || (band_bits > (depth_threshold*band_width<<LM<<BITRES)>>4 && j<=signalBandwidth))
-#endif
             {
                ec_enc_bit_logp(ec, 1, 1);
                break;
@@ -18156,236 +13239,6 @@ int clt_compute_allocation(const CELTMode *m, int start, int end, const int *off
    RESTORE_STACK;
    return codedBands;
 }
-#ifdef ENABLE_QEXT
-
-static const unsigned char last_zero[3] = {64, 50, 0};
-static const unsigned char last_cap[3] = {110, 60, 0};
-static const unsigned char last_other[4] = {120, 112, 70, 0};
-
-static void ec_enc_depth(ec_enc *enc, opus_int32 depth, opus_int32 cap, opus_int32 *last) {
-   int sym = 3;
-   if (depth==*last) sym = 2;
-   if (depth==cap) sym = 1;
-   if (depth==0) sym = 0;
-   if (*last == 0) {
-      ec_enc_icdf(enc, IMIN(sym, 2), last_zero, 7);
-   } else if (*last == cap) {
-      ec_enc_icdf(enc, IMIN(sym, 2), last_cap, 7);
-   } else {
-      ec_enc_icdf(enc, sym, last_other, 7);
-   }
-
-   if (sym == 3) ec_enc_uint(enc, depth-1, cap);
-   *last = depth;
-}
-
-static int ec_dec_depth(ec_dec *dec, opus_int32 cap, opus_int32 *last) {
-   int depth, sym;
-   if (*last == 0) {
-      sym = ec_dec_icdf(dec, last_zero, 7);
-      if (sym==2) sym=3;
-   } else if (*last == cap) {
-      sym = ec_dec_icdf(dec, last_cap, 7);
-      if (sym==2) sym=3;
-   } else {
-      sym = ec_dec_icdf(dec, last_other, 7);
-   }
-   if (sym==0) depth=0;
-   else if (sym==1) depth=cap;
-   else if (sym==2) depth=*last;
-   else depth = 1 + ec_dec_uint(dec, cap);
-   *last = depth;
-   return depth;
-}
-
-#define MSWAP16(a,b) do {opus_val16 tmp = a;a=b;b=tmp;} while(0)
-static opus_val16 median_of_5_val16(const opus_val16 *x)
-{
-   opus_val16 t0, t1, t2, t3, t4;
-   t2 = x[2];
-   if (x[0] > x[1])
-   {
-      t0 = x[1];
-      t1 = x[0];
-   } else {
-      t0 = x[0];
-      t1 = x[1];
-   }
-   if (x[3] > x[4])
-   {
-      t3 = x[4];
-      t4 = x[3];
-   } else {
-      t3 = x[3];
-      t4 = x[4];
-   }
-   if (t0 > t3)
-   {
-      MSWAP16(t0, t3);
-      MSWAP16(t1, t4);
-   }
-   if (t2 > t1)
-   {
-      if (t1 < t3)
-         return MIN16(t2, t3);
-      else
-         return MIN16(t4, t1);
-   } else {
-      if (t2 < t3)
-         return MIN16(t1, t3);
-      else
-         return MIN16(t2, t4);
-   }
-}
-
-void clt_compute_extra_allocation(const CELTMode *m, const CELTMode *qext_mode, int start, int end, int qext_end, const celt_glog *bandLogE, const celt_glog *qext_bandLogE,
-      opus_int32 total, int *extra_pulses, int *extra_equant, int C, int LM, ec_ctx *ec, int encode, opus_val16 tone_freq, opus_val32 toneishness)
-{
-   int i;
-   opus_int32 last=0;
-   opus_val32 sum;
-   opus_val32 fill;
-   int iter;
-   int tot_bands;
-   int tot_samples;
-   VARDECL(int, depth);
-   VARDECL(opus_int32, cap);
-#ifdef FUZZING
-   float depth_std;
-#endif
-   SAVE_STACK;
-#ifdef FUZZING
-   depth_std = -10.f*log(1e-8+(float)rand()/(float)RAND_MAX);
-   depth_std = FMAX(0, FMIN(48, depth_std));
-#endif
-   if (qext_mode != NULL) {
-      celt_assert(end==m->nbEBands);
-      tot_bands = end + qext_end;
-      tot_samples = qext_mode->eBands[qext_end]*C<<LM;
-   } else {
-      tot_bands = end;
-      tot_samples = (m->eBands[end]-m->eBands[start])*C<<LM;
-   }
-   ALLOC(cap, tot_bands, opus_int32);
-   for (i=start;i<end;i++) cap[i] = 12;
-   if (qext_mode != NULL) {
-      for (i=0;i<qext_end;i++) cap[end+i] = 14;
-   }
-   if (total <= 0) {
-      for (i=start;i<m->nbEBands+qext_end;i++) {
-         extra_pulses[i] = extra_equant[i] = 0;
-      }
-      RESTORE_STACK;
-      return;
-   }
-   ALLOC(depth, tot_bands, int);
-   if (encode) {
-      VARDECL(opus_val16, flatE);
-      VARDECL(int, Ncoef);
-      VARDECL(opus_val16, min);
-      VARDECL(opus_val16, follower);
-
-      ALLOC(flatE, tot_bands, opus_val16);
-      ALLOC(min, tot_bands, opus_val16);
-      ALLOC(Ncoef, tot_bands, int);
-      for (i=start;i<end;i++) {
-         Ncoef[i] = (m->eBands[i+1]-m->eBands[i])*C<<LM;
-      }
-
-      for (i=start;i<end;i++) {
-         flatE[i] = PSHR32(bandLogE[i] - GCONST(0.0625f)*m->logN[i] + SHL32(eMeans[i],DB_SHIFT-4) - GCONST(.0062f)*(i+5)*(i+5), DB_SHIFT-10);
-         min[i] = 0;
-      }
-      if (C==2) {
-         for (i=start;i<end;i++) {
-            flatE[i] = MAXG(flatE[i], PSHR32(bandLogE[m->nbEBands+i] - GCONST(0.0625f)*m->logN[i] + SHL32(eMeans[i],DB_SHIFT-4) - GCONST(.0062f)*(i+5)*(i+5), DB_SHIFT-10));
-         }
-      }
-      flatE[end-1] += QCONST16(2.f, 10);
-      if (qext_mode != NULL) {
-         opus_val16 min_depth = 0;
-
-         if (total >= 3*C*(qext_mode->eBands[qext_end]-qext_mode->eBands[start])<<LM<<BITRES && (toneishness < QCONST32(.98f, 29) || tone_freq > 1.33f))
-            min_depth = QCONST16(1.f, 10);
-         for (i=0;i<qext_end;i++) {
-            Ncoef[end+i] = (qext_mode->eBands[i+1]-qext_mode->eBands[i])*C<<LM;
-            min[end+i] = min_depth;
-         }
-         for (i=0;i<qext_end;i++) {
-            flatE[end+i] = PSHR32(qext_bandLogE[i] - GCONST(0.0625f)*qext_mode->logN[i] + SHL32(eMeans[i],DB_SHIFT-4) - GCONST(.0062f)*(end+i+5)*(end+i+5), DB_SHIFT-10);
-         }
-         if (C==2) {
-            for (i=0;i<qext_end;i++) {
-               flatE[end+i] = MAXG(flatE[end+i], PSHR32(qext_bandLogE[NB_QEXT_BANDS+i] - GCONST(0.0625f)*qext_mode->logN[i] + SHL32(eMeans[i],DB_SHIFT-4) - GCONST(.0062f)*(end+i+5)*(end+i+5), DB_SHIFT-10));
-            }
-         }
-      }
-      ALLOC(follower, tot_bands, opus_val16);
-      for (i=start+2;i<tot_bands-2;i++) {
-         follower[i] = median_of_5_val16(&flatE[i-2]);
-      }
-      follower[start] = follower[start+1] = follower[start+2];
-      follower[tot_bands-1] = follower[tot_bands-2] = follower[tot_bands-3];
-      for (i=start+1;i<tot_bands;i++) {
-         follower[i] = MAX16(follower[i], follower[i-1]-QCONST16(1.f, 10));
-      }
-      for (i=tot_bands-2;i>=start;i--) {
-         follower[i] = MAX16(follower[i], follower[i+1]-QCONST16(1.f, 10));
-      }
-      for (i=start;i<tot_bands;i++) flatE[i] -= MULT16_16_Q15(Q15ONE-PSHR32(toneishness, 14), follower[i]);
-      if (qext_mode != NULL) {
-         for (i=0;i<qext_end;i++) flatE[end+i] = flatE[end+i] + QCONST16(3.f, 10) + QCONST16(.2f, 10)*i;
-      }
-
-      sum = 0;
-      for (i=start;i<tot_bands;i++) {
-         sum += MULT16_16(Ncoef[i], flatE[i]);
-      }
-      total >>= BITRES;
-      fill = (SHL32(total, 10) + sum)/tot_samples;
-
-      for (iter=0;iter<10;iter++) {
-         sum = 0;
-         for (i=start;i<tot_bands;i++)
-            sum += Ncoef[i] * MIN32(SHL32(cap[i], 10), MAX32(min[i], flatE[i]-fill));
-         fill -= (SHL32(total, 10) - sum)/tot_samples;
-      }
-      for (i=start;i<tot_bands;i++) {
-#ifdef FIXED_POINT
-         depth[i] = PSHR32(MIN32(SHL32(cap[i], 10), MAX32(min[i], flatE[i]-fill)), 10-2);
-#else
-         depth[i] = (int)floor(.5+4*MIN32(SHL32(cap[i], 10), MAX32(min[i], flatE[i]-fill)));
-#endif
-#ifdef FUZZING
-         depth[i] = (int)-depth_std*log(1e-8+(float)rand()/(float)RAND_MAX);
-         depth[i] = IMAX(0, IMIN(cap[i]<<2, depth[i]));
-#endif
-         if (ec_tell_frac(ec) + 80 < ec->storage*8<<BITRES)
-            ec_enc_depth(ec, depth[i], 4*cap[i], &last);
-         else
-            depth[i] = 0;
-      }
-   } else {
-      for (i=start;i<tot_bands;i++) {
-         if (ec_tell_frac(ec) + 80 < ec->storage*8<<BITRES)
-            depth[i] = ec_dec_depth(ec, 4*cap[i], &last);
-         else
-            depth[i] = 0;
-      }
-   }
-   for (i=start;i<end;i++) {
-      extra_equant[i] = (depth[i]+3)>>2;
-      extra_pulses[i] = ((((m->eBands[i+1]-m->eBands[i])<<LM)-1)*C * depth[i] * (1<<BITRES) + 2)>>2;
-   }
-   if (qext_mode) {
-      for (i=0;i<qext_end;i++) {
-         extra_equant[end+i] = (depth[end+i]+3)>>2;
-         extra_pulses[end+i] = ((((qext_mode->eBands[i+1]-qext_mode->eBands[i])<<LM)-1)*C * depth[end+i] * (1<<BITRES) + 2)>>2;
-      }
-   }
-   RESTORE_STACK;
-}
-#endif
 #undef ALLOC_STEPS
 #undef MSWAP16
 
@@ -18403,11 +13256,9 @@ void clt_compute_extra_allocation(const CELTMode *m, const CELTMode *qext_mode, 
 #ifndef SILK_TYPEDEF_H
 #define SILK_TYPEDEF_H
 
-#ifndef FIXED_POINT
 # include <float.h>
 # define silk_float      float
 # define silk_float_MAX  FLT_MAX
-#endif
 
 #define silk_int64_MAX   ((opus_int64)0x7FFFFFFFFFFFFFFFLL)
 #define silk_int64_MIN   ((opus_int64)0x8000000000000000LL)
@@ -18538,10 +13389,6 @@ typedef struct _silk_resampler_state_struct{
                                         (( (a) & ((b)^0x80000000) & 0x80000000) ? silk_int32_MIN : (a)-(b)) :    \
                                         ((((a)^0x80000000) & (b)  & 0x80000000) ? silk_int32_MAX : (a)-(b)) )
 
-#if defined(FIXED_POINT) && defined(__mips)
-#include "mips/macros_mipsr1.h"
-#endif
-
 #include <math.h>
 #include <limits.h>
 #if !defined(_ecintrin_H)
@@ -18611,14 +13458,6 @@ static OPUS_INLINE opus_int32 silk_CLZ32(opus_int32 in32)
     (*((Matrix_base_adr) + ((row)+(M)*(column))))
 #endif
 
-#ifdef OPUS_ARM_INLINE_ASM
-#include "arm/macros_armv4.h"
-#endif
-
-#ifdef OPUS_ARM_INLINE_EDSP
-#include "arm/macros_armv5e.h"
-#endif
-
 #ifdef OPUS_ARM_PRESUME_AARCH64_NEON_INTR
 #include "arm/macros_arm64.h"
 #endif
@@ -18627,15 +13466,6 @@ static OPUS_INLINE opus_int32 silk_CLZ32(opus_int32 in32)
 #include "xtensa/macros_lx7.h"
 #endif
 
-#endif
-
-#if defined(OPUS_X86_MAY_HAVE_SSE4_1)
-#include "x86/SigProc_FIX_sse.h"
-#endif
-
-#if (defined(OPUS_ARM_ASM) || defined(OPUS_ARM_MAY_HAVE_NEON_INTR))
-#include "arm/biquad_alt_arm.h"
-#include "arm/LPC_inv_pred_gain_arm.h"
 #endif
 
 opus_int silk_resampler_init(
@@ -20781,14 +15611,6 @@ static OPUS_INLINE opus_int32 silk_CHECK_FIT32_( opus_int64 a, char *file, int l
 #endif
 #endif
 
-#ifdef OPUS_ARM_INLINE_ASM
-#include "arm/SigProc_FIX_armv4.h"
-#endif
-
-#ifdef OPUS_ARM_INLINE_EDSP
-#include "arm/SigProc_FIX_armv5e.h"
-#endif
-
 #if defined(FIXED_POINT) && defined(__mips_dsp) && __mips == 32
 #include "mips/sigproc_fix_mipsr1.h"
 #endif
@@ -20797,37 +15619,6 @@ static OPUS_INLINE opus_int32 silk_CHECK_FIT32_( opus_int64 a, char *file, int l
 #include "xtensa/SigProc_FIX_lx7.h"
 #endif
 
-#endif
-
-#if defined(FIXED_POINT)
-void norm_scaleup(celt_norm *X, int N, int shift) {
-   int i;
-   celt_assert(shift >= 0);
-   if (shift <= 0) return;
-   for (i=0;i<N;i++) X[i] = SHL32(X[i], shift);
-}
-
-void norm_scaledown(celt_norm *X, int N, int shift) {
-   int i;
-   celt_assert(shift >= 0);
-   if (shift <= 0) return;
-   for (i=0;i<N;i++) X[i] = PSHR32(X[i], shift);
-}
-
-opus_val32 celt_inner_prod_norm(const celt_norm *x, const celt_norm *y, int len, int arch) {
-   int i;
-   opus_val32 sum = 0;
-   (void)arch;
-   for (i=0;i<len;i++) sum += x[i]*y[i];
-   return sum;
-}
-opus_val32 celt_inner_prod_norm_shift(const celt_norm *x, const celt_norm *y, int len, int arch) {
-   int i;
-   opus_val64 sum = 0;
-   (void)arch;
-   for (i=0;i<len;i++) sum += x[i]*(opus_val64)y[i];
-   return sum>>2*(NORM_SHIFT-14);
-}
 #endif
 
 #ifndef OVERRIDE_vq_exp_rotation1
@@ -20907,31 +15698,13 @@ static void normalise_residual(int * OPUS_RESTRICT iy, celt_norm * OPUS_RESTRICT
       int N, opus_val32 Ryy, opus_val32 gain, int shift)
 {
    int i;
-#ifdef FIXED_POINT
-   int k;
-#endif
    opus_val32 t;
    opus_val32 g;
 
-#ifdef FIXED_POINT
-   k = celt_ilog2(Ryy)>>1;
-#endif
    t = VSHR32(Ryy, 2*(k-7)-15);
    g = MULT32_32_Q31(celt_rsqrt_norm32(t),gain);
    i=0;
    (void)shift;
-#if defined(FIXED_POINT) && defined(ENABLE_QEXT)
-   if (shift>0) {
-      int tot_shift = NORM_SHIFT+1-k-shift;
-      if (tot_shift >= 0) {
-         do X[i] = MULT32_32_Q31(g, SHL32(iy[i], tot_shift));
-         while (++i < N);
-      } else {
-         do X[i] = MULT32_32_Q31(g, PSHR32(iy[i], -tot_shift));
-         while (++i < N);
-      }
-   } else
-#endif
    do X[i] = VSHR32(MULT16_32_Q15(iy[i], g), k+15-NORM_SHIFT);
    while (++i < N);
 }
@@ -20971,13 +15744,6 @@ opus_val16 op_pvq_search_c(celt_norm *X, int *iy, int K, int N, int arch)
    (void)arch;
    ALLOC(y, N, celt_norm);
    ALLOC(signx, N, int);
-#ifdef FIXED_POINT
-   {
-      int shift = (celt_ilog2(1+celt_inner_prod_norm_shift(X, X, N, arch))+1)/2;
-      shift = IMAX(0, shift+(NORM_SHIFT-14)-14);
-      norm_scaledown(X, N, shift);
-   }
-#endif
 
    sum = 0;
    j=0; do {
@@ -20999,12 +15765,7 @@ opus_val16 op_pvq_search_c(celt_norm *X, int *iy, int K, int N, int arch)
          sum += X[j];
       }  while (++j<N);
 
-#ifdef FIXED_POINT
-      if (sum <= K)
-#else
-
       if (!(sum > EPSILON && sum < 64))
-#endif
       {
          X[0] = QCONST16(1.f,14);
          j=1; do
@@ -21012,19 +15773,10 @@ opus_val16 op_pvq_search_c(celt_norm *X, int *iy, int K, int N, int arch)
          while (++j<N);
          sum = QCONST16(1.f,14);
       }
-#ifdef FIXED_POINT
-      rcp = EXTRACT16(MULT16_32_Q16(K, celt_rcp(sum)));
-#else
 
       rcp = EXTRACT16(MULT16_32_Q16(K+0.8f, celt_rcp(sum)));
-#endif
       j=0; do {
-#ifdef FIXED_POINT
-
-         iy[j] = MULT16_16_Q15(X[j],rcp);
-#else
          iy[j] = (int)floor(rcp*X[j]);
-#endif
          y[j] = (celt_norm)iy[j];
          yy = MAC16_16(yy, y[j],y[j]);
          xy = MAC16_16(xy, X[j],y[j]);
@@ -21052,12 +15804,6 @@ opus_val16 op_pvq_search_c(celt_norm *X, int *iy, int K, int N, int arch)
       int best_id;
       opus_val32 best_num;
       opus_val16 best_den;
-#ifdef FIXED_POINT
-      int rshift;
-#endif
-#ifdef FIXED_POINT
-      rshift = 1+celt_ilog2(K-pulsesLeft+i+1);
-#endif
       best_id = 0;
 
       yy = ADD16(yy, 1);
@@ -21103,178 +15849,6 @@ opus_val16 op_pvq_search_c(celt_norm *X, int *iy, int K, int N, int arch)
    return yy;
 }
 
-#ifdef ENABLE_QEXT
-
-static opus_val32 op_pvq_search_N2(const celt_norm *X, int *iy, int *up_iy, int K, int up, int *refine, int shift) {
-   opus_val32 sum;
-   opus_val32 rcp_sum;
-   int offset;
-   sum = ABS32(X[0]) + ABS32(X[1]);
-   if (sum < EPSILON) {
-      iy[0] = K;
-      up_iy[0] = up*K;
-      iy[1]=up_iy[1]=0;
-      *refine=0;
-#ifdef FIXED_POINT
-      return (opus_val64)K*K*up*up>>2*shift;
-#else
-      (void)shift;
-      return K*(float)K*up*up;
-#endif
-   }
-#ifdef FIXED_POINT
-   int sum_shift;
-   opus_val32 X0;
-   sum_shift = 30-celt_ilog2(sum);
-   rcp_sum = celt_rcp_norm32(SHL32(sum, sum_shift));
-   X0 = MULT32_32_Q31(SHL32(X[0], sum_shift), rcp_sum);
-   iy[0] = PSHR32(MULT32_32_Q31(SHL32(K, 8), X0), 7);
-   up_iy[0] = PSHR32(MULT32_32_Q31(SHL32(up*K, 8), X0), 7);
-#else
-   rcp_sum = 1.f/sum;
-   iy[0] = (int)floor(.5f+K*X[0]*rcp_sum);
-   up_iy[0] = (int)floor(.5f+up*K*X[0]*rcp_sum);
-#endif
-   up_iy[0] = IMAX(up*iy[0] - (up-1)/2, IMIN(up*iy[0] + (up-1)/2, up_iy[0]));
-   offset = up_iy[0] - up*iy[0];
-   iy[1] = K-abs(iy[0]);
-   up_iy[1] = up*K-abs(up_iy[0]);
-   if (X[1] < 0) {
-      iy[1] = -iy[1];
-      up_iy[1] = -up_iy[1];
-      offset = -offset;
-   }
-   *refine = offset;
-#ifdef FIXED_POINT
-   return (up_iy[0]*(opus_val64)up_iy[0] + up_iy[1]*(opus_val64)up_iy[1] + (1<<2*shift>>1))>>2*shift;
-#else
-   return up_iy[0]*(opus_val64)up_iy[0] + up_iy[1]*(opus_val64)up_iy[1];
-#endif
-}
-
-static int op_pvq_refine(const opus_val32 *Xn, int *iy, int *iy0, int K, int up, int margin, int N) {
-   int i;
-   int dir;
-   VARDECL(opus_val32, rounding);
-   int iysum = 0;
-   SAVE_STACK;
-   ALLOC(rounding, N, opus_val32);
-   for (i=0;i<N;i++) {
-      opus_val32 tmp;
-      tmp = MULT32_32_Q31(SHL32(K, 8), Xn[i]);
-#ifdef FIXED_POINT
-      iy[i] = (tmp+64) >> 7;
-#else
-      iy[i] = (int)floor(.5+tmp);
-#endif
-      rounding[i] = tmp - SHL32(iy[i], 7);
-   }
-   if (iy != iy0) {
-      for (i=0;i<N;i++) iy[i] = IMIN(up*iy0[i]+up-1, IMAX(up*iy0[i]-up+1, iy[i]));
-   }
-   for (i=0;i<N;i++) iysum += iy[i];
-   if (abs(iysum - K) > 32) {
-      RESTORE_STACK;
-      return 1;
-   }
-   dir = iysum < K ? 1 : -1;
-   while (iysum != K) {
-      opus_val32 roundval=-1000000*dir;
-      int roundpos=0;
-      for (i=0;i<N;i++) {
-         if ((rounding[i]-roundval)*dir > 0 && abs(iy[i]-up*iy0[i]) < (margin-1) && !(dir==-1 && iy[i] == 0)) {
-            roundval = rounding[i];
-            roundpos = i;
-         }
-      }
-      iy[roundpos] += dir;
-      rounding[roundpos] -= SHL32(dir, 15);
-      iysum+=dir;
-   }
-   RESTORE_STACK;
-   return 0;
-}
-
-static opus_val32 op_pvq_search_extra(const celt_norm *X, int *iy, int *up_iy, int K, int up, int *refine, int N, int shift) {
-   opus_val32 rcp_sum;
-   opus_val32 sum=0;
-   int i;
-   int failed=0;
-   opus_val64 yy=0;
-   VARDECL(opus_val32, Xn);
-   SAVE_STACK;
-   for (i=0;i<N;i++) sum += ABS32(X[i]);
-   ALLOC(Xn, N, opus_val32);
-   if (sum < EPSILON)
-      failed = 1;
-   else {
-#ifdef FIXED_POINT
-      int sum_shift = 30-celt_ilog2(sum);
-      rcp_sum = celt_rcp_norm32(SHL32(sum, sum_shift));
-      for (i=0;i<N;i++) {
-         Xn[i] = MULT32_32_Q31(SHL32(ABS32(X[i]), sum_shift), rcp_sum);
-      }
-#else
-      rcp_sum = celt_rcp(sum);
-      for (i=0;i<N;i++) {
-         Xn[i] = ABS32(X[i])*rcp_sum;
-      }
-#endif
-   }
-   failed = failed || op_pvq_refine(Xn, iy, iy, K, 1, K+1, N);
-   failed = failed || op_pvq_refine(Xn, up_iy, iy, up*K, up, up, N);
-   if (failed) {
-      iy[0] = K;
-      for (i=1;i<N;i++) iy[i] = 0;
-      up_iy[0] = up*K;
-      for (i=1;i<N;i++) up_iy[i] = 0;
-   }
-   for (i=0;i<N;i++) {
-      yy += up_iy[i]*(opus_val64)up_iy[i];
-      if (X[i] < 0) {
-         iy[i] = -iy[i];
-         up_iy[i] = -up_iy[i];
-      }
-      refine[i] = up_iy[i]-up*iy[i];
-   }
-   RESTORE_STACK;
-#ifdef FIXED_POINT
-   return (yy + (1<<2*shift>>1))>>2*shift;
-#else
-   (void)shift;
-   return yy;
-#endif
-}
-#endif
-
-#ifdef ENABLE_QEXT
-
-static void ec_enc_refine(ec_enc *enc, opus_int32 refine, opus_int32 up, int extra_bits, int use_entropy) {
-   int large;
-   large = abs(refine)>up/2;
-   ec_enc_bit_logp(enc, large, use_entropy ? 3 : 1);
-   if (large) {
-      ec_enc_bits(enc, refine < 0, 1);
-      ec_enc_bits(enc, abs(refine)-up/2-1, extra_bits-1);
-   } else {
-      ec_enc_bits(enc, refine+up/2, extra_bits);
-   }
-}
-
-static int ec_dec_refine(ec_enc *dec, opus_int32 up, int extra_bits, int use_entropy) {
-   int large, refine;
-   large = ec_dec_bit_logp(dec, use_entropy ? 3 : 1);
-   if (large) {
-      int sign = ec_dec_bits(dec, 1);
-      refine = ec_dec_bits(dec, extra_bits-1) + up/2+1;
-      if (sign) refine = -refine;
-   } else {
-      refine = (opus_int32)ec_dec_bits(dec, extra_bits)-up/2;
-   }
-   return refine;
-}
-#endif
-
 unsigned alg_quant(celt_norm *X, int N, int K, int spread, int B, ec_enc *enc,
       opus_val32 gain, int resynth
       ARG_QEXT(ec_enc *ext_enc) ARG_QEXT(int extra_bits), int arch)
@@ -21282,9 +15856,6 @@ unsigned alg_quant(celt_norm *X, int N, int K, int spread, int B, ec_enc *enc,
    VARDECL(int, iy);
    opus_val32 yy;
    unsigned collapse_mask;
-#ifdef ENABLE_QEXT
-   int yy_shift = 0;
-#endif
    SAVE_STACK;
 
    celt_assert2(K>0, "alg_quant() needs at least one pulse");
@@ -21294,38 +15865,6 @@ unsigned alg_quant(celt_norm *X, int N, int K, int spread, int B, ec_enc *enc,
 
    exp_rotation(X, N, 1, B, K, spread);
 
-#ifdef ENABLE_QEXT
-   if (N==2 && extra_bits >= 2) {
-      int refine;
-      int up_iy[2];
-      int up;
-      yy_shift = IMAX(0, extra_bits-7);
-      up = (1<<extra_bits)-1;
-      yy = op_pvq_search_N2(X, iy, up_iy, K, up, &refine, yy_shift);
-      collapse_mask = extract_collapse_mask(up_iy, N, B);
-      encode_pulses(iy, N, K, enc);
-      ec_enc_uint(ext_enc, refine+(up-1)/2, up);
-      if (resynth)
-         normalise_residual(up_iy, X, N, yy, gain, yy_shift);
-   } else if (extra_bits >= 2) {
-      int i;
-      VARDECL(int, up_iy);
-      VARDECL(int, refine);
-      int up, use_entropy;
-      ALLOC(up_iy, N, int);
-      ALLOC(refine, N, int);
-      yy_shift = IMAX(0, extra_bits-7);
-      up = (1<<extra_bits)-1;
-      yy = op_pvq_search_extra(X, iy, up_iy, K, up, refine, N, yy_shift);
-      collapse_mask = extract_collapse_mask(up_iy, N, B);
-      encode_pulses(iy, N, K, enc);
-      use_entropy = (ext_enc->storage*8 - ec_tell(ext_enc)) > (unsigned)(N-1)*(extra_bits+3)+1;
-      for (i=0;i<N-1;i++) ec_enc_refine(ext_enc, refine[i], up, extra_bits, use_entropy);
-      if (iy[N-1]==0) ec_enc_bits(ext_enc, up_iy[N-1]<0, 1);
-      if (resynth)
-         normalise_residual(up_iy, X, N, yy, gain, yy_shift);
-   } else
-#endif
    {
       yy = op_pvq_search(X, iy, K, N, arch);
       collapse_mask = extract_collapse_mask(iy, N, B);
@@ -21355,58 +15894,6 @@ unsigned alg_unquant(celt_norm *X, int N, int K, int spread, int B,
    celt_assert2(N>1, "alg_unquant() needs at least two dimensions");
    ALLOC(iy, N, int);
    Ryy = decode_pulses(iy, N, K, dec);
-#ifdef ENABLE_QEXT
-   if (N==2 && extra_bits >= 2) {
-      int up;
-      int refine;
-      yy_shift = IMAX(0, extra_bits-7);
-      up = (1<<extra_bits)-1;
-      refine = (opus_int32)ec_dec_uint(ext_dec, up) - (up-1)/2;
-      iy[0] *= up;
-      iy[1] *= up;
-      if (iy[1] == 0) {
-         iy[1] = (iy[0] > 0) ? -refine : refine;
-         iy[0] += (refine*(opus_int64)iy[0] > 0) ? -refine : refine;
-      } else if (iy[1] > 0) {
-         iy[0] += refine;
-         iy[1] -= refine*(iy[0]>0?1:-1);
-      } else {
-         iy[0] -= refine;
-         iy[1] -= refine*(iy[0]>0?1:-1);
-      }
-#ifdef FIXED_POINT
-      Ryy = (iy[0]*(opus_val64)iy[0] + iy[1]*(opus_val64)iy[1] + (1<<2*yy_shift>>1)) >> 2*yy_shift;
-#else
-      Ryy = iy[0]*(opus_val64)iy[0] + iy[1]*(opus_val64)iy[1];
-#endif
-   } else if (extra_bits >= 2) {
-      int i;
-      opus_val64 yy64;
-      VARDECL(int, refine);
-      int up, use_entropy;
-      int sign=0;
-      ALLOC(refine, N, int);
-      yy_shift = IMAX(0, extra_bits-7);
-      up = (1<<extra_bits)-1;
-      use_entropy = (ext_dec->storage*8 - ec_tell(ext_dec)) > (unsigned)(N-1)*(extra_bits+3)+1;
-      for (i=0;i<N-1;i++) refine[i] = ec_dec_refine(ext_dec, up, extra_bits, use_entropy);
-      if (iy[N-1]==0) sign = ec_dec_bits(ext_dec, 1);
-      else sign = iy[N-1] < 0;
-      for (i=0;i<N-1;i++) {
-         iy[i] = iy[i]*up + refine[i];
-      }
-      iy[N-1] = up*K;
-      for (i=0;i<N-1;i++) iy[N-1] -= abs(iy[i]);
-      if (sign) iy[N-1] = -iy[N-1];
-      yy64 = 0;
-      for (i=0;i<N;i++) yy64 += iy[i]*(opus_val64)iy[i];
-#ifdef FIXED_POINT
-      Ryy = (yy64 + (1<<2*yy_shift>>1)) >> 2*yy_shift;
-#else
-      Ryy = yy64;
-#endif
-   }
-#endif
    normalise_residual(iy, X, N, Ryy, gain, yy_shift);
    exp_rotation(X, N, -1, B, K, spread);
    collapse_mask = extract_collapse_mask(iy, N, B);
@@ -21418,18 +15905,12 @@ unsigned alg_unquant(celt_norm *X, int N, int K, int spread, int B,
 void renormalise_vector(celt_norm *X, int N, opus_val32 gain, int arch)
 {
    int i;
-#ifdef FIXED_POINT
-   int k;
-#endif
    opus_val32 E;
    opus_val16 g;
    opus_val32 t;
    celt_norm *xptr;
    norm_scaledown(X, N, NORM_SHIFT-14);
    E = EPSILON + celt_inner_prod_norm(X, X, N, arch);
-#ifdef FIXED_POINT
-   k = celt_ilog2(E)>>1;
-#endif
    t = VSHR32(E, 2*(k-7));
    g = MULT32_32_Q31(celt_rsqrt_norm(t),gain);
 
@@ -21468,128 +15949,10 @@ opus_int32 stereo_itheta(const celt_norm *X, const celt_norm *Y, int stereo, int
    }
    mid = celt_sqrt32(Emid);
    side = celt_sqrt32(Eside);
-#if defined(FIXED_POINT)
-   itheta = celt_atan2p_norm(side, mid);
-#else
    itheta = (int)floor(.5f+65536.f*16384*celt_atan2p_norm(side,mid));
-#endif
 
    return itheta;
 }
-
-#ifdef ENABLE_QEXT
-
-static void cubic_synthesis(celt_norm *X, int *iy, int N, int K, int face, int sign, opus_val32 gain) {
-   int i;
-   opus_val32 sum=0;
-   opus_val32 mag;
-#ifdef FIXED_POINT
-   int sum_shift;
-   int shift = IMAX(celt_ilog2(K) + celt_ilog2(N)/2 - 13, 0);
-#endif
-   for (i=0;i<N;i++) {
-      X[i] = (1+2*iy[i])-K;
-   }
-   X[face] = sign ? -K : K;
-   for (i=0;i<N;i++) {
-      sum += PSHR32(MULT16_16(X[i],X[i]), 2*shift);
-   }
-#ifdef FIXED_POINT
-   sum_shift = (29-celt_ilog2(sum))>>1;
-   mag = celt_rsqrt_norm32(SHL32(sum, 2*sum_shift+1));
-   for (i=0;i<N;i++) {
-      X[i] = VSHR32(MULT16_32_Q15(X[i],MULT32_32_Q31(mag,gain)), shift-sum_shift+29-NORM_SHIFT);
-   }
-#else
-   mag = 1.f/sqrt(sum);
-   for (i=0;i<N;i++) {
-      X[i] *= mag*gain;
-   }
-#endif
-}
-
-unsigned cubic_quant(celt_norm *X, int N, int res, int B, ec_enc *enc, opus_val32 gain, int resynth) {
-   int i;
-   int face=0;
-   int K;
-   VARDECL(int, iy);
-   celt_norm faceval=-1;
-   opus_val32 norm;
-   int sign;
-   SAVE_STACK;
-   ALLOC(iy, N, int);
-   K = 1<<res;
-
-   if (B!=1) K=IMAX(1, K-1);
-   if (K==1) {
-      if (resynth) OPUS_CLEAR(X, N);
-      RESTORE_STACK;
-      return 0;
-   }
-   for (i=0;i<N;i++) {
-      if (ABS32(X[i]) > faceval) {
-         faceval = ABS32(X[i]);
-         face = i;
-      }
-   }
-   sign = X[face]<0;
-   ec_enc_uint(enc, face, N);
-   ec_enc_bits(enc, sign, 1);
-#ifdef FIXED_POINT
-   if (faceval != 0) {
-      int face_shift = 30-celt_ilog2(faceval);
-      norm = celt_rcp_norm32(SHL32(faceval, face_shift));
-      norm = MULT16_32_Q15(K, norm);
-      for (i=0;i<N;i++) {
-
-         iy[i] = IMIN(K-1, (MULT32_32_Q31(SHL32(X[i]+faceval, face_shift-1), norm)) >> 15);
-      }
-   } else {
-      OPUS_CLEAR(iy, N);
-   }
-#else
-   norm = .5f*K/(faceval+EPSILON);
-   for (i=0;i<N;i++) {
-      iy[i] = IMIN(K-1, (int)floor((X[i]+faceval)*norm));
-   }
-#endif
-   for (i=0;i<N;i++) {
-      if (i != face) ec_enc_bits(enc, iy[i], res);
-   }
-   if (resynth) {
-      cubic_synthesis(X, iy, N, K, face, sign, gain);
-   }
-   RESTORE_STACK;
-   return (1<<B)-1;
-}
-
-unsigned cubic_unquant(celt_norm *X, int N, int res, int B, ec_dec *dec, opus_val32 gain) {
-   int i;
-   int face;
-   int sign;
-   int K;
-   VARDECL(int, iy);
-   SAVE_STACK;
-   ALLOC(iy, N, int);
-   K = 1<<res;
-
-   if (B!=1) K=IMAX(1, K-1);
-   if (K==1) {
-      OPUS_CLEAR(X, N);
-      RESTORE_STACK;
-      return 0;
-   }
-   face = ec_dec_uint(dec, N);
-   sign = ec_dec_bits(dec, 1);
-   for (i=0;i<N;i++) {
-      if (i != face) iy[i] = ec_dec_bits(dec, res);
-   }
-   iy[face]=0;
-   cubic_synthesis(X, iy, N, K, face, sign, gain);
-   RESTORE_STACK;
-   return (1<<B)-1;
-}
-#endif
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -21660,11 +16023,7 @@ unsigned cubic_unquant(celt_norm *X, int N, int res, int B, ec_dec *dec, opus_va
 #define VAD_ACTIVITY                            1
 
 #define MAX_FS_KHZ                              16
-#ifdef ENABLE_QEXT
-#define MAX_API_FS_KHZ                          96
-#else
 #define MAX_API_FS_KHZ                          48
-#endif
 
 #define TYPE_NO_VOICE_ACTIVITY                  0
 #define TYPE_UNVOICED                           1
@@ -21856,10 +16215,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -22027,10 +16382,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -22135,21 +16486,6 @@ opus_uint32 ec_dec_uint(ec_dec *_this,opus_uint32 _ft);
 
 opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
-#endif
-
-#ifdef ENABLE_DEEP_PLC
-#include "lpcnet.h"
-#include "lpcnet_private.h"
-#endif
-
-#ifdef ENABLE_DRED
-#include "dred_encoder.h"
-#include "dred_decoder.h"
-#endif
-
-#ifdef ENABLE_OSCE
-#include "osce_config.h"
-#include "osce_structs.h"
 #endif
 
 typedef struct {
@@ -22324,19 +16660,6 @@ typedef struct {
     opus_int8                    pulses_LBRR[ MAX_FRAMES_PER_PACKET ][ MAX_FRAME_LENGTH ];
 } silk_encoder_state;
 
-#ifdef ENABLE_OSCE
-typedef struct {
-    OSCEFeatureState features;
-    OSCEState state;
-    int method;
-} silk_OSCE_struct;
-
-typedef struct {
-    OSCEBWEFeatureState features;
-    OSCEBWEState state;
-} silk_OSCE_BWE_struct;
-#endif
-
 typedef struct {
     opus_int32                  pitchL_Q8;
     opus_int16                  LTPCoef_Q14[ LTP_ORDER ];
@@ -22364,12 +16687,6 @@ typedef struct {
 } silk_CNG_struct;
 
 typedef struct {
-#ifdef ENABLE_OSCE
-    silk_OSCE_struct            osce;
-#ifdef ENABLE_OSCE_BWE
-    silk_OSCE_BWE_struct        osce_bwe;
-#endif
-#endif
 #define SILK_DECODER_STATE_RESET_START prev_gain_Q16
     opus_int32                  prev_gain_Q16;
     opus_int32                  exc_Q14[ MAX_FRAME_LENGTH ];
@@ -22521,9 +16838,6 @@ void silk_PLC(
     silk_decoder_control                *psDecCtrl,
     opus_int16                          frame[],
     opus_int                            lost,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                      *lpcnet,
-#endif
     int                                 arch
 );
 
@@ -22613,19 +16927,6 @@ typedef struct {
 
     opus_int enable_deep_plc;
 
-#ifdef ENABLE_OSCE
-
-    opus_int osce_method;
-
-#ifdef ENABLE_OSCE_BWE
-
-    opus_int enable_osce_bwe;
-
-    opus_int osce_extended_mode;
-
-    opus_int prev_osce_extended_mode;
-#endif
-#endif
 } silk_DecControlStruct;
 
 #endif
@@ -22888,10 +17189,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -23059,10 +17356,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -23167,14 +17460,6 @@ opus_uint32 ec_dec_uint(ec_dec *_this,opus_uint32 _ft);
 
 opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
-#endif
-
-#if defined(OPUS_X86_MAY_HAVE_SSE4_1)
-#include "x86/main_sse.h"
-#endif
-
-#if (defined(OPUS_ARM_ASM) || defined(OPUS_ARM_MAY_HAVE_NEON_INTR))
-#include "arm/NSQ_del_dec_arm.h"
 #endif
 
 void silk_stereo_LR_to_MS(
@@ -23489,12 +17774,6 @@ opus_int silk_decode_frame(
     opus_int32                  *pN,
     opus_int                    lostFlag,
     opus_int                    condCoding,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState              *lpcnet,
-#endif
-#ifdef ENABLE_OSCE
-    OSCEModel                   *osce_model,
-#endif
     int                         arch
 );
 
@@ -24176,10 +18455,6 @@ void silk_NLSF_unpack(
 #include "config.h"
 #endif
 
-#ifdef ENABLE_DEEP_PLC
-#include "lpcnet.h"
-#endif
-
 #define NB_ATT 2
 static const opus_int16 HARM_ATT_Q15[NB_ATT]              = { 32440, 31130 };
 static const opus_int16 PLC_RAND_ATTENUATE_V_Q15[NB_ATT]  = { 31130, 26214 };
@@ -24194,9 +18469,6 @@ static OPUS_INLINE void silk_PLC_conceal(
     silk_decoder_state                  *psDec,
     silk_decoder_control                *psDecCtrl,
     opus_int16                          frame[],
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                      *lpcnet,
-#endif
     int                                 arch
 );
 
@@ -24216,9 +18488,6 @@ void silk_PLC(
     silk_decoder_control                *psDecCtrl,
     opus_int16                          frame[],
     opus_int                            lost,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                      *lpcnet,
-#endif
     int                                 arch
 )
 {
@@ -24231,23 +18500,12 @@ void silk_PLC(
     if( lost ) {
 
         silk_PLC_conceal( psDec, psDecCtrl, frame,
-#ifdef ENABLE_DEEP_PLC
-            lpcnet,
-#endif
             arch );
 
         psDec->lossCnt++;
     } else {
 
         silk_PLC_update( psDec, psDecCtrl );
-#ifdef ENABLE_DEEP_PLC
-        if ( lpcnet != NULL && psDec->sPLC.fs_kHz == 16 ) {
-            int k;
-            for( k = 0; k < psDec->nb_subfr; k += 2 ) {
-                lpcnet_plc_update( lpcnet, frame + k * psDec->subfr_length );
-            }
-        }
-#endif
     }
 }
 
@@ -24347,9 +18605,6 @@ static OPUS_INLINE void silk_PLC_conceal(
     silk_decoder_state                  *psDec,
     silk_decoder_control                *psDecCtrl,
     opus_int16                          frame[],
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                      *lpcnet,
-#endif
     int                                 arch
 )
 {
@@ -24505,24 +18760,6 @@ static OPUS_INLINE void silk_PLC_conceal(
 
         frame[ i ] = (opus_int16)silk_SAT16( silk_SAT16( silk_RSHIFT_ROUND( silk_SMULWW( sLPC_Q14_ptr[ MAX_LPC_ORDER + i ], prevGain_Q10[ 1 ] ), 8 ) ) );
     }
-#ifdef ENABLE_DEEP_PLC
-    if ( lpcnet != NULL && lpcnet->loaded && psDec->sPLC.fs_kHz == 16 ) {
-        int run_deep_plc = psDec->sPLC.enable_deep_plc || lpcnet->fec_fill_pos != 0;
-        if( run_deep_plc ) {
-            for( k = 0; k < psDec->nb_subfr; k += 2 ) {
-                lpcnet_plc_conceal( lpcnet, frame + k * psDec->subfr_length );
-            }
-
-            for( i = 0; i < psDec->frame_length; i++ ) {
-                sLPC_Q14_ptr[ MAX_LPC_ORDER + i ] = (int)floor(.5 + frame[ i ] * (float)(1 << 24) / prevGain_Q10[ 1 ] );
-            }
-        } else {
-          for( k = 0; k < psDec->nb_subfr; k += 2 ) {
-              lpcnet_plc_update( lpcnet, frame + k * psDec->subfr_length );
-          }
-        }
-    }
-#endif
 
     silk_memcpy( psDec->sLPC_Q14_buf, &sLPC_Q14_ptr[ psDec->frame_length ], MAX_LPC_ORDER * sizeof( opus_int32 ) );
 
@@ -24576,9 +18813,6 @@ void silk_PLC_glue_frames(
                 slope_Q16 = silk_DIV32_16( ( (opus_int32)1 << 16 ) - gain_Q16, length );
 
                 slope_Q16 = silk_LSHIFT( slope_Q16, 2 );
-#ifdef ENABLE_DEEP_PLC
-                if ( psDec->sPLC.fs_kHz != 16 )
-#endif
                 {
                     for( i = 0; i < length; i++ ) {
                         frame[ i ] = silk_SMULWB( gain_Q16, frame[ i ] );
@@ -24701,15 +18935,7 @@ void silk_decode_signs(
             for( j = 0; j < SHELL_CODEC_FRAME_LENGTH; j++ ) {
                 if( q_ptr[ j ] > 0 ) {
 
-#if 0
-
-                    if( ec_dec_icdf( psRangeDec, icdf, 8 ) == 0 ) {
-                        q_ptr[ j ] = -q_ptr[ j ];
-                    }
-#else
-
                     q_ptr[ j ] *= silk_dec_map( ec_dec_icdf( psRangeDec, icdf, 8 ) );
-#endif
                 }
             }
         }
@@ -24782,10 +19008,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -24954,10 +19176,6 @@ int ec_ilog(opus_uint32 _v);
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
 
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
-
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
 typedef struct ec_ctx         ec_enc;
@@ -25064,10 +19282,6 @@ opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
 #endif
 
-#ifdef ENABLE_DEEP_PLC
-#include "lpcnet_private.h"
-#endif
-
 #define SILK_MAX_FRAMES_PER_PACKET  3
 
 typedef struct {
@@ -25125,30 +19339,9 @@ opus_int silk_Decode(
     ec_dec                          *psRangeDec,
     opus_res                        *samplesOut,
     opus_int32                      *nSamplesOut,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                  *lpcnet,
-#endif
     int                             arch
 );
 
-#if 0
-
-opus_int silk_get_TOC(
-    const opus_uint8                *payload,
-    const opus_int                  nBytesIn,
-    const opus_int                  nFramesPerPayload,
-    silk_TOC_struct                 *Silk_TOC
-);
-#endif
-
-#endif
-
-#ifdef ENABLE_OSCE
-#include "osce.h"
-#include "osce_structs.h"
-#ifdef ENABLE_OSCE_BWE
-#include "osce_features.h"
-#endif
 #endif
 
 typedef struct {
@@ -25157,25 +19350,14 @@ typedef struct {
     opus_int                         nChannelsAPI;
     opus_int                         nChannelsInternal;
     opus_int                         prev_decode_only_middle;
-#ifdef ENABLE_OSCE
-    OSCEModel                        osce_model;
-#endif
 } silk_decoder;
 
 opus_int silk_LoadOSCEModels(void *decState, const unsigned char *data, int len)
 {
-#ifdef ENABLE_OSCE
-    opus_int ret = SILK_NO_ERROR;
-
-    ret = osce_load_models(&((silk_decoder *)decState)->osce_model, data, len);
-    ((silk_decoder *)decState)->osce_model.loaded = (ret == 0);
-    return ret;
-#else
     (void) decState;
     (void) data;
     (void) len;
     return SILK_NO_ERROR;
-#endif
 }
 
 opus_int silk_Get_Decoder_Size(
@@ -25212,9 +19394,6 @@ opus_int silk_InitDecoder(
 {
     opus_int n, ret = SILK_NO_ERROR;
     silk_decoder_state *channel_state = ((silk_decoder *)decState)->channel_state;
-#ifdef ENABLE_OSCE
-    ((silk_decoder *)decState)->osce_model.loaded = 0;
-#endif
 #ifndef USE_WEIGHTS_FILE
 
     silk_LoadOSCEModels(decState, NULL, 0);
@@ -25238,9 +19417,6 @@ opus_int silk_Decode(
     ec_dec                          *psRangeDec,
     opus_res                        *samplesOut,
     opus_int32                      *nSamplesOut,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState                  *lpcnet,
-#endif
     int                             arch
 )
 {
@@ -25255,9 +19431,6 @@ opus_int silk_Decode(
     silk_decoder_state *channel_state = psDec->channel_state;
     opus_int has_side;
     opus_int stereo_to_mono;
-#ifdef ENABLE_OSCE_BWE
-    VARDECL( opus_int16, resamp_buffer );
-#endif
     SAVE_STACK;
 
     celt_assert( decControl->nChannelsInternal == 1 || decControl->nChannelsInternal == 2 );
@@ -25434,18 +19607,7 @@ opus_int silk_Decode(
             } else {
                 condCoding = CODE_CONDITIONALLY;
             }
-#ifdef ENABLE_OSCE
-            if ( channel_state[n].osce.method != decControl->osce_method ) {
-                osce_reset( &channel_state[n].osce, decControl->osce_method );
-            }
-#endif
             ret += silk_decode_frame( &channel_state[ n ], psRangeDec, &samplesOut1_tmp[ n ][ 2 ], &nSamplesOutDec, lostFlag, condCoding,
-#ifdef ENABLE_DEEP_PLC
-                n == 0 ? lpcnet : NULL,
-#endif
-#ifdef ENABLE_OSCE
-                &psDec->osce_model,
-#endif
                 arch);
         } else {
             silk_memset( &samplesOut1_tmp[ n ][ 2 ], 0, nSamplesOutDec * sizeof( opus_int16 ) );
@@ -25467,45 +19629,9 @@ opus_int silk_Decode(
     ALLOC( samplesOut2_tmp, *nSamplesOut, opus_int16 );
     resample_out_ptr = samplesOut2_tmp;
 
-#ifdef ENABLE_OSCE_BWE
-    ALLOC(resamp_buffer, 3 * MAX_FRAME_LENGTH, opus_int16);
-#endif
-
     for( n = 0; n < silk_min( decControl->nChannelsAPI, decControl->nChannelsInternal ); n++ ) {
 
-#ifdef ENABLE_OSCE_BWE
-
-        if (decControl->osce_extended_mode == OSCE_MODE_SILK_BBWE) {
-            silk_assert(decControl->API_sampleRate == 48000);
-
-            if (decControl->prev_osce_extended_mode != OSCE_MODE_SILK_BBWE) {
-
-                osce_bwe_reset( &channel_state[ n ].osce_bwe );
-            }
-
-            osce_bwe(&psDec->osce_model, &channel_state[ n ].osce_bwe,
-                resample_out_ptr, &samplesOut1_tmp[ n ][ 1 ], nSamplesOutDec, arch);
-
-            if (decControl->prev_osce_extended_mode == OSCE_MODE_SILK_ONLY ||
-                decControl->prev_osce_extended_mode == OSCE_MODE_HYBRID) {
-
-                    silk_resampler( &channel_state[ n ].resampler_state, resamp_buffer, &samplesOut1_tmp[ n ][ 1 ], nSamplesOutDec );
-                    osce_bwe_cross_fade_10ms(resample_out_ptr, resamp_buffer, 480);
-            }
-        } else {
-            ret += silk_resampler( &channel_state[ n ].resampler_state, resample_out_ptr, &samplesOut1_tmp[ n ][ 1 ], nSamplesOutDec );
-            if (decControl->prev_osce_extended_mode == OSCE_MODE_SILK_BBWE && decControl->internalSampleRate == 16000) {
-
-                osce_bwe(&psDec->osce_model, &channel_state[ n ].osce_bwe,
-                    resamp_buffer, &samplesOut1_tmp[ n ][ 1 ], nSamplesOutDec, arch);
-
-                osce_bwe_cross_fade_10ms(resample_out_ptr, resamp_buffer, 480);
-            }
-        }
-#else
-
         ret += silk_resampler( &channel_state[ n ].resampler_state, resample_out_ptr, &samplesOut1_tmp[ n ][ 1 ], nSamplesOutDec );
-#endif
 
         if( decControl->nChannelsAPI == 2 ) {
             for( i = 0; i < *nSamplesOut; i++ ) {
@@ -25517,10 +19643,6 @@ opus_int silk_Decode(
             }
         }
     }
-
-#ifdef ENABLE_OSCE_BWE
-    decControl->prev_osce_extended_mode = decControl->osce_extended_mode;
-#endif
 
     if( decControl->nChannelsAPI == 2 && decControl->nChannelsInternal == 1 ) {
         if ( stereo_to_mono ){
@@ -25554,39 +19676,6 @@ opus_int silk_Decode(
     RESTORE_STACK;
     return ret;
 }
-
-#if 0
-
-opus_int silk_get_TOC(
-    const opus_uint8                *payload,
-    const opus_int                  nBytesIn,
-    const opus_int                  nFramesPerPayload,
-    silk_TOC_struct                 *Silk_TOC
-)
-{
-    opus_int i, flags, ret = SILK_NO_ERROR;
-
-    if( nBytesIn < 1 ) {
-        return -1;
-    }
-    if( nFramesPerPayload < 0 || nFramesPerPayload > 3 ) {
-        return -1;
-    }
-
-    silk_memset( Silk_TOC, 0, sizeof( *Silk_TOC ) );
-
-    flags = silk_RSHIFT( payload[ 0 ], 7 - nFramesPerPayload ) & ( silk_LSHIFT( 1, nFramesPerPayload + 1 ) - 1 );
-
-    Silk_TOC->inbandFECFlag = flags & 1;
-    for( i = nFramesPerPayload - 1; i >= 0 ; i-- ) {
-        flags = silk_RSHIFT( flags, 1 );
-        Silk_TOC->VADFlags[ i ] = flags & 1;
-        Silk_TOC->VADFlag |= flags & 1;
-    }
-
-    return ret;
-}
-#endif
 
 #ifdef HAVE_CONFIG_H
 #include "config.h"
@@ -25785,10 +19874,6 @@ void silk_decode_core(
 #include "config.h"
 #endif
 
-#ifdef ENABLE_OSCE
-#include "osce.h"
-#endif
-
 opus_int silk_decode_frame(
     silk_decoder_state          *psDec,
     ec_dec                      *psRangeDec,
@@ -25796,12 +19881,6 @@ opus_int silk_decode_frame(
     opus_int32                  *pN,
     opus_int                    lostFlag,
     opus_int                    condCoding,
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState              *lpcnet,
-#endif
-#ifdef ENABLE_OSCE
-    OSCEModel                   *osce_model,
-#endif
     int                         arch
 )
 {
@@ -25819,10 +19898,6 @@ opus_int silk_decode_frame(
         ( lostFlag == FLAG_DECODE_LBRR && psDec->LBRR_flags[ psDec->nFramesDecoded ] == 1 ) )
     {
         VARDECL( opus_int16, pulses );
-#ifdef ENABLE_OSCE
-        opus_int32  ec_start;
-        ec_start = ec_tell(psRangeDec);
-#endif
         ALLOC( pulses, (L + SHELL_CODEC_FRAME_LENGTH - 1) &
                        ~(SHELL_CODEC_FRAME_LENGTH - 1), opus_int16 );
 
@@ -25840,15 +19915,7 @@ opus_int silk_decode_frame(
         silk_memmove( psDec->outBuf, &psDec->outBuf[ psDec->frame_length ], mv_len * sizeof(opus_int16) );
         silk_memcpy( &psDec->outBuf[ mv_len ], pOut, psDec->frame_length * sizeof( opus_int16 ) );
 
-#ifdef ENABLE_OSCE
-
-        osce_enhance_frame( osce_model, psDec, psDecCtrl, pOut, ec_tell(psRangeDec) - ec_start, arch );
-#endif
-
         silk_PLC( psDec, psDecCtrl, pOut, 0,
-#ifdef ENABLE_DEEP_PLC
-            lpcnet,
-#endif
             arch );
 
         psDec->lossCnt = 0;
@@ -25859,14 +19926,7 @@ opus_int silk_decode_frame(
     } else {
 
         silk_PLC( psDec, psDecCtrl, pOut, 1,
-#ifdef ENABLE_DEEP_PLC
-            lpcnet,
-#endif
             arch );
-
-#ifdef ENABLE_OSCE
-        osce_reset( &psDec->osce, psDec->osce.method );
-#endif
 
         celt_assert( psDec->ltp_mem_length >= psDec->frame_length );
         mv_len = psDec->ltp_mem_length - psDec->frame_length;
@@ -26400,10 +20460,6 @@ opus_int32 silk_gains_ID(
 #include "config.h"
 #endif
 
-#ifdef ENABLE_OSCE
-#include "osce.h"
-#endif
-
 opus_int silk_reset_decoder(
     silk_decoder_state          *psDec
 )
@@ -26418,11 +20474,6 @@ opus_int silk_reset_decoder(
     silk_CNG_Reset( psDec );
 
     silk_PLC_Reset( psDec );
-
-#ifdef ENABLE_OSCE
-
-    osce_reset(&psDec->osce, OSCE_DEFAULT_METHOD);
-#endif
 
     return 0;
 }
@@ -26664,9 +20715,6 @@ opus_int silk_resampler_init(
 
     if( forEnc ) {
         if( ( Fs_Hz_in  != 8000 && Fs_Hz_in  != 12000 && Fs_Hz_in  != 16000 && Fs_Hz_in  != 24000 && Fs_Hz_in  != 48000
-#ifdef ENABLE_QEXT
-                  && Fs_Hz_in != 96000
-#endif
               ) ||
             ( Fs_Hz_out != 8000 && Fs_Hz_out != 12000 && Fs_Hz_out != 16000 ) ) {
             celt_assert( 0 );
@@ -26676,9 +20724,6 @@ opus_int silk_resampler_init(
     } else {
         if( ( Fs_Hz_in  != 8000 && Fs_Hz_in  != 12000 && Fs_Hz_in  != 16000 ) ||
             ( Fs_Hz_out != 8000 && Fs_Hz_out != 12000 && Fs_Hz_out != 16000 && Fs_Hz_out != 24000 && Fs_Hz_out != 48000
-#ifdef ENABLE_QEXT
-                  && Fs_Hz_out != 96000
-#endif
                   ) ) {
             celt_assert( 0 );
             return -1;
@@ -27329,50 +21374,6 @@ void silk_insertion_sort_increasing(
         }
     }
 }
-
-#ifdef FIXED_POINT
-
-void silk_insertion_sort_decreasing_int16(
-    opus_int16                  *a,
-    opus_int                    *idx,
-    const opus_int              L,
-    const opus_int              K
-)
-{
-    opus_int i, j;
-    opus_int value;
-
-    celt_assert( K >  0 );
-    celt_assert( L >  0 );
-    celt_assert( L >= K );
-
-    for( i = 0; i < K; i++ ) {
-        idx[ i ] = i;
-    }
-
-    for( i = 1; i < K; i++ ) {
-        value = a[ i ];
-        for( j = i - 1; ( j >= 0 ) && ( value > a[ j ] ); j-- ) {
-            a[ j + 1 ]   = a[ j ];
-            idx[ j + 1 ] = idx[ j ];
-        }
-        a[ j + 1 ]   = value;
-        idx[ j + 1 ] = i;
-    }
-
-    for( i = K; i < L; i++ ) {
-        value = a[ i ];
-        if( value > a[ K - 1 ] ) {
-            for( j = K - 2; ( j >= 0 ) && ( value > a[ j ] ); j-- ) {
-                a[ j + 1 ]   = a[ j ];
-                idx[ j + 1 ] = idx[ j ];
-            }
-            a[ j + 1 ]   = value;
-            idx[ j + 1 ] = i;
-        }
-    }
-}
-#endif
 
 void silk_insertion_sort_increasing_all_values_int16(
      opus_int16                 *a,
@@ -29521,44 +23522,9 @@ opus_int32 opus_packet_extensions_generate(unsigned char *data, opus_int32 len,
    return pos;
 }
 
-#if 0
-#include <stdio.h>
-int main()
-{
-   opus_extension_data ext[] = {{2, 0, (const unsigned char *)"a", 1},
-   {32, 10, (const unsigned char *)"DRED", 4},
-   {33, 1, (const unsigned char *)"NOT DRED", 8},
-   {3, 4, (const unsigned char *)NULL, 0}
-   };
-   opus_extension_data ext2[10];
-   int i, len;
-   int nb_ext = 10;
-   unsigned char packet[10000];
-   len = opus_packet_extensions_generate(packet, 32, ext, 4, 1);
-   for (i=0;i<len;i++)
-   {
-      printf("%#04x ", packet[i]);
-      if (i%16 == 15)
-         printf("\n");
-   }
-   printf("\n");
-   printf("count = %d\n", opus_packet_extensions_count(packet, len));
-   opus_packet_extensions_parse(packet, len, ext2, &nb_ext);
-   for (i=0;i<nb_ext;i++)
-   {
-      int j;
-      printf("%d %d {", ext2[i].id, ext2[i].frame);
-      for (j=0;j<ext2[i].len;j++) printf("%#04x ", ext2[i].data[j]);
-      printf("} %d\n", ext2[i].len);
-   }
-}
-#endif
-
 #ifdef HAVE_CONFIG_H
 #include "config.h"
 #endif
-
-#ifndef DISABLE_FLOAT_API
 
 void opus_pcm_soft_clip_impl(float *_x, int N, int C, float *declip_mem, int arch)
 {
@@ -29665,8 +23631,6 @@ OPUS_EXPORT void opus_pcm_soft_clip(float *_x, int N, int C, float *declip_mem)
 {
    opus_pcm_soft_clip_impl(_x, N, C, declip_mem, 0);
 }
-
-#endif
 
 int encode_size(int size, unsigned char *data)
 {
@@ -29899,10 +23863,6 @@ int opus_packet_parse(const unsigned char *data, opus_int32 len,
 # include "config.h"
 #endif
 
-#ifndef OPUS_BUILD
-# error "OPUS_BUILD _MUST_ be defined to build Opus. This probably means you need other defines as well, as in a config.h. See the included build files for details."
-#endif
-
 #if defined(__GNUC__) && (__GNUC__ >= 2) && !defined(__OPTIMIZE__) && !defined(OPUS_WILL_BE_SLOW)
 # pragma message "You appear to be compiling without optimization, if so opus will be very slow."
 #endif
@@ -29965,10 +23925,6 @@ int ec_ilog(opus_uint32 _v);
 #endif
 
 extern const opus_uint32 SMALL_DIV_TABLE[129];
-
-#ifdef OPUS_ARM_ASM
-#define USE_SMALL_DIV_TABLE
-#endif
 
 typedef opus_uint32           ec_window;
 typedef struct ec_ctx         ec_ctx;
@@ -30076,15 +24032,6 @@ opus_uint32 ec_dec_bits(ec_dec *_this,unsigned _ftb);
 
 #endif
 
-#ifdef ENABLE_DEEP_PLC
-#include "dred_rdovae_dec_data.h"
-#include "dred_rdovae_dec.h"
-#endif
-
-#ifdef ENABLE_OSCE
-#include "osce.h"
-#endif
-
 struct OpusDecoder {
    int          celt_dec_offset;
    int          silk_dec_offset;
@@ -30095,9 +24042,6 @@ struct OpusDecoder {
    int          complexity;
    int          ignore_extensions;
    int          arch;
-#ifdef ENABLE_DEEP_PLC
-    LPCNetPLCState lpcnet;
-#endif
 
 #define OPUS_DECODER_RESET_START stream_channels
    int          stream_channels;
@@ -30108,22 +24052,15 @@ struct OpusDecoder {
    int          frame_size;
    int          prev_redundancy;
    int          last_packet_duration;
-#ifndef FIXED_POINT
    opus_val16   softclip_mem[2];
-#endif
 
    opus_uint32  rangeFinal;
 };
 
-#if defined(ENABLE_HARDENING) || defined(ENABLE_ASSERTIONS)
 static void validate_opus_decoder(OpusDecoder *st)
 {
    celt_assert(st->channels == 1 || st->channels == 2);
-#ifdef ENABLE_QEXT
-   celt_assert(st->Fs == 96000 || st->Fs == 48000 || st->Fs == 24000 || st->Fs == 16000 || st->Fs == 12000 || st->Fs == 8000);
-#else
    celt_assert(st->Fs == 48000 || st->Fs == 24000 || st->Fs == 16000 || st->Fs == 12000 || st->Fs == 8000);
-#endif
    celt_assert(st->DecControl.API_sampleRate == st->Fs);
    celt_assert(st->DecControl.internalSampleRate == 0 || st->DecControl.internalSampleRate == 16000 || st->DecControl.internalSampleRate == 12000 || st->DecControl.internalSampleRate == 8000);
    celt_assert(st->DecControl.nChannelsAPI == st->channels);
@@ -30136,9 +24073,6 @@ static void validate_opus_decoder(OpusDecoder *st)
    celt_assert(st->stream_channels == 1 || st->stream_channels == 2);
 }
 #define VALIDATE_OPUS_DECODER(st) validate_opus_decoder(st)
-#else
-#define VALIDATE_OPUS_DECODER(st)
-#endif
 
 int opus_decoder_get_size(int channels)
 {
@@ -30161,9 +24095,6 @@ int opus_decoder_init(OpusDecoder *st, opus_int32 Fs, int channels)
    int ret, silkDecSizeBytes;
 
    if ((Fs!=48000&&Fs!=24000&&Fs!=16000&&Fs!=12000&&Fs!=8000
-#ifdef ENABLE_QEXT
-         &&Fs!=96000
-#endif
          )
     || (channels!=1&&channels!=2))
       return OPUS_BAD_ARG;
@@ -30196,9 +24127,6 @@ int opus_decoder_init(OpusDecoder *st, opus_int32 Fs, int channels)
 
    st->prev_mode = 0;
    st->frame_size = Fs/400;
-#ifdef ENABLE_DEEP_PLC
-    lpcnet_plc_init( &st->lpcnet);
-#endif
    st->arch = opus_select_arch();
    return OPUS_OK;
 }
@@ -30208,9 +24136,6 @@ OpusDecoder *opus_decoder_create(opus_int32 Fs, int channels, int *error)
    int ret;
    OpusDecoder *st;
    if ((Fs!=48000&&Fs!=24000&&Fs!=16000&&Fs!=12000&&Fs!=8000
-#ifdef ENABLE_QEXT
-         &&Fs!=96000
-#endif
          )
     || (channels!=1&&channels!=2))
    {
@@ -30455,30 +24380,6 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
         }
      }
      st->DecControl.enable_deep_plc = st->complexity >= 5;
-#ifdef ENABLE_OSCE
-     st->DecControl.osce_method = OSCE_METHOD_NONE;
-#ifndef DISABLE_LACE
-     if (st->complexity >= 6) {st->DecControl.osce_method = OSCE_METHOD_LACE;}
-#endif
-#ifndef DISABLE_NOLACE
-     if (st->complexity >= 7) {st->DecControl.osce_method = OSCE_METHOD_NOLACE;}
-#endif
-#ifdef ENABLE_OSCE_BWE
-     if (st->complexity >= 4 && st->DecControl.enable_osce_bwe &&
-         st->Fs == 48000 && st->DecControl.internalSampleRate == 16000 &&
-         ((mode == MODE_SILK_ONLY) || (data == NULL))) {
-
-         st->DecControl.osce_extended_mode = OSCE_MODE_SILK_BBWE;
-     } else {
-
-         st->DecControl.osce_extended_mode = mode == MODE_SILK_ONLY ? OSCE_MODE_SILK_ONLY : OSCE_MODE_HYBRID;
-     }
-     if (st->prev_mode == MODE_CELT_ONLY) {
-
-         st->DecControl.prev_osce_extended_mode = OSCE_MODE_CELT_ONLY;
-     }
-#endif
-#endif
 
      lost_flag = data == NULL ? 1 : 2 * !!decode_fec;
      decoded_samples = 0;
@@ -30487,9 +24388,6 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
         int first_frame = decoded_samples == 0;
         silk_ret = silk_Decode( silk_dec, &st->DecControl,
                                 lost_flag, first_frame, &dec, pcm_ptr, &silk_frame_size,
-#ifdef ENABLE_DEEP_PLC
-                                &st->lpcnet,
-#endif
                                 st->arch );
         if( silk_ret ) {
            if (lost_flag) {
@@ -30596,11 +24494,7 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
 
    MUST_SUCCEED(celt_decoder_ctl(celt_dec, CELT_SET_START_BAND(start_band)));
 
-#ifdef ENABLE_OSCE_BWE
-   if (mode != MODE_SILK_ONLY && st->DecControl.osce_extended_mode != OSCE_MODE_SILK_BBWE)
-#else
    if (mode != MODE_SILK_ONLY)
-#endif
    {
       int celt_frame_size = IMIN(F20, frame_size);
 
@@ -30609,9 +24503,6 @@ static int opus_decode_frame(OpusDecoder *st, const unsigned char *data,
 
       celt_ret = celt_decode_with_ec_dred(celt_dec, decode_fec ? NULL : data,
                                      len, pcm, celt_frame_size, &dec, celt_accum
-#ifdef ENABLE_DEEP_PLC
-                                     , &st->lpcnet
-#endif
                                      ARG_QEXT(ext ? ext->data : NULL) ARG_QEXT(ext ? ext->len : 0));
       celt_decoder_ctl(celt_dec, OPUS_GET_FINAL_RANGE(&st->rangeFinal));
    } else {
@@ -30728,34 +24619,8 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
 
    if ((decode_fec || len==0 || data==NULL) && frame_size%(st->Fs/400)!=0)
       return OPUS_BAD_ARG;
-#ifdef ENABLE_DRED
-   if (dred != NULL && dred->process_stage == 2) {
-      int F10;
-      int features_per_frame;
-      int needed_feature_frames;
-      int init_frames;
-      lpcnet_plc_fec_clear(&st->lpcnet);
-      F10 = st->Fs/100;
-
-      init_frames = (st->lpcnet.blend == 0) ? 2 : 0;
-      features_per_frame = IMAX(1, frame_size/F10);
-      needed_feature_frames = init_frames + features_per_frame;
-      for (i=0;i<needed_feature_frames;i++) {
-         int feature_offset;
-
-         feature_offset = init_frames - i - 2 + (int)floor(((float)dred_offset + dred->dred_offset*F10/4)/F10);
-         if (feature_offset <= 4*dred->nb_latents-1 && feature_offset >= 0) {
-           lpcnet_plc_fec_add(&st->lpcnet, dred->fec_features+feature_offset*DRED_NUM_FEATURES);
-         } else {
-           if (feature_offset >= 0) lpcnet_plc_fec_add(&st->lpcnet, NULL);
-         }
-
-      }
-   }
-#else
    (void)dred;
    (void)dred_offset;
-#endif
    if (len==0 || data==NULL)
    {
       int pcm_count=0;
@@ -30839,21 +24704,6 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
    for (i=0;i<count;i++)
    {
       int ret;
-#ifdef ENABLE_QEXT
-      opus_extension_data ext;
-      ext.frame = -1;
-      ext.data = NULL;
-      ext.len = 0;
-      ext.id = -1;
-      while (ext.frame < i) {
-         OpusExtensionIterator iter_copy;
-         iter_copy = iter;
-         ret = opus_extension_iterator_find(&iter, &ext, QEXT_EXTENSION_ID);
-         if (ret <= 0) break;
-         if (ext.frame > i) iter = iter_copy;
-      }
-      if (ext.frame != i) ext.data = NULL;
-#endif
       ret = opus_decode_frame(st, data, size[i], pcm+nb_samples*st->channels, frame_size-nb_samples, 0 ARG_QEXT(&ext));
       if (ret<0)
          return ret;
@@ -30864,30 +24714,15 @@ int opus_decode_native(OpusDecoder *st, const unsigned char *data,
    st->last_packet_duration = nb_samples;
    if (OPUS_CHECK_ARRAY(pcm, nb_samples*st->channels))
       OPUS_PRINT_INT(nb_samples);
-#ifndef FIXED_POINT
    if (soft_clip)
       opus_pcm_soft_clip_impl(pcm, nb_samples, st->channels, st->softclip_mem, st->arch);
    else
       st->softclip_mem[0]=st->softclip_mem[1]=0;
-#endif
    return nb_samples;
 }
 
-#ifdef FIXED_POINT
-#define OPTIONAL_CLIP 0
-#else
 #define OPTIONAL_CLIP 1
-#endif
 
-#if defined(FIXED_POINT) && !defined(ENABLE_RES24)
-int opus_decode(OpusDecoder *st, const unsigned char *data,
-      opus_int32 len, opus_int16 *pcm, int frame_size, int decode_fec)
-{
-   if(frame_size<=0)
-      return OPUS_BAD_ARG;
-   return opus_decode_native(st, data, len, pcm, frame_size, decode_fec, 0, NULL, 0, NULL, 0);
-}
-#else
 int opus_decode(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_int16 *pcm, int frame_size, int decode_fec)
 {
@@ -30915,28 +24750,12 @@ int opus_decode(OpusDecoder *st, const unsigned char *data,
        ret = opus_decode_native(st, data, len, out, frame_size, decode_fec, 0, NULL, OPTIONAL_CLIP, NULL, 0);
        if (ret > 0)
        {
-# if defined(FIXED_POINT)
-          int i;
-          for (i=0;i<ret*st->channels;i++)
-             pcm[i] = RES2INT16(out[i]);
-# else
           celt_float2int16(out, pcm, ret*st->channels, st->arch);
-# endif
        }
        RESTORE_STACK;
        return ret;
 }
-#endif
 
-#if defined(FIXED_POINT) && defined(ENABLE_RES24)
-int opus_decode24(OpusDecoder *st, const unsigned char *data,
-      opus_int32 len, opus_int32 *pcm, int frame_size, int decode_fec)
-{
-   if(frame_size<=0)
-      return OPUS_BAD_ARG;
-   return opus_decode_native(st, data, len, pcm, frame_size, decode_fec, 0, NULL, 0, NULL, 0);
-}
-#else
 int opus_decode24(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_int32 *pcm, int frame_size, int decode_fec)
 {
@@ -30971,11 +24790,7 @@ int opus_decode24(OpusDecoder *st, const unsigned char *data,
        RESTORE_STACK;
        return ret;
 }
-#endif
 
-#ifndef DISABLE_FLOAT_API
-
-# if !defined(FIXED_POINT)
 int opus_decode_float(OpusDecoder *st, const unsigned char *data,
       opus_int32 len, opus_val16 *pcm, int frame_size, int decode_fec)
 {
@@ -30983,43 +24798,6 @@ int opus_decode_float(OpusDecoder *st, const unsigned char *data,
       return OPUS_BAD_ARG;
    return opus_decode_native(st, data, len, pcm, frame_size, decode_fec, 0, NULL, 0, NULL, 0);
 }
-# else
-int opus_decode_float(OpusDecoder *st, const unsigned char *data,
-      opus_int32 len, float *pcm, int frame_size, int decode_fec)
-{
-   VARDECL(opus_res, out);
-   int ret, i;
-   int nb_samples;
-   ALLOC_STACK;
-
-   if(frame_size<=0)
-   {
-      RESTORE_STACK;
-      return OPUS_BAD_ARG;
-   }
-   if (data != NULL && len > 0 && !decode_fec)
-   {
-      nb_samples = opus_decoder_get_nb_samples(st, data, len);
-      if (nb_samples>0)
-         frame_size = IMIN(frame_size, nb_samples);
-      else
-         return OPUS_INVALID_PACKET;
-   }
-   celt_assert(st->channels == 1 || st->channels == 2);
-   ALLOC(out, frame_size*st->channels, opus_res);
-
-   ret = opus_decode_native(st, data, len, out, frame_size, decode_fec, 0, NULL, 0, NULL, 0);
-   if (ret > 0)
-   {
-      for (i=0;i<ret*st->channels;i++)
-         pcm[i] = RES2FLOAT(out[i]);
-   }
-   RESTORE_STACK;
-   return ret;
-}
-# endif
-
-#endif
 
 int opus_decoder_ctl(OpusDecoder *st, int request, ...)
 {
@@ -31066,28 +24844,6 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
        *value = st->complexity;
    }
    break;
-#ifdef ENABLE_OSCE_BWE
-   case OPUS_SET_OSCE_BWE_REQUEST:
-   {
-       opus_int32 value = va_arg(ap, opus_int32);
-       if(value<0 || value>1)
-       {          goto bad_arg;
-       }
-       st->DecControl.enable_osce_bwe = value;
-
-      }
-   break;
-   case OPUS_GET_OSCE_BWE_REQUEST:
-   {
-       opus_int32 *value = va_arg(ap, opus_int32*);
-       if (!value)
-       {
-          goto bad_arg;
-       }
-       *value = st->DecControl.enable_osce_bwe;
-   }
-   break;
-#endif
    case OPUS_GET_FINAL_RANGE_REQUEST:
    {
       opus_uint32 *value = va_arg(ap, opus_uint32*);
@@ -31108,9 +24864,6 @@ int opus_decoder_ctl(OpusDecoder *st, int request, ...)
       silk_ResetDecoder( silk_dec );
       st->stream_channels = st->channels;
       st->frame_size = st->Fs/400;
-#ifdef ENABLE_DEEP_PLC
-      lpcnet_plc_reset( &st->lpcnet );
-#endif
    }
    break;
    case OPUS_GET_SAMPLE_RATE_REQUEST:
@@ -31328,54 +25081,22 @@ int opus_decoder_get_nb_samples(const OpusDecoder *dec,
 }
 
 struct OpusDREDDecoder {
-#ifdef ENABLE_DRED
-   RDOVAEDec model;
-#endif
    int loaded;
    int arch;
    opus_uint32 magic;
 };
 
-#if defined(ENABLE_DRED) && (defined(ENABLE_HARDENING) || defined(ENABLE_ASSERTIONS))
-static void validate_dred_decoder(OpusDREDDecoder *st)
-{
-   celt_assert(st->magic == 0xD8EDDEC0);
-#ifdef OPUS_ARCHMASK
-   celt_assert(st->arch >= 0);
-   celt_assert(st->arch <= OPUS_ARCHMASK);
-#endif
-}
-#define VALIDATE_DRED_DECODER(st) validate_dred_decoder(st)
-#else
 #define VALIDATE_DRED_DECODER(st)
-#endif
 
 int opus_dred_decoder_get_size(void)
 {
   return sizeof(OpusDREDDecoder);
 }
 
-#ifdef ENABLE_DRED
-int dred_decoder_load_model(OpusDREDDecoder *dec, const unsigned char *data, int len)
-{
-    WeightArray *list;
-    int ret;
-    parse_weights(&list, data, len);
-    ret = init_rdovaedec(&dec->model, list);
-    opus_free(list);
-    if (ret == 0) dec->loaded = 1;
-    return (ret == 0) ? OPUS_OK : OPUS_BAD_ARG;
-}
-#endif
-
 int opus_dred_decoder_init(OpusDREDDecoder *dec)
 {
    int ret = 0;
    dec->loaded = 0;
-#if defined(ENABLE_DRED) && !defined(USE_WEIGHTS_FILE)
-   ret = init_rdovaedec(&dec->model, rdovaedec_arrays);
-   if (ret == 0) dec->loaded = 1;
-#endif
    dec->arch = opus_select_arch();
 
    dec->magic = 0xD8EDDEC0;
@@ -31412,155 +25133,30 @@ void opus_dred_decoder_destroy(OpusDREDDecoder *dec)
 
 int opus_dred_decoder_ctl(OpusDREDDecoder *dred_dec, int request, ...)
 {
-#ifdef ENABLE_DRED
-   int ret = OPUS_OK;
-   va_list ap;
-
-   va_start(ap, request);
-   (void)dred_dec;
-   switch (request)
-   {
-# ifdef USE_WEIGHTS_FILE
-   case OPUS_SET_DNN_BLOB_REQUEST:
-   {
-      const unsigned char *data = va_arg(ap, const unsigned char *);
-      opus_int32 len = va_arg(ap, opus_int32);
-      if(len<0 || data == NULL)
-      {
-         goto bad_arg;
-      }
-      return dred_decoder_load_model(dred_dec, data, len);
-   }
-   break;
-# endif
-   default:
-
-     ret = OPUS_UNIMPLEMENTED;
-     break;
-  }
-  va_end(ap);
-  return ret;
-# ifdef USE_WEIGHTS_FILE
-bad_arg:
-  va_end(ap);
-  return OPUS_BAD_ARG;
-# endif
-#else
   (void)dred_dec;
   (void)request;
   return OPUS_UNIMPLEMENTED;
-#endif
 }
-
-#ifdef ENABLE_DRED
-static int dred_find_payload(const unsigned char *data, opus_int32 len, const unsigned char **payload, int *dred_frame_offset)
-{
-   OpusExtensionIterator iter;
-   opus_extension_data ext;
-   const unsigned char *padding;
-   opus_int32 padding_len;
-   int nb_frames;
-   const unsigned char *frames[48];
-   opus_int16 size[48];
-   int frame_size;
-   int ret;
-
-   *payload = NULL;
-
-   ret = opus_packet_parse_impl(data, len, 0, NULL, frames, size, NULL, NULL,
-    &padding, &padding_len);
-   if (ret < 0)
-      return ret;
-   nb_frames = ret;
-   frame_size = opus_packet_get_samples_per_frame(data, 48000);
-   opus_extension_iterator_init(&iter, padding, padding_len, nb_frames);
-   for (;;) {
-      ret = opus_extension_iterator_find(&iter, &ext, DRED_EXTENSION_ID);
-      if (ret <= 0)
-         return ret;
-
-      *dred_frame_offset = ext.frame*frame_size/120;
-#ifdef DRED_EXPERIMENTAL_VERSION
-
-      if (ext.len > DRED_EXPERIMENTAL_BYTES && ext.data[0] == 'D'
-       && ext.data[1] == DRED_EXPERIMENTAL_VERSION) {
-         *payload = ext.data+2;
-         return ext.len-2;
-      }
-#else
-      if (ext.len > 0) {
-         *payload = ext.data;
-         return ext.len;
-      }
-#endif
-   }
-}
-#endif
 
 int opus_dred_get_size(void)
 {
-#ifdef ENABLE_DRED
-  return sizeof(OpusDRED);
-#else
   return 0;
-#endif
 }
 
 OpusDRED *opus_dred_alloc(int *error)
 {
-#ifdef ENABLE_DRED
-  OpusDRED *dec;
-  dec = (OpusDRED *)opus_alloc(opus_dred_get_size());
-  if (dec == NULL)
-  {
-    if (error)
-      *error = OPUS_ALLOC_FAIL;
-    return NULL;
-  }
-  return dec;
-#else
   if (error)
     *error = OPUS_UNIMPLEMENTED;
   return NULL;
-#endif
 }
 
 void opus_dred_free(OpusDRED *dec)
 {
-#ifdef ENABLE_DRED
-  opus_free(dec);
-#else
   (void)dec;
-#endif
 }
 
 int opus_dred_parse(OpusDREDDecoder *dred_dec, OpusDRED *dred, const unsigned char *data, opus_int32 len, opus_int32 max_dred_samples, opus_int32 sampling_rate, int *dred_end, int defer_processing)
 {
-#ifdef ENABLE_DRED
-   const unsigned char *payload;
-   opus_int32 payload_len;
-   int dred_frame_offset=0;
-   VALIDATE_DRED_DECODER(dred_dec);
-   if (!dred_dec->loaded) return OPUS_UNIMPLEMENTED;
-   dred->process_stage = -1;
-   payload_len = dred_find_payload(data, len, &payload, &dred_frame_offset);
-   if (payload_len < 0)
-      return payload_len;
-   if (payload != NULL)
-   {
-      int offset;
-      int min_feature_frames;
-      offset = 100*max_dred_samples/sampling_rate;
-      min_feature_frames = IMIN(2 + offset, 2*DRED_NUM_REDUNDANCY_FRAMES);
-      dred_ec_decode(dred, payload, payload_len, min_feature_frames, dred_frame_offset);
-      if (!defer_processing)
-         opus_dred_process(dred_dec, dred, dred);
-      if (dred_end) *dred_end = IMAX(0, -dred->dred_offset*sampling_rate/400);
-      return IMAX(0, dred->nb_latents*sampling_rate/25 - dred->dred_offset* sampling_rate/400);
-   }
-   if (dred_end) *dred_end = 0;
-   return 0;
-#else
    (void)dred_dec;
    (void)dred;
    (void)data;
@@ -31570,113 +25166,44 @@ int opus_dred_parse(OpusDREDDecoder *dred_dec, OpusDRED *dred, const unsigned ch
    (void)defer_processing;
    (void)dred_end;
    return OPUS_UNIMPLEMENTED;
-#endif
 }
 
 int opus_dred_process(OpusDREDDecoder *dred_dec, const OpusDRED *src, OpusDRED *dst)
 {
-#ifdef ENABLE_DRED
-   if (dred_dec == NULL || src == NULL || dst == NULL || (src->process_stage != 1 && src->process_stage != 2))
-      return OPUS_BAD_ARG;
-   VALIDATE_DRED_DECODER(dred_dec);
-   if (!dred_dec->loaded) return OPUS_UNIMPLEMENTED;
-   if (src != dst)
-      OPUS_COPY(dst, src, 1);
-   if (dst->process_stage == 2)
-      return OPUS_OK;
-   DRED_rdovae_decode_all(&dred_dec->model, dst->fec_features, dst->state, dst->latents, dst->nb_latents, dred_dec->arch);
-   dst->process_stage = 2;
-   return OPUS_OK;
-#else
    (void)dred_dec;
    (void)src;
    (void)dst;
    return OPUS_UNIMPLEMENTED;
-#endif
 }
 
 int opus_decoder_dred_decode(OpusDecoder *st, const OpusDRED *dred, opus_int32 dred_offset, opus_int16 *pcm, opus_int32 frame_size)
 {
-#ifdef ENABLE_DRED
-   VARDECL(float, out);
-   int ret, i;
-   ALLOC_STACK;
-
-   if(frame_size<=0)
-   {
-      RESTORE_STACK;
-      return OPUS_BAD_ARG;
-   }
-
-   celt_assert(st->channels == 1 || st->channels == 2);
-   ALLOC(out, frame_size*st->channels, float);
-
-   ret = opus_decode_native(st, NULL, 0, out, frame_size, 0, 0, NULL, 1, dred, dred_offset);
-   if (ret > 0)
-   {
-      for (i=0;i<ret*st->channels;i++)
-         pcm[i] = RES2INT16(out[i]);
-   }
-   RESTORE_STACK;
-   return ret;
-#else
    (void)st;
    (void)dred;
    (void)dred_offset;
    (void)pcm;
    (void)frame_size;
    return OPUS_UNIMPLEMENTED;
-#endif
 }
 
 int opus_decoder_dred_decode24(OpusDecoder *st, const OpusDRED *dred, opus_int32 dred_offset, opus_int32 *pcm, opus_int32 frame_size)
 {
-#ifdef ENABLE_DRED
-   VARDECL(float, out);
-   int ret, i;
-   ALLOC_STACK;
-
-   if(frame_size<=0)
-   {
-      RESTORE_STACK;
-      return OPUS_BAD_ARG;
-   }
-
-   celt_assert(st->channels == 1 || st->channels == 2);
-   ALLOC(out, frame_size*st->channels, float);
-
-   ret = opus_decode_native(st, NULL, 0, out, frame_size, 0, 0, NULL, 1, dred, dred_offset);
-   if (ret > 0)
-   {
-      for (i=0;i<ret*st->channels;i++)
-         pcm[i] = RES2INT24(out[i]);
-   }
-   RESTORE_STACK;
-   return ret;
-#else
    (void)st;
    (void)dred;
    (void)dred_offset;
    (void)pcm;
    (void)frame_size;
    return OPUS_UNIMPLEMENTED;
-#endif
 }
 
 int opus_decoder_dred_decode_float(OpusDecoder *st, const OpusDRED *dred, opus_int32 dred_offset, float *pcm, opus_int32 frame_size)
 {
-#ifdef ENABLE_DRED
-   if(frame_size<=0)
-      return OPUS_BAD_ARG;
-   return opus_decode_native(st, NULL, 0, pcm, frame_size, 0, 0, NULL, 0, dred, dred_offset);
-#else
    (void)st;
    (void)dred;
    (void)dred_offset;
    (void)pcm;
    (void)frame_size;
    return OPUS_UNIMPLEMENTED;
-#endif
 }
 #undef OPUS_DECODER_RESET_START
 #undef VALIDATE_OPUS_DECODER
@@ -31906,15 +25433,11 @@ int get_mono_channel(const ChannelLayout *layout, int stream_id, int prev)
 
 #include <stdarg.h>
 
-#if defined(ENABLE_HARDENING) || defined(ENABLE_ASSERTIONS)
 static void validate_ms_decoder(OpusMSDecoder *st)
 {
    validate_layout(&st->layout);
 }
 #define VALIDATE_MS_DECODER(st) validate_ms_decoder(st)
-#else
-#define VALIDATE_MS_DECODER(st)
-#endif
 
 opus_int32 opus_multistream_decoder_get_size(int nb_streams, int nb_coupled_streams)
 {
@@ -32171,7 +25694,6 @@ int opus_multistream_decode_native(
    return frame_size;
 }
 
-#if !defined(DISABLE_FLOAT_API)
 static void opus_copy_channel_out_float(
   void *dst,
   int dst_stride,
@@ -32197,7 +25719,6 @@ static void opus_copy_channel_out_float(
          float_dst[i*dst_stride+dst_channel] = 0;
    }
 }
-#endif
 
 static void opus_copy_channel_out_short(
   void *dst,
@@ -32251,11 +25772,7 @@ static void opus_copy_channel_out_int24(
    }
 }
 
-#ifdef FIXED_POINT
-#define OPTIONAL_CLIP 0
-#else
 #define OPTIONAL_CLIP 1
-#endif
 
 int opus_multistream_decode(
       OpusMSDecoder *st,
@@ -32283,14 +25800,12 @@ int opus_multistream_decode24(
        pcm, opus_copy_channel_out_int24, frame_size, decode_fec, 0, NULL);
 }
 
-#ifndef DISABLE_FLOAT_API
 int opus_multistream_decode_float(OpusMSDecoder *st, const unsigned char *data,
       opus_int32 len, float *pcm, int frame_size, int decode_fec)
 {
    return opus_multistream_decode_native(st, data, len,
        pcm, opus_copy_channel_out_float, frame_size, decode_fec, 0, NULL);
 }
-#endif
 
 int opus_multistream_decoder_ctl_va_list(OpusMSDecoder *st, int request,
                                          va_list ap)

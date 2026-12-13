@@ -1,7 +1,7 @@
 /*
     platformer_app.c - Pulse Dash's screens, drawn with nothing but the public API.
 
-    Shows: a FLOATING SCENE (every sprite is a floating child of one Stage box, at
+    Shows: a FLOATING SCENE (every sprite is a floating child of one stage box, at
     its own offset and z, marked RC_CAPTURE_PASSTHROUGH so a press falls through to
     the playfield), vector sprites with rcIconEmit, one design space mapped onto
     whatever window the user gives, and a custom titlebar that is part of the game:
@@ -33,10 +33,10 @@ enum {
     Z_TITLEBAR = 90
 };
 
-/* The chrome's own spacing scale, in Stage px and never scaled with the world. */
+/* The chrome's own spacing scale, in stage px and never scaled with the world. */
 #define PL_EDGE 16
 
-/* The play HUD's row, from the top of the Stage: the sun stays under it. */
+/* The play HUD's row, from the top of the stage: the sun stays under it. */
 #define PL_HUD_H 64.0f
 
 typedef struct {
@@ -54,9 +54,9 @@ static const PlSkin SKINS[PL_SKIN_COUNT] = {
     { "Ghost",  0xf1f5ff, 0x1a2140, 2 },
 };
 static const char *const SKIN_IDS[PL_SKIN_COUNT] = {
-    "Skin0", "Skin1", "Skin2", "Skin3", "Skin4", "Skin5"
+    "skin0", "skin1", "skin2", "skin3", "skin4", "skin5"
 };
-static const char *const DOT_IDS[PL_LEVEL_COUNT] = { "Dot0", "Dot1", "Dot2" };
+static const char *const DOT_IDS[PL_LEVEL_COUNT] = { "dot0", "dot1", "dot2" };
 
 /* -- color -------------------------------------------------------------------- */
 
@@ -126,17 +126,17 @@ static RC_Style platformer_style(const PlPalette *p) {
 /* -- the view ------------------------------------------------------------------ */
 
 typedef struct {
-    float s;                /* world px -> Stage px                     */
+    float s;                /* world px -> stage px                     */
     float stageW, stageH;
-    float groundY;          /* the Stage y of the ground line           */
-    float camX;             /* the world x at the Stage's left edge     */
-    float visible;          /* the Stage's width in world px            */
+    float groundY;          /* the stage y of the ground line           */
+    float camX;             /* the world x at the stage's left edge     */
+    float visible;          /* the stage's width in world px            */
     float shakeX, shakeY;
 } PlView;
 
-/* One scale maps the world onto the Stage: the height decides it, and a narrow
+/* One scale maps the world onto the stage: the height decides it, and a narrow
    window lowers it further so the player still sees what is coming. The band under
-   the ground grows on a tall window, so a portrait Stage has no acre of empty sky
+   the ground grows on a tall window, so a portrait stage has no acre of empty sky
    at its foot. Read off AppCtx and never off the live window, so a headless run at
    a fixed size takes the same branch as a real window that size. */
 static PlView view_for(const PlWorld *w, float stageW, float stageH, bool live) {
@@ -178,12 +178,12 @@ static float view_x(const PlView *v, float worldX) {
     return (worldX - v->camX) * v->s + v->shakeX;
 }
 
-/* A height above the ground, on the Stage. */
+/* A height above the ground, on the stage. */
 static float view_y(const PlView *v, float height) {
     return v->groundY - height * v->s + v->shakeY;
 }
 
-/* A scene sprite: attached to the Stage at its own offset, on its own z, and
+/* A scene sprite: attached to the stage at its own offset, on its own z, and
    PASSTHROUGH so it never eats the press that makes the hero jump. Nothing clips
    them: the window cuts three edges, and the titlebar floats over the fourth, so a
    sprite costs no scissor change and the whole scene draws as one batch. */
@@ -194,12 +194,12 @@ static RC_Float at(float x, float y, int z) {
 }
 
 static void label(const char *text, uint16_t font, uint16_t size, RC_Color color) {
-    rcTextC(text, .font = font, .color = color, .size = size, .select = RC_SELECT_NONE);
+    rcTextC(text, .font = font, .color = color, .size = size);
 }
 
 /* The small caps over every figure. */
 static void caption(const char *text, RC_Color color) {
-    rcTextC(text, .color = color, .size = 12, .letterSpacing = 1, .select = RC_SELECT_NONE);
+    rcTextC(text, .color = color, .size = 12, .letterSpacing = 1);
 }
 
 /* -- vector sprites ------------------------------------------------------------ */
@@ -288,10 +288,11 @@ static void draw_diamond(RC_BoundingBox b, RC_Color c, const void *data) {
     neon_stroke(b, GEM, 4, 24.0f, 1.0f, c);
 }
 
-/* Centered in its box, not nudged right as a lone play glyph in a circle is: it leads
-   the PLAY pill's word, and the pill pads both ends alike. */
+/* An equilateral triangle that spans its box, not nudged right as a lone play glyph in a
+   circle is: it leads the PLAY pill's word, and the pill pads both ends alike, so an empty
+   margin inside the box would read as more padding before the glyph than after the word. */
 static void draw_play(RC_BoundingBox b, RC_Color c, const void *data) {
-    static const RC_IconPoint TRI[3] = { { 5.0f, 4.0f }, { 19.0f, 12.0f }, { 5.0f, 20.0f } };
+    static const RC_IconPoint TRI[3] = { { 2.0f, 0.5f }, { 22.0f, 12.0f }, { 2.0f, 23.5f } };
 
     (void)data;
     rcIconDrawFilledPolygon(b, TRI, 3, 24.0f, c);
@@ -365,25 +366,33 @@ static void scene_haze(const PlView *v, const PlPalette *p) {
     }
 }
 
-/* The sun rides a beat: it swells on the attack and throws one ring outward. In a run
-   it stands to the right, low enough to clear the HUD at its largest. On a menu it
-   stands dim behind the wordmark, which then never has to read on its bright face. */
+/* The sun rides a beat: it swells on the attack and throws one ring outward. In a run, and
+   on a menu that leaves it room right of the wordmark, it stands bright to the right, low
+   enough to clear the HUD at its largest. On that menu the sky cuts its lower half in slats
+   that thicken toward the horizon, as a synthwave sun is; a run keeps the plain disc, as the
+   slats and their clip cost a frame about one percent. Where the wordmark spans the stage it
+   stands dim behind it, which then never has to read on its bright face. The wordmark is
+   screen_title's: 56 px type on a low or narrow stage, else 96, about 3.25 times its size
+   each side of the middle. */
 static void scene_sun(const PlWorld *w, const PlView *v, const PlPalette *p, bool live) {
+    const float word = (v->groundY < 320.0f || v->stageW < 640.0f ? 56.0f : 96.0f) * 3.25f;
     const float base = 216.0f * v->s;
     const float largest = base + 16.0f * v->s;
     const float size = base + p->pulse * 16.0f * v->s;
     const float phase = pl_beat_phase(w);
     const float ring = base * (1.0f + phase * 0.9f);
-    float cx = v->stageW * 0.5f;
+    float cx = v->stageW * 0.86f;
     float cy = v->groundY * 0.30f;
 
-    if (live) {
-        cx = v->stageW * 0.86f;
-        if (cx > v->stageW - largest * 0.5f - PL_EDGE)
-            cx = v->stageW - largest * 0.5f - PL_EDGE;
-        if (cy < PL_HUD_H + largest * 0.5f)
-            cy = PL_HUD_H + largest * 0.5f;
-    }
+    if (cx > v->stageW - largest * 0.5f - PL_EDGE)
+        cx = v->stageW - largest * 0.5f - PL_EDGE;
+    const bool bright = live || cx - largest * 0.5f > v->stageW * 0.5f + word + 8.0f;
+    const bool slats = bright && !live;
+
+    if (!bright)
+        cx = v->stageW * 0.5f;
+    else if (cy < PL_HUD_H + largest * 0.5f)
+        cy = PL_HUD_H + largest * 0.5f;
     cx += v->shakeX;
     cy += v->shakeY;
 
@@ -392,12 +401,20 @@ static void scene_sun(const PlWorld *w, const PlView *v, const PlPalette *p, boo
                       .width = 2 },
           .wType = RC_PX(ring), .hType = RC_PX(ring),
           .floating = at(cx - ring * 0.5f, cy - ring * 0.5f, Z_SUN)) {}
-    rcBox(.borderRadius = "all-full", .wType = RC_PX(size), .hType = RC_PX(size),
-          .gradient = { .from = rcWithAlpha(mix(p->accent, RC_WHITE, 0.3f), live ? 1.0f : 0.33f),
-                        .to = rcWithAlpha(p->accent, live ? 0.1f : 0.03f), .dir = "v" },
-          .shadow = { .color = rcWithAlpha(p->accent, live ? 0.275f : 0.094f),
-                      .blur = 44.0f * v->s },
-          .floating = at(cx - size * 0.5f, cy - size * 0.5f, Z_SUN)) {}
+    /* The disc clips both axes, so the slats are cut to its round edge. */
+    rcColumn(.gap = 10.0f * v->s, .pt = size * 0.5f, .align = "tc",
+             .overflow = slats ? "hidden" : NULL,
+             .borderRadius = "all-full", .wType = RC_PX(size), .hType = RC_PX(size),
+             .gradient = { .from = rcWithAlpha(mix(p->accent, RC_WHITE, 0.3f),
+                                               bright ? 1.0f : 0.33f),
+                           .to = rcWithAlpha(p->accent, bright ? 0.1f : 0.03f), .dir = "v" },
+             .shadow = { .color = rcWithAlpha(p->accent, bright ? 0.275f : 0.094f),
+                         .blur = 44.0f * v->s },
+             .floating = at(cx - size * 0.5f, cy - size * 0.5f, Z_SUN)) {
+        for (int k = 0; slats && k < 4; k++) {
+            rcBox(.bg = p->skyTop, .w = "grow", .hType = RC_PX((2.0f + 2.5f * (float)k) * v->s)) {}
+        }
+    }
 }
 
 /* One band of skyline columns. Each column's height is its own and holds still; only its
@@ -716,16 +733,16 @@ static void title_wave(AppState *st, const PlPalette *p, RC_Color hero, float wi
 /* CHROME, NOT CONTENT: the drag strip the user grabs is pinned at .titlebar.height,
    so a band that scaled with the content zoom would stop matching it. rcUnzoomed()
    counter-scales by 1/zoom. The band floats over the scene, so no sprite that
-   rises past the top of the Stage can cover it, and an empty box holds its place.
+   rises past the top of the stage can cover it, and an empty box holds its place.
    Every part but the wave has a width known before it is declared, the cluster's from
    rcWindowControlsWidth(), so the wave's share comes straight from the window and the
    controls stay on it through any resize. The cluster emits nothing on web and phones,
    where its width reads 0 and the wave takes that room too. The cluster's slabs meet
    the window's edge; without them the band's last part keeps the logo's gap from it,
    the gap the budget below already holds for the cluster. */
-static void topbar(AppState *st, const PlPalette *p, RC_Insets safe, float windowW, RC_Color hero) {
+static void titlebar(AppState *st, const PlPalette *p, RC_Insets safe, float windowW, RC_Color band,
+                     RC_Color hero) {
     const bool roomy = windowW >= 760.0f;
-    const RC_Color band = mix(p->skyTop, RC_BLACK, 0.45f);
     const float endGap = rcWindowControlsWidth() > 0.0f ? 0.0f : (float)PL_BAND_GAP;
     const float parts = safe.left + safe.right + PL_BAND_GAP + PL_LOGO_W + rcWindowControlsWidth()
                       + (roomy ? PL_NAME_W + PL_COURSE_W + PL_BAND_GAP * 4 : PL_BAND_GAP * 2);
@@ -804,7 +821,9 @@ static bool pill_button(const char *id, const char *text, float h, bool primary,
           .shadow = { .color = primary ? rcWithAlpha(fill, (down ? 70.0f : 130.0f) / 255.0f)
                                        : rcWithAlpha(RC_BLACK, 0.235f),
                       .blur = primary ? 26.0f : 12.0f }) {
-        rcIconEmit(h * 0.42f, primary ? ink : iconColor, draw, data);
+        /* The main pill's glyph fills its box (draw_play), so its box is the glyph's size;
+           the others' icons keep their own margin inside a larger one. */
+        rcIconEmit(h * (primary ? 0.30f : 0.42f), primary ? ink : iconColor, draw, data);
         label(text, font, (uint16_t)(h * 0.36f), ink);
     }
     return rcClicked(id);
@@ -828,9 +847,9 @@ static void key_hint(const char *key, const char *what, const PlPalette *p) {
     rcRow(.gap = 8, .align = "cl") {
         rcBox(.bg = rcWithAlpha(RC_WHITE, 0.1f), .px = 8, .py = 2, .borderRadius = "all-md",
               .border = { .color = rcWithAlpha(RC_WHITE, 0.275f), .width = 1 }) {
-            rcTextC(key, .color = RC_WHITE, .size = 12, .select = RC_SELECT_NONE);
+            rcTextC(key, .color = RC_WHITE, .size = 12);
         }
-        rcTextC(what, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+        rcTextC(what, .color = p->muted, .size = 14);
     }
 }
 
@@ -846,16 +865,16 @@ static void progress_row(const char *name, const char *id, int32_t pct, char *bu
             rcProgress(id, (float)pct / 100.0f);
         }
         rcBox(.align = "cr", .wType = RC_PX(44)) {
-            rcTextC(buf, .color = RC_WHITE, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(buf, .color = RC_WHITE, .size = 14);
         }
     }
 }
 
 static void stat_row(const char *name, const char *value, const PlPalette *p) {
     rcRow(.align = "cl", .w = "grow") {
-        rcTextC(name, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+        rcTextC(name, .color = p->muted, .size = 14);
         rcSpacer() {}
-        rcTextC(value, .color = RC_WHITE, .size = 14, .select = RC_SELECT_NONE);
+        rcTextC(value, .color = RC_WHITE, .size = 14);
     }
 }
 
@@ -955,7 +974,7 @@ static void scene_hud(AppState *st, const PlView *v, const PlPalette *p, RC_Inse
         }
         rcRow(.gap = 8, .pt = 6, .align = "cc") {
             rcBox(.wType = RC_PX(trackW)) {
-                rcProgress("RunProgress", pl_progress(w));
+                rcProgress("run_progress", pl_progress(w));
             }
             rcBox(.align = "cl", .wType = RC_PX(44)) {
                 label(w->pctStr, st->display, 16, RC_WHITE);
@@ -964,12 +983,12 @@ static void scene_hud(AppState *st, const PlView *v, const PlPalette *p, RC_Inse
         rcRow(.gap = 8, .align = "cr", .w = "grow") {
             coin_icon(20.0f, w->coins > 0);
             rcTextC(tiny ? st->coinStr : w->coinStr, .font = st->display, .color = RC_WHITE,
-                    .size = 16, .wrap = "n", .select = RC_SELECT_NONE);
+                    .size = 16, .wrap = "n");
             rcBox(.pl = 4) {
                 /* A clicked button keeps focus, and the panel gives focus back as it
                    closes, so Space, the jump, would press Pause again. A blur here,
                    before the panel opens, leaves it nothing to give back. */
-                if (rcButton("PauseBtn", "", .leadingIcon = rcIconPause)) {
+                if (rcButton("pause_btn", "", .leadingIcon = rcIconPause)) {
                     st->paused = true;
                     rcSetFocus(NULL);
                 }
@@ -999,7 +1018,7 @@ static void scene_death(AppState *st, const PlView *v, const PlPalette *p, bool 
         }
         if (w->phaseTicks >= PL_DEATH_SKIP) {
             rcTextC(finger ? "Tap to go again" : "Press SPACE to go again", .color = p->muted,
-                    .size = 14, .select = RC_SELECT_NONE);
+                    .size = 14);
         }
     }
 }
@@ -1011,7 +1030,7 @@ static void screen_title(AppState *st, const PlView *v, const PlPalette *p, bool
     const bool low = v->groundY < 320.0f;
     const uint16_t logoSize = low || narrow ? 56 : 96;
     const float playH = low ? 52.0f : narrow ? 60.0f : 68.0f;
-    const float sideH = low ? 40.0f : 46.0f;
+    const float sideH = low ? (finger ? 44.0f : 40.0f) : 46.0f;
     int stars = 0, starTotal = 0, coins = 0, coinTotal = 0, attempts = 0;
     char outOf[8];
 
@@ -1047,22 +1066,20 @@ static void screen_title(AppState *st, const PlView *v, const PlPalette *p, bool
             }
         }
         if (!low) {
-            rcBox(.bg = rcWithAlpha(RC_BLACK, 0.376f), .px = 16, .py = 4,
-                  .borderRadius = "all-full") {
-                rcTextL("One button. Every beat.", .color = RC_WHITE, .size = 16,
-                        .select = RC_SELECT_NONE);
+            rcBox(.className = "bg-black/40 px-4 py-1 rounded-full") {
+                rcTextL("One button. Every beat.", .color = RC_WHITE, .size = 16);
             }
         }
         rcColumn(.gap = 12, .pt = (float)(low ? 0 : 12), .align = "tc") {
-            if (pill_button("TitlePlay", "PLAY", playH, true, p->accent, draw_play, NULL,
+            if (pill_button("title_play", "PLAY", playH, true, p->accent, draw_play, NULL,
                             RC_WHITE, st->display))
                 start_run(st);
             rcRow(.gap = 12, .align = "cc") {
-                if (pill_button("TitleLevels", "COURSES", sideH, false, p->panel, rcDrawIconList,
+                if (pill_button("title_levels", "COURSES", sideH, false, p->panel, rcDrawIconList,
                                 NULL, RC_WHITE, st->display))
                     go_levels(st);
                 set_pose(st, POSE_TILE, st->skin, 0);
-                if (pill_button("TitleStyle", "STYLE", sideH, false, p->panel, draw_hero,
+                if (pill_button("title_style", "STYLE", sideH, false, p->panel, draw_hero,
                                 &st->pose[POSE_TILE], rcHex(SKINS[st->skin].body), st->display))
                     st->skinsOpen = true;
             }
@@ -1072,17 +1089,20 @@ static void screen_title(AppState *st, const PlView *v, const PlPalette *p, bool
           .hType = RC_PX(v->stageH - v->groundY), .floating = at(0.0f, v->groundY, Z_UI)) {
         rcRow(.gap = 8, .align = "cl") {
             rcIconStarFilled(16.0f, rcHex(C_COIN));
-            rcTextC(st->statBuf[0], .color = RC_WHITE, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(st->statBuf[0], .color = RC_WHITE, .size = 14);
         }
         rcRow(.gap = 8, .align = "cl") {
             coin_icon(16.0f, true);
-            rcTextC(st->statBuf[1], .color = RC_WHITE, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(st->statBuf[1], .color = RC_WHITE, .size = 14);
         }
         /* A fresh install has no tries to tell, so "0 attempts" stays off its first screen. */
         if (attempts > 0)
-            rcTextC(st->statBuf[2], .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(st->statBuf[2], .color = p->muted, .size = 14);
         if (!finger && v->stageW >= 860.0f) {
-            rcBox(.bg = rcWithAlpha(RC_WHITE, 0.157f), .wType = RC_PX(1), .hType = RC_PX(20)) {}
+            /* A 1 px rule is a border: one thickness at any display scale, where a 1 px
+               fill lands on one device pixel or two by its position. */
+            rcBox(.border = { .color = rcWithAlpha(RC_WHITE, 0.157f) }, .wType = RC_PX(1),
+                  .hType = RC_PX(20), .className = "border-l") {}
             key_hint("SPACE", "Play", p);
             key_hint("L", "Courses", p);
             key_hint("S", "Style", p);
@@ -1115,11 +1135,10 @@ static void level_card(AppState *st, const PlPalette *p, float width, bool low) 
              .shadow = { .color = rcWithAlpha(RC_BLACK, 0.47f), .y = 16.0f, .blur = 40.0f }) {
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             rcBox(.bg = p->accent, .px = 8, .py = 2, .borderRadius = "all-full") {
-                rcTextC(info->difficulty, .color = rcHex(C_HAZARD), .size = 12,
-                        .letterSpacing = 1, .select = RC_SELECT_NONE);
+                rcTextC(info->difficulty, .color = rcHex(C_HAZARD), .size = 12, .letterSpacing = 1);
             }
             rcTextC(info->speed == PL_SPEED_FAST ? "150 BPM" : "113 BPM", .color = p->muted,
-                    .size = 12, .select = RC_SELECT_NONE);
+                    .size = 12);
             rcSpacer() {}
             /* The stars this course pays, hollow until they are won. */
             for (int i = 0; i < info->stars; i++) {
@@ -1131,7 +1150,7 @@ static void level_card(AppState *st, const PlPalette *p, float width, bool low) 
         }
         label(info->name, st->display, (uint16_t)(low ? 24 : width < 480.0f ? 28 : 40), RC_WHITE);
         if (!low) {
-            rcTextC(info->blurb, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(info->blurb, .color = p->muted, .size = 14);
             rcRow(.gap = 2, .align = "bc", .w = "grow", .hType = RC_PX(44)) {
                 const int bars = (int)((width - 48.0f) / 5.0f);
 
@@ -1144,33 +1163,34 @@ static void level_card(AppState *st, const PlPalette *p, float width, bool low) 
                 }
             }
         }
-        progress_row("NORMAL", "CardNormal", r->bestPct, st->statBuf[0],
+        progress_row("NORMAL", "card_normal", r->bestPct, st->statBuf[0],
                      (int)sizeof st->statBuf[0], p);
-        progress_row("PRACTICE", "CardPractice", r->practicePct, st->statBuf[1],
+        progress_row("PRACTICE", "card_practice", r->practicePct, st->statBuf[1],
                      (int)sizeof st->statBuf[1], p);
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             coin_icon(18.0f, r->coins > 0);
             pl_fmt_coins(st->coinStr, (int)sizeof st->coinStr, r->coins,
                          (uint32_t)st->courseCoins[st->selected]);
-            rcTextC(st->coinStr, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(st->coinStr, .color = p->muted, .size = 14);
             rcSpacer() {}
             pl_fmt(st->bestStr, (int)sizeof st->bestStr, "Best score ", (uint32_t)r->bestScore, "");
-            rcTextC(st->bestStr, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+            rcTextC(st->bestStr, .color = p->muted, .size = 14);
         }
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             /* A clicked switch keeps focus and would take Space, which starts the run. */
-            if (rcToggle("CardPracticeToggle", "Practice mode", &st->practice,
+            if (rcToggle("card_practice_toggle", "Practice mode", &st->practice,
                          .className = "text-[14px] text-white"))
                 rcSetFocus(NULL);
             rcSpacer() {}
-            if (rcButton("CardPlay", "Play", .className = "ink", .variant = RC_BTN_PRIMARY,
+            if (rcButton("card_play", "Play", .className = "ink", .variant = RC_BTN_PRIMARY,
                          .leadingIcon = rcIconPlay))
                 start_run(st);
         }
     }
 }
 
-static void screen_levels(AppState *st, const PlView *v, const PlPalette *p, bool finger) {
+static void screen_levels(AppState *st, const PlView *v, const PlPalette *p, RC_Insets safe,
+                          bool finger) {
     const bool narrow = v->stageW < 620.0f;
     const bool low = v->stageH < 480.0f;
     const float arrow = narrow ? 44.0f : 56.0f;
@@ -1182,16 +1202,16 @@ static void screen_levels(AppState *st, const PlView *v, const PlPalette *p, boo
     rcColumn(.gap = (float)(low ? 8 : 16), .pt = 8, .align = "cc", .wType = RC_PX(v->stageW),
              .hType = RC_PX(v->stageH), .floating = at(0.0f, 0.0f, Z_UI)) {
         rcRow(.gap = 16, .align = "cc") {
-            if (!narrow && round_button("LevelPrev", arrow, p->accent, rcDrawIconChevronLeft, NULL,
-                                        28.0f, rcHex(C_HAZARD)))
+            if (!narrow && round_button("level_prev", arrow, p->accent, rcDrawIconChevronLeft,
+                                        NULL, 28.0f, rcHex(C_HAZARD)))
                 pick_level(st, st->selected - 1);
             level_card(st, p, cardW, low);
-            if (!narrow && round_button("LevelNext", arrow, p->accent, rcDrawIconChevronRight, NULL,
-                                        28.0f, rcHex(C_HAZARD)))
+            if (!narrow && round_button("level_next", arrow, p->accent, rcDrawIconChevronRight,
+                                        NULL, 28.0f, rcHex(C_HAZARD)))
                 pick_level(st, st->selected + 1);
         }
         rcRow(.gap = 12, .align = "cc") {
-            if (narrow && round_button("LevelPrev", arrow, p->accent, rcDrawIconChevronLeft, NULL,
+            if (narrow && round_button("level_prev", arrow, p->accent, rcDrawIconChevronLeft, NULL,
                                        24.0f, rcHex(C_HAZARD)))
                 pick_level(st, st->selected - 1);
             rcRow(.align = "cc") {
@@ -1211,13 +1231,14 @@ static void screen_levels(AppState *st, const PlView *v, const PlPalette *p, boo
                         pick_level(st, i);
                 }
             }
-            if (narrow && round_button("LevelNext", arrow, p->accent, rcDrawIconChevronRight, NULL,
+            if (narrow && round_button("level_next", arrow, p->accent, rcDrawIconChevronRight, NULL,
                                        24.0f, rcHex(C_HAZARD)))
                 pick_level(st, st->selected + 1);
         }
     }
-    rcBox(.floating = at(PL_EDGE, 12.0f, Z_UI_TOP)) {
-        if (rcButton("LevelsBack", "Back", .leadingIcon = rcIconArrowLeft))
+    /* The stage runs under a phone's side band, so Back steps in past it. */
+    rcBox(.floating = at((float)PL_EDGE + safe.left, 12.0f, Z_UI_TOP)) {
+        if (rcButton("levels_back", "Back", .leadingIcon = rcIconArrowLeft))
             platformer_show_title(st);
     }
 
@@ -1252,18 +1273,17 @@ static void modal_pause(AppState *st, const PlView *v, const PlPalette *p) {
     const bool narrow = v->stageW < 440.0f;
     const float width = narrow ? v->stageW - 64.0f : 376.0f;
 
-    if (!rcBeginModal("PauseModal", &st->paused, .noBackdropDismiss = true))
+    if (!rcBeginModal("pause_modal", &st->paused, .noBackdropDismiss = true))
         return;
-    focus_default(st, "PauseResume");   /* the first stop is the Practice switch */
-    rcColumn(.gap = 12, .wType = RC_PX(width)) {
+    focus_default(st, "pause_resume");   /* the first stop is the Practice switch */
+    rcColumn(.gap = 12, .wType = RC_PX(width), .className = "select-none") {
         label("PAUSED", st->display, 28, RC_WHITE);
-        rcTextC(PL_LEVELS[st->selected].name, .color = p->muted, .size = 14,
-                .select = RC_SELECT_NONE);
-        progress_row("NORMAL", "PauseNormal", r->bestPct, st->statBuf[0],
+        rcTextC(PL_LEVELS[st->selected].name, .color = p->muted, .size = 14);
+        progress_row("NORMAL", "pause_normal", r->bestPct, st->statBuf[0],
                      (int)sizeof st->statBuf[0], p);
-        progress_row("PRACTICE", "PausePractice", r->practicePct, st->statBuf[1],
+        progress_row("PRACTICE", "pause_practice", r->practicePct, st->statBuf[1],
                      (int)sizeof st->statBuf[1], p);
-        if (rcToggle("PausePracticeToggle", "Practice mode", &st->practice,
+        if (rcToggle("pause_practice_toggle", "Practice mode", &st->practice,
                      .className = "text-[14px] text-white")) {
             rcSetFocus(NULL);   /* a clicked switch keeps focus, and Space means Resume */
             st->world.practice = st->practice;
@@ -1273,15 +1293,15 @@ static void modal_pause(AppState *st, const PlView *v, const PlPalette *p) {
                 retry_run(st);
         }
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
-            if (rcButton("PauseLevels", "Courses", .leadingIcon = narrow ? NULL : rcIconList))
+            if (rcButton("pause_levels", "Courses", .leadingIcon = narrow ? NULL : rcIconList))
                 go_levels(st);
-            if (rcButton("PauseRestart", "Restart",
+            if (rcButton("pause_restart", "Restart",
                          .leadingIcon = narrow ? NULL : rcIconRotateCw)) {
                 restart_run(st);
                 st->paused = false;
             }
             rcSpacer() {}
-            if (rcButton("PauseResume", "Resume", .className = "ink", .variant = RC_BTN_PRIMARY,
+            if (rcButton("pause_resume", "Resume", .className = "ink", .variant = RC_BTN_PRIMARY,
                          .leadingIcon = narrow ? NULL : rcIconPlay))
                 st->paused = false;
         }
@@ -1307,14 +1327,14 @@ static void modal_won(AppState *st, const PlView *v, const PlPalette *p) {
     const float width = narrow ? v->stageW - 64.0f : 376.0f;
     const bool lastLevel = st->selected == PL_LEVEL_COUNT - 1;
 
-    if (!rcBeginModal("WonModal", &st->wonOpen, .noBackdropDismiss = true))
+    if (!rcBeginModal("won_modal", &st->wonOpen, .noBackdropDismiss = true))
         return;
-    focus_default(st, lastLevel ? "WonReplay" : "WonNext");   /* the first stop is Courses */
+    focus_default(st, lastLevel ? "won_replay" : "won_next");   /* the first stop is Courses */
     pl_fmt(st->statBuf[0], (int)sizeof st->statBuf[0], "", (uint32_t)w->attempt, "");
     pl_fmt(st->statBuf[2], (int)sizeof st->statBuf[2], "", (uint32_t)w->jumps, "");
-    rcColumn(.gap = 12, .align = "tc", .wType = RC_PX(width)) {
+    rcColumn(.gap = 12, .align = "tc", .wType = RC_PX(width), .className = "select-none") {
         label(w->practice ? "PRACTICE DONE" : "COURSE COMPLETE", st->display, 28, p->accent);
-        rcTextC(info->name, .color = p->muted, .size = 14, .select = RC_SELECT_NONE);
+        rcTextC(info->name, .color = p->muted, .size = 14);
         /* Only what this win paid: an empty star would read as a poor rating. */
         if (!w->practice) {
             rcRow(.gap = 8, .align = "cc") {
@@ -1335,12 +1355,12 @@ static void modal_won(AppState *st, const PlView *v, const PlPalette *p) {
             }
         }
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
-            if (rcButton("WonLevels", "Courses", .leadingIcon = narrow ? NULL : rcIconList))
+            if (rcButton("won_levels", "Courses", .leadingIcon = narrow ? NULL : rcIconList))
                 go_levels(st);
-            if (rcButton("WonReplay", "Replay", .leadingIcon = narrow ? NULL : rcIconRotateCw))
+            if (rcButton("won_replay", "Replay", .leadingIcon = narrow ? NULL : rcIconRotateCw))
                 start_run(st);
             rcSpacer() {}
-            if (rcButton("WonNext", "Next", .disabled = lastLevel, .className = "ink",
+            if (rcButton("won_next", "Next", .disabled = lastLevel, .className = "ink",
                          .variant = RC_BTN_PRIMARY)) {
                 st->selected++;
                 start_run(st);
@@ -1362,9 +1382,10 @@ static void modal_won(AppState *st, const PlView *v, const PlPalette *p) {
 }
 
 static void modal_skins(AppState *st, const PlPalette *p) {
-    if (!rcBeginModal("SkinsModal", &st->skinsOpen))
+    if (!rcBeginModal("skins_modal", &st->skinsOpen))
         return;
-    rcColumn(.gap = 12, .wType = RC_PX(304)) {     /* three tiles and their two gaps */
+    rcColumn(.gap = 12, .wType = RC_PX(304),     /* three tiles and their two gaps */
+             .className = "select-none") {
         label("PICK A STYLE", st->display, 24, RC_WHITE);
         rcRow(.gap = 8, .w = "grow", .className = "flex-wrap") {
             for (int i = 0; i < PL_SKIN_COUNT; i++) {
@@ -1374,8 +1395,7 @@ static void modal_skins(AppState *st, const PlPalette *p) {
                 rcColumn(.id = SKIN_IDS[i], .gap = 4, .py = 8, .align = "tc", .wType = RC_PX(96),
                          .className = on ? "tile border-primary bg-white/12" : "tile") {
                     rcIconEmit(56.0f, rcHex(SKINS[i].body), draw_hero, &st->pose[POSE_SKIN0 + i]);
-                    rcTextC(SKINS[i].name, .color = on ? RC_WHITE : p->muted, .size = 14,
-                            .select = RC_SELECT_NONE);
+                    rcTextC(SKINS[i].name, .color = on ? RC_WHITE : p->muted, .size = 14);
                 }
                 if (rcClicked(SKIN_IDS[i])) {
                     st->skin = i;
@@ -1384,7 +1404,7 @@ static void modal_skins(AppState *st, const PlPalette *p) {
             }
         }
         rcRow(.align = "cr", .w = "grow") {
-            if (rcButton("SkinsDone", "Done", .className = "ink", .variant = RC_BTN_PRIMARY))
+            if (rcButton("skins_done", "Done", .className = "ink", .variant = RC_BTN_PRIMARY))
                 st->skinsOpen = false;
         }
     }
@@ -1396,10 +1416,10 @@ static void modal_skins(AppState *st, const PlPalette *p) {
 /* A press anywhere on the playfield is the whole game. It reads rcPressed, the
    press edge, because a jump's latency is the point and it destroys nothing. */
 static void read_play_input(AppState *st) {
-    const bool overPause = rcIsHovered("PauseBtn");
+    const bool overPause = rcIsHovered("pause_btn");
     const bool keyDown = rcKeyDown(RC_KEY_SPACE) || rcKeyDown(RC_KEY_UP) || rcKeyDown(RC_KEY_W);
 
-    if ((rcPressed("Stage") && !overPause) || rcKeyPressed(RC_KEY_SPACE)
+    if ((rcPressed("stage") && !overPause) || rcKeyPressed(RC_KEY_SPACE)
         || rcKeyPressed(RC_KEY_UP) || rcKeyPressed(RC_KEY_W)) {
         st->jumpQueued = true;
         st->jumpHeld = true;
@@ -1547,12 +1567,15 @@ void platformer_update(AppState *st, const AppCtx *ctx) {
 void platformer_layout(AppState *st, const AppCtx *ctx) {
     const PlPalette p = platformer_palette(&st->world);
     const RC_Color hero = rcHex(SKINS[st->skin].body);
-    /* A game is full-bleed: Root spends only the TOP safe band, and the Stage runs
-       under the side and bottom ones while the chrome insets itself instead. */
+    /* A game is full-bleed: root spends only the TOP safe band, and the stage runs
+       under the side and bottom ones while the chrome insets itself instead. That band
+       is all of root that shows, so root takes the title band's color and the two read
+       as one bar from the screen's top edge. */
     const RC_Insets safe = app_safe(ctx);
+    const RC_Color band = mix(p.skyTop, RC_BLACK, 0.45f);
     const float zoom = ctx->zoom > 0.0f ? ctx->zoom : 1.0f;
     const float stageW = app_view_w(ctx);
-    /* The topbar holds PL_TOPBAR_H window px under any zoom, which is 1/zoom as many
+    /* The titlebar holds PL_TOPBAR_H window px under any zoom, which is 1/zoom as many
        layout px. */
     const float stageH = app_view_h(ctx) - safe.top - (float)PL_TOPBAR_H / zoom;
     const bool live = st->screen == SCREEN_PLAY;
@@ -1561,9 +1584,14 @@ void platformer_layout(AppState *st, const AppCtx *ctx) {
     const PlScreen openedOn = st->screen;
 
     rcSetStyle(platformer_style(&p));
-    rcColumn(.id = "Root", .bg = p.skyTop, .pt = safe.top, .w = "grow", .h = "grow") {
-        topbar(st, &p, ctx->safe, stageW * zoom, hero);   /* window px: the bar is unzoomed */
-        rcBox(.id = "Stage", .w = "grow", .h = "grow",
+    /* A game's labels are not text to select: select-none on the root covers every run inside,
+       as CSS's user-select reaches a subtree. A dialog is declared outside the root, so its
+       column says it itself. */
+    rcColumn(.id = "root", .bg = band, .pt = safe.top, .w = "grow", .h = "grow",
+             .className = "select-none") {
+        /* window px: the bar is unzoomed */
+        titlebar(st, &p, ctx->safe, stageW * zoom, band, hero);
+        rcBox(.id = "stage", .w = "grow", .h = "grow",
               .gradient = { .from = p.skyTop, .to = p.skyBot, .dir = "v" }) {
             scene_haze(&v, &p);
             scene_sun(&st->world, &v, &p, live);
@@ -1585,7 +1613,7 @@ void platformer_layout(AppState *st, const AppCtx *ctx) {
                 screen_title(st, &v, &p, finger);
                 break;
             case SCREEN_LEVELS:
-                screen_levels(st, &v, &p, finger);
+                screen_levels(st, &v, &p, safe, finger);
                 break;
             case SCREEN_PLAY:
                 scene_hud(st, &v, &p, safe);
@@ -1624,7 +1652,7 @@ void platformer_bench_step(AppState *st, const AppInputSink *in, int frame) {
         in->move(in->ctx, 640.0f, 360.0f);             /* anywhere on the playfield */
         in->button(in->ctx, APP_MBTN_LEFT, true);      /* press edge -> queue a jump */
     } else if (frame == 5 || frame == 21 || frame == 41) {
-        /* The Stage reads the press edge, so this release fires nothing - and it
+        /* The stage reads the press edge, so this release fires nothing - and it
            stays exactly for that reason: dropping it would leave the left button
            held down for the rest of the run. */
         in->button(in->ctx, APP_MBTN_LEFT, false);

@@ -9,7 +9,7 @@
     The app is src/app/gallery_app.c. Its media teaching, a captioned video story through
     rcMediaOpen, is in src/app/ui_player.h.
 
-    Target: rayclay_ex21_media_library
+    Build target: rayclay_ex21_media_library
 */
 #include "app/gallery_app.h"
 
@@ -48,7 +48,7 @@ static void demo_layout(RC_App *app, void *userData) {
 
     /* The clear color shows at the edge of a live resize, and the theme can change it. */
     rcWindowSetClearColor(rcAppMainWindow(app), rcGetStyle().background);
-    if (gallery_wants_frame(st))
+    if (gallery_wants_frames(st))
         rcWindowRequestFrame(rcAppMainWindow(app));
 }
 
@@ -57,7 +57,7 @@ int main(void) {
 
     /* Sizes are written where they are used. This one entry sets font slot 0's own size,
        which is what a .tooltip and a text field draw at. */
-    static const float base_size[1] = { 13.0f };
+    static const float sizes[] = { 13.0f };
 
     /* The GLFW host and Linux answer before the window opens, so its first clear is already
        the user's scheme; where the answer comes later, the first layout sets it. */
@@ -68,7 +68,7 @@ int main(void) {
         .height              = 720,
         .title               = "Photos",
         .clearColor          = rcGetStyle().background,
-        .fontSizes           = base_size,
+        .fontSizes           = sizes,
         .fontCount           = 1,
         .startLayoutElements = 4096,
         .frame               = RC_WINDOW_FRAME_NONE,
@@ -76,6 +76,7 @@ int main(void) {
         .layoutCallback      = demo_layout,
         .userData            = &state,
         .titlebar            = { .height = GALLERY_BAND_H }, /* the toolbar is the titlebar */
+        .minWidth            = 384,       /* the narrowest window that toolbar fits */
     };
     return rcRunApp(&opts);
 }

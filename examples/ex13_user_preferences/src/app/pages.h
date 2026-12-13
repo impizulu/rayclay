@@ -93,9 +93,8 @@ static inline void page_general(RC_App *app, AppState *st) {
         pane_row() {
             rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
                 rcText(rcFormat(rcAppArena(app), "Version %s", RUNNING_VERSION), .color = s.text,
-                       .size = T_NAME, .select = RC_SELECT_NONE);
-                rcText(update_status(app, up), .color = update_status_color(up), .size = T_HINT,
-                       .select = RC_SELECT_NONE);
+                       .size = T_NAME);
+                rcText(update_status(app, up), .color = update_status_color(up), .size = T_HINT);
             }
             update_button(app, up);
         }
@@ -121,9 +120,11 @@ static inline void page_general(RC_App *app, AppState *st) {
     pane_card() {
         pane_row() {
             rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
-                rcTextL("Settings file", .color = s.text, .size = T_NAME, .select = RC_SELECT_NONE);
+                rcTextL("Settings file", .color = s.text, .size = T_NAME);
+                /* The path is text a person copies: no box holds it alone, so the run says
+                   select-text itself. */
                 rcTextC(path_shown(app, st->settingsPath), .color = s.textMuted, .size = T_HINT,
-                        .wordBreak = "b");
+                        .select = RC_SELECT_TEXT, .wordBreak = "b");
             }
             if (rcButton("copy_path", st->copiedPath ? "Copied" : "Copy path",
                          .disabled = !st->settingsPath[0], .className = control_class())) {
@@ -142,10 +143,10 @@ static inline void page_general(RC_App *app, AppState *st) {
 /* A live sample of a note. A fixed height, as the page must not shift under a slider that
    changes the text in it; what does not fit fades out at the foot, above the border. The fade
    is a float at z 2, under a combo's list; in the dialog the library counts that z from the
-   panel up. */
+   panel up. The sample is select-text, as the note is in its tab. */
 static inline void page_preview(RC_App *app, AppState *st) {
     rcColumn(.p = 16, .overflow = "hidden", .w = "grow", .hType = RC_PX(224.0f),
-             .className = "card bg-background border") {
+             .className = "card bg-background border select-text") {
         note_view(app, st, &NOTES[1], false, 4);
         rcBox(.px = 16, .w = "grow", .hType = RC_PX(32.0f),
               .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_LEFT,
@@ -237,7 +238,7 @@ static inline char lower(char c) {
     return c >= 'A' && c <= 'Z' ? (char)(c - 'A' + 'a') : c;
 }
 
-static inline bool contains_nocase(const char *text, const char *needle) {
+static inline bool contains(const char *text, const char *needle) {
     if (!needle[0]) return true;
     for (; *text; text++) {
         const char *t = text, *n = needle;
@@ -252,11 +253,11 @@ static inline void hotkey_pill(RC_App *app, Chord chord) {
     RC_Style s = rcGetStyle();
 
     if (chord.key == RC_KEY_NONE) {
-        rcTextL("Blank", .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+        rcTextL("Blank", .color = s.textMuted, .size = T_HINT);
     } else {
         rcBox(.px = 8, .py = 4, .className = "item bg-surface-alt border") {
             rcText(chord_text(rcAppArena(app), chord), .className = "text-nowrap", .color = s.text,
-                   .size = T_CHIP, .select = RC_SELECT_NONE);
+                   .size = T_CHIP);
         }
     }
 }
@@ -331,16 +332,17 @@ static inline void page_hotkeys(RC_App *app, AppState *st) {
             settings_defaults_hotkeys(&st->set);
     }
     if (rcPointerIsCoarse())
-        rcTextL("Hotkeys work with a hardware keyboard.", .color = s.textMuted, .size = T_HINT);
+        rcTextL("Hotkeys work with a hardware keyboard.", .color = s.textMuted, .size = T_HINT,
+                .select = RC_SELECT_TEXT);
     pane_card() {
         for (i = 0; i < CMD_COUNT; i++) {
-            if (!contains_nocase(COMMANDS[i].name, st->filter)) continue;
+            if (!contains(COMMANDS[i].name, st->filter)) continue;
             if (i == CMD_READABLE && !line_width_applies()) continue;
             if (shown++) pane_rule();
             hotkey_row(app, st, i);
         }
         if (!shown) {
-            rcColumn(.gap = 12, .py = 32, .align = "cc", .w = "grow") {
+            rcColumn(.gap = 12, .py = 32, .align = "cc", .w = "grow", .className = "select-text") {
                 rcText(rcFormat(rcAppArena(app), "No command matches \"%s\".", st->filter),
                        .color = s.textMuted, .size = T_BODY);
                 if (rcButton("hotkeys_unfilter", "Clear filter", .className = control_class()))
@@ -400,7 +402,7 @@ static inline void page_account(RC_App *app, AppState *st) {
     pane_card() {
         rcRow(.gap = 16, .px = 8, .py = 12, .align = "cl", .w = "grow") {
             profile_avatar(app, set->name, 56.0f, T_TITLE);
-            rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
+            rcColumn(.gap = 2, .w = "grow", .className = "items-stretch select-text") {
                 rcTextC(set->name[0] ? set->name : "No name yet",
                         .font = rcFontSemibold((float)T_TITLE), .color = s.text);
                 rcTextC(set->email[0] ? set->email : "No email yet", .color = s.textMuted,
@@ -436,8 +438,7 @@ static inline void page_account(RC_App *app, AppState *st) {
             rcTextArea("acct_bio", set->bio, BIO_CAP, .placeholder = "A line or two about you",
                        .rows = 3);
             rcText(rcFormat(rcAppArena(app), "%d of %d characters", bio, BIO_MAX),
-                   .color = bio > BIO_MAX ? s.danger : s.textMuted, .size = T_HINT,
-                   .select = RC_SELECT_NONE);
+                   .color = bio > BIO_MAX ? s.danger : s.textMuted, .size = T_HINT);
         }
     }
 }
@@ -448,17 +449,17 @@ static inline void page_plugins(RC_App *app, AppState *st) {
     int       on  = set->dailyNotes + set->outline + set->randomNote + set->readingTime +
                     set->wordCount;
     /* A plugin that adds to a part of the window that is turned off says what to turn on. */
-    const char *no_ribbon = "Turn on Show ribbon, under Appearance, to see its button.";
-    const char *no_bar    = "Turn on Show status bar, under Appearance, to see its count.";
+    const char *noRibbon = "Turn on Show ribbon, under Appearance, to see its button.";
+    const char *noBar    = "Turn on Show status bar, under Appearance, to see its count.";
 
     rcBox(.pl = 16, .w = "grow") {
         rcText(rcFormat(rcAppArena(app), "%d of 5 enabled", on), .color = s.textMuted,
-               .size = T_HINT, .select = RC_SELECT_NONE);
+               .size = T_HINT);
     }
     pane_card() {
         pane_toggle(app, "plugin_daily", "Daily notes",
                     set->ribbon ? "A ribbon button that opens the newest note in Journal."
-                                : no_ribbon, &set->dailyNotes);
+                                : noRibbon, &set->dailyNotes);
         pane_rule();
         pane_toggle(app, "plugin_outline", "Outline",
                     "List a note's headings, and jump to one with a click.",
@@ -466,15 +467,15 @@ static inline void page_plugins(RC_App *app, AppState *st) {
         pane_rule();
         pane_toggle(app, "plugin_random", "Random note",
                     set->ribbon ? "A ribbon button that opens any note you do not have up."
-                                : no_ribbon, &set->randomNote);
+                                : noRibbon, &set->randomNote);
         pane_rule();
         pane_toggle(app, "plugin_time", "Reading time",
                     set->statusBar ? "Estimate minutes to read in the status bar, at 200 words "
-                                     "a minute." : no_bar, &set->readingTime);
+                                     "a minute." : noBar, &set->readingTime);
         pane_rule();
         pane_toggle(app, "plugin_words", "Word count",
                     set->statusBar ? "Count a note's words and characters in the status bar."
-                                   : no_bar, &set->wordCount);
+                                   : noBar, &set->wordCount);
     }
 }
 
@@ -484,9 +485,9 @@ static inline void update_field(const char *name, RC_String value) {
 
     rcRow(.gap = 12, .py = 4, .align = "tl", .w = "grow") {
         rcBox(.wType = RC_PX(84.0f)) {
-            rcTextC(name, .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+            rcTextC(name, .color = s.textMuted, .size = T_HINT);
         }
-        rcBox(.w = "grow", .className = "items-stretch") {
+        rcBox(.w = "grow", .className = "items-stretch select-text") {
             rcText(value, .color = s.text, .size = T_HINT, .wordBreak = "b");
         }
     }
@@ -526,7 +527,7 @@ static inline void developer_options(RC_App *app, AppState *st) {
     pane_select("update_knob", "Simulate", "Ask serve.py for each state on purpose.", &up->knob,
                 KNOB_LABEL, KNOB_COUNT);
     pane_rule();
-    rcColumn(.gap = 8, .px = 8, .py = 12, .w = "grow", .className = "items-stretch") {
+    rcColumn(.gap = 8, .px = 8, .py = 12, .w = "grow", .className = "items-stretch select-text") {
         rcTextL("python3 examples/ex13_user_preferences/serve.py --build <this program>",
                 .color = s.textMuted, .size = T_HINT, .wordBreak = "b");
         rcTextC(up->keyed ? "Signed: the manifest must verify under the key and name " APP_ID "."
@@ -548,7 +549,7 @@ static inline void page_about(RC_App *app, AppState *st) {
         pane_row_stacking(pane_is_narrow()) {
             rcRow(.gap = 16, .align = "cl", .w = "grow") {
                 rcIconRayClayLogo(48.0f);
-                rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
+                rcColumn(.gap = 2, .w = "grow", .className = "items-stretch select-text") {
                     rcTextL("RayClay Preferences", .font = rcFontSemibold((float)T_HEAD),
                             .color = s.text);
                     rcText(rcFormat(rcAppArena(app), "Version %s", RUNNING_VERSION),

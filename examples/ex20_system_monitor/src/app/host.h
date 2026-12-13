@@ -112,7 +112,7 @@ static inline float sysmon_drift(SysHost *h, float cur, float target, float k, f
     return v;
 }
 
-/* A triangle wave in [0,1], @p period samples crest to crest. */
+/* A triangle wave in [0,1], `period` samples crest to crest. */
 static inline float sysmon_wave(uint32_t tick, uint32_t period) {
     float phase = (float)(tick % period) / (float)period;
 
@@ -198,7 +198,7 @@ static inline void sysmon_host_init(SysHost *h, const SysProfile *profile, uint3
     rcArenaFree(&text);
 }
 
-/* Advance the model by one sample, taken @p seconds after the one before. Every figure
+/* Advance the model by one sample, taken `seconds` after the one before. Every figure
    but the uptime moves one step per sample, on the cadence the caller owns; the uptime
    adds the seconds, so it keeps true time at any refresh and across a manual refresh. */
 static inline void sysmon_host_sample(SysHost *h, double seconds) {

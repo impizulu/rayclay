@@ -96,15 +96,15 @@ static inline const char *control_class() { return by_pointer("h-8", "h-11"); }
 /* The looks that repeat, named once at start-up, as Tailwind's @apply names them (main.cpp).
    A glass control sits on a board's gradient: a translucent white fill, lighter under the
    pointer and lighter again while it is pressed. Held on, it keeps the pressed fill. */
-static inline void define_classes() {
+static inline void app_classes() {
     rcDefineClass("glass", "px-2 icon-4 text-white font-semibold "
                            "bg-white/15 hover:bg-white/25 active:bg-white/35");
     rcDefineClass("glass-on", "glass bg-white/35");
     /* A picked row's fill: the open board in the switcher, the request shown in the log. */
     rcDefineClass("row-picked", "bg-[#e9f2ff]");
+    /* A list's gray lane: the theme's surface-alt is PAL.lane (main.cpp). */
+    rcDefineClass("lane", "bg-surface-alt pt-1 pb-2 rounded-xl");
 }
-
-static inline float px(float value) { return static_cast<float>(static_cast<uint16_t>(value)); }
 
 static inline const char *card_id(RC_App *app, int id) {
     return rcFormat(rcAppArena(app), "card%d", id).chars;
@@ -112,20 +112,21 @@ static inline const char *card_id(RC_App *app, int id) {
 
 /* ---- Small parts ---- */
 
-/* The app's chrome text: one line, and not selectable, as a button's label is not. */
+/* The app's chrome text: one line. */
 static inline void small_text(const char *text, RC_Color color = PAL.muted) {
-    rcTextC(text, .color = color, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
+    rcTextC(text, .color = color, .size = 12, .wrap = "n");
 }
 
 static inline void strong_text(const char *text, float size = 14.0f, RC_Color color = PAL.ink) {
-    rcTextC(text, .font = rcFontSemibold(size), .color = color, .wrap = "n",
-            .select = RC_SELECT_NONE);
+    rcTextC(text, .font = rcFontSemibold(size), .color = color, .wrap = "n");
 }
 
 static inline void section_label(const char *text) { strong_text(text, 12.0f, PAL.muted); }
 
-static inline void rule() {
-    rcBox(.bg = PAL.line, .w = "grow", .h = "1px") {}
+/* A rule is a border, never a 1 px fill: a border is one thickness on every screen, where a
+   fill lands on two or three device pixels of a phone by its position. */
+static inline void hairline() {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
 
 /* A round face with initials. `ring` marks a member a filter has picked. */
@@ -248,12 +249,13 @@ static inline void badge(RC_IconCallback icon, const char *text) {
    touch-action: none, so the drag reads rcPointer as a mouse's does. The copy under the
    finger draws it with no id and claims nothing, letting the pointer through to the tab or
    list below, as the lifted card around it does. It floats on the strips' line, so its
-   44 px target leaves the card at its desktop height; its muted dots defer to the title. */
+   44 px target leaves the card at its desktop height; its muted dots defer to the title. The
+   offset centers it 24 px in from the card's edge, over the 24 px faces at the card's foot. */
 static inline void card_grip(const char *id) {
     rcColumn(.id = id, .gap = 3, .align = "cc",
              .captureTouch = id ? RC_TOUCH_AXIS_BOTH : RC_TouchAxis{}, .w = "44px", .h = "44px",
              .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_CENTER_RIGHT,
-                           .element = RC_ANCHOR_CENTER_RIGHT, .offset = { 8.0f, 0.0f },
+                           .element = RC_ANCHOR_CENTER_RIGHT, .offset = { 10.0f, 0.0f },
                            .capture = id ? RC_CAPTURE_DEFAULT : RC_CAPTURE_PASSTHROUGH }) {
         for (int r = 0; r < 3; r++) {
             rcRow(.gap = 3) {
@@ -268,8 +270,7 @@ static inline const char *grip_id(RC_App *app, const Card &c) {
     return rcFormat(rcAppArena(app), "grip%d", c.id).chars;
 }
 
-/* What every card shows, in its list or under the pointer. A card's text is never
-   selectable, because a press on it starts a drag. */
+/* What every card shows, in its list or under the pointer. */
 static inline void card_body(AppState &st, RC_App *app, const Board &b, const Card &c, bool live) {
     RC_Arena *mem = rcAppArena(app);
     const int items = static_cast<int>(c.checklist.size());
@@ -316,8 +317,7 @@ static inline void card_body(AppState &st, RC_App *app, const Board &b, const Ca
         /* What a user typed keeps its words whole, and a pasted URL still has to fit a narrow
            card: .wordBreak "a" is CSS's overflow-wrap: anywhere, which splits only a word too
            long for a line of its own. */
-        rcTextC(c.title.c_str(), .color = PAL.ink, .size = 14, .select = RC_SELECT_NONE,
-                .wordBreak = "a");
+        rcTextC(c.title.c_str(), .color = PAL.ink, .size = 14, .wordBreak = "a");
         if (badges) {
             /* The faces wrap under the badges when both do not fit, as on Trello. */
             rcRow(.gap = 8, .pt = 4, .align = "cl", .w = "grow", .className = "flex-wrap") {
@@ -643,7 +643,7 @@ static inline void drag_float(AppState &st, RC_App *app) {
     const RC_Vec2   at   = { d.at.x - grow, d.at.y - grow - 4.0f * d.lift };
     const RC_Shadow deep = { rcWithAlpha(PAL.shade, 0.251f + 0.102f * d.lift), 0.0f,
                              1.0f + 8.0f * d.lift, 2.0f + 22.0f * d.lift, 0.0f };
-    rcBox(.bg = RC_WHITE, .p = px(grow + 0.5f), .borderRadius = "all-lg",
+    rcBox(.bg = RC_WHITE, .p = grow, .borderRadius = "all-lg",
           .wType = RC_PX(d.width + 2.0f * grow), .shadow = deep,
           .floating = { .to = RC_ATTACH_ROOT, .offset = at, .zIndex = 2000,
                         .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_NONE }) {
@@ -674,7 +674,7 @@ static inline void card_composer(AppState &st, const List &l) {
                     .placeholder = "Enter a title", .clearButton = true);
         rcRow(.gap = 4, .align = "cl", .w = "grow") {
             const bool enter = rcKeyPressedOn("composer", RC_KEY_ENTER);
-            if ((rcButton("composer-add", "Add card", .className = control_class(),
+            if ((rcButton("composer_add", "Add card", .className = control_class(),
                           .variant = RC_BTN_PRIMARY) || enter)
                 && st.composer[0]) {
                 Card c;
@@ -685,7 +685,7 @@ static inline void card_composer(AppState &st, const List &l) {
                 st.composer[0] = '\0';
                 rcSetFocus("composer");
             }
-            if (icon_button("composer-x", rcIconX, "Close", true))
+            if (icon_button("composer_x", rcIconX, "Close", true))
                 close_composer(st);
         }
     }
@@ -696,7 +696,8 @@ static inline void card_composer(AppState &st, const List &l) {
 }
 
 static inline void begin_rename(AppState &st, const List &l) {
-    st.renamingList = l.id;
+    st.renamingList  = l.id;
+    st.renameFocused = false;
     rcStrCopy(st.rename, l.title.c_str(), sizeof st.rename);
     rcSetFocus("rename");
 }
@@ -781,11 +782,13 @@ static inline void list_menu(AppState &st, const List &l, int index, const char 
 }
 
 /* The inline rename. The frame that asks focuses the field only at its end, so a blur counts
-   once the field has a box; its x keeps the focus where it was, so it is no blur. Esc walks
-   away with no change. */
+   once the field has held the focus; its x keeps the focus where it was, so it is no blur.
+   Esc walks away with no change. */
 static inline void rename_finish(AppState &st, const List &l) {
-    const bool away = !rcIsFocused("rename") && rcGetElementBox("rename").width > 0.0f;
-    const bool done = rcKeyPressedOn("rename", RC_KEY_ENTER) || away;
+    const bool focused = rcIsFocused("rename");
+    const bool away    = st.renameFocused && !focused;
+    const bool done    = rcKeyPressedOn("rename", RC_KEY_ENTER) || away;
+    st.renameFocused = st.renameFocused || focused;
     if (rcKeyPressedOn("rename", RC_KEY_ESCAPE)) {
         st.renamingList = 0;
     } else if (done) {
@@ -827,8 +830,7 @@ static inline void list_header(AppState &st, RC_App *app, const List &l, int ind
             rename_finish(st, l);
         } else {
             rcBox(.id = titleId, .focusable = true, .overflow = "hidden", .w = "grow") {
-                rcTextC(l.title.c_str(), .font = rcFontSemibold(14), .color = PAL.ink, .wrap = "e",
-                        .select = RC_SELECT_NONE);
+                rcTextC(l.title.c_str(), .font = rcFontSemibold(14), .color = PAL.ink, .wrap = "e");
             }
             if (rcClicked(titleId))
                 begin_rename(st, l);
@@ -862,7 +864,7 @@ static inline void list_cards(AppState &st, RC_App *app, const List &l, bool dra
         drop_slot("dropgap", d.gap.height);
 }
 
-static inline void list_column(AppState &st, RC_App *app, const List &l, int index, float width) {
+static inline void list_column(AppState &st, RC_App *app, const List &l, int index, bool tabbed) {
     const Board &b = st.board();
     const Drag  &d = st.drag;
     RC_Arena *mem = rcAppArena(app);
@@ -883,11 +885,9 @@ static inline void list_column(AppState &st, RC_App *app, const List &l, int ind
        lane, as a browser's does, so it never covers a card's edge. */
     /* A list fits its cards and stops at the board's height, where the scroll column in it
        gives way: a scroller compresses first. */
-    rcColumn(.id = listId, .bg = PAL.lane, .pt = 4, .pb = 8, .borderRadius = "all-xl",
-             .wType = width > 0.0f ? RC_PX(width) : RC_GROW) {
-        list_header(st, app, l, index, width <= 0.0f);
-        rcColumn(.id = laneId, .pt = 4, .pl = 8, .pr = px(8.0f), .scroll = "v",
-                 .w = "grow") {
+    rcColumn(.id = listId, .w = "grow", .className = "lane") {
+        list_header(st, app, l, index, tabbed);
+        rcColumn(.id = laneId, .pt = 4, .pl = 8, .pr = 8, .scroll = "v", .w = "grow") {
             list_cards(st, app, l, dragging);
             if (count == 0 && !dragging && st.composerList != l.id) {
                 rcBox(.px = 4, .py = 8, .w = "grow") {
@@ -916,31 +916,34 @@ static inline void list_column(AppState &st, RC_App *app, const List &l, int ind
 
 /* The last column of a board: a translucent button that turns into a small form. The button
    is a row of the app's own, a column wide with its label at the left; .focusable makes it a
-   Tab stop that Enter and Space click, as they do an rcButton. */
+   Tab stop that Enter and Space click, as they do an rcButton. It starts level with the lists,
+   and its height puts its label on their titles' line: a list's head is centered 8 px (the
+   list's 4 and the head's 4) plus half a control under the list's top, for a mouse and for a
+   finger. */
 static inline void add_list_column(AppState &st) {
     Board &b = st.board();
     if (!st.addingList) {
-        rcRow(.id = "add-list", .focusable = true, .gap = 8, .px = 12, .align = "cl",
-              .borderRadius = "all-xl", .h = "44px", .wType = RC_PX(ADD_LIST_W),
+        rcRow(.id = "add_list", .focusable = true, .gap = 8, .px = 12, .align = "cl",
+              .borderRadius = "all-xl", .wType = RC_PX(ADD_LIST_W),
+              .hType = RC_PX(control_h() + 16.0f),
               .className = "bg-white/22 hover:bg-white/31 active:bg-white/40") {
             rcIconPlus(16.0f, RC_WHITE);
             strong_text("Add another list", 14.0f, RC_WHITE);
         }
-        if (rcClicked("add-list")) {
+        if (rcClicked("add_list")) {
             st.addingList = true;
-            st.revealFrames = 3;
+            st.revealForm = true;
             st.newList[0] = '\0';
-            rcSetFocus("new-list");
+            rcSetFocus("new_list");
         }
         return;
     }
-    rcColumn(.id = "new-list-form", .bg = PAL.lane, .gap = 8, .p = 8, .borderRadius = "all-xl",
-             .wType = RC_PX(256)) {
-        rcTextInput("new-list", st.newList, sizeof st.newList, .className = control_class(),
+    rcColumn(.bg = PAL.lane, .gap = 8, .p = 8, .borderRadius = "all-xl", .wType = RC_PX(256)) {
+        rcTextInput("new_list", st.newList, sizeof st.newList, .className = control_class(),
                     .placeholder = "Enter list name", .clearButton = true);
         rcRow(.gap = 4, .align = "cl") {
-            const bool enter = rcKeyPressedOn("new-list", RC_KEY_ENTER);
-            if ((rcButton("new-list-add", "Add list", .className = control_class(),
+            const bool enter = rcKeyPressedOn("new_list", RC_KEY_ENTER);
+            if ((rcButton("new_list_add", "Add list", .className = control_class(),
                           .variant = RC_BTN_PRIMARY) || enter)
                 && st.newList[0]) {
                 List l;
@@ -948,13 +951,13 @@ static inline void add_list_column(AppState &st) {
                 l.pos   = b.lists.empty() ? 1024.0 : b.lists.back().pos + 1024.0;
                 put_list(st, std::move(l));
                 st.newList[0] = '\0';
-                rcSetFocus("new-list");
+                rcSetFocus("new_list");
             }
-            if (icon_button("new-list-x", rcIconX, "Close", true))
+            if (icon_button("new_list_x", rcIconX, "Close", true))
                 st.addingList = false;
         }
     }
-    if ((rcKeyPressed(RC_KEY_ESCAPE) || rcKeyPressedOn("new-list", RC_KEY_ESCAPE))
+    if ((rcKeyPressed(RC_KEY_ESCAPE) || rcKeyPressedOn("new_list", RC_KEY_ESCAPE))
         && !rcIsModalOpen())
         st.addingList = false;
 }
@@ -966,7 +969,7 @@ static inline void list_tabs(AppState &st, RC_App *app, const RC_Viewport &view)
     const Board &b = st.board();
     RC_Arena *mem = rcAppArena(app);
     rcRow(.id = "tabs", .bg = rcWithAlpha(RC_BLACK, 0.157f), .gap = 4,
-          .pl = px(12.0f + view.safe.left), .pr = px(12.0f + view.safe.right), .py = 8,
+          .pl = 12.0f + view.safe.left, .pr = 12.0f + view.safe.right, .py = 8,
           .align = "cl", .scroll = "h", .w = "grow") {
         for (size_t i = 0; i < b.lists.size(); i++) {
             const List &l  = b.lists[i];
@@ -983,17 +986,24 @@ static inline void list_tabs(AppState &st, RC_App *app, const RC_Viewport &view)
                 strong_text(l.title.c_str(), 14.0f, on ? PAL.ink : RC_WHITE);
                 small_text(list_count(st, app, l), on ? PAL.muted : RC_WHITE);
             }
+            /* A tab picked while half out of the strip comes whole into view. */
             if (unfocus_on_pointer(rcClicked(id))
-                || (st.drag.phase == Drag::LIFTED && rcIsHovered(id)))
+                || (st.drag.phase == Drag::LIFTED && rcIsHovered(id))) {
                 st.tabList = l.id;
+                rcScrollIntoView("tabs", id, RC_SCROLL_NEAREST);
+            }
         }
-        if (glass_button("add-list", "Add another list", rcIconPlus, "Add another list")) {
+        if (glass_button("add_list", "Add another list", rcIconPlus, "Add another list")) {
             st.addingList = !st.addingList;
             st.newList[0] = '\0';
-            rcSetFocus("new-list");
+            rcSetFocus("new_list");
         }
     }
-    rcScrollbar("tabs", .className = by_pointer("bg-black/20 accent-white/50", ""));
+    /* A quiet bar: no track, and a thumb only under the pointer or held, so the strip under
+       the tabs does not read as a progress bar. The cut-off last tab says there is more. */
+    rcScrollbar("tabs", .className = by_pointer("bg-transparent accent-transparent "
+                                                "hover:accent-white/30 active:accent-white/50",
+                                                ""));
 }
 
 /* A press on the bare background drags the whole board sideways, as on Trello. */
@@ -1002,7 +1012,7 @@ static inline void board_pan(AppState &st) {
     const RC_Vec2 p = st.panning || rcPointerPressed(RC_POINTER_LEFT) ? rcPointer() : RC_Vec2{};
     /* The strip along the bottom belongs to the scrollbar's thumb. */
     if (rcPointerPressed(RC_POINTER_LEFT) && rcIsHovered("board") && !st.hoveredList
-        && !rcIsHovered("add-list") && !rcIsHovered("new-list-form")
+        && !rcIsHovered("add_list") && !rcIsHovered("new_list_form")
         && st.drag.phase == Drag::NONE && p.y < board.y + board.height - 16.0f) {
         st.panning = true;
         st.panFrom = p.x;
@@ -1020,62 +1030,54 @@ static inline void board_pan(AppState &st) {
 
 static inline void board_area(AppState &st, RC_App *app, const RC_Viewport &view) {
     Board &b = st.board();
-    const float bottom = px(12.0f + view.safe.bottom);
-    const float left   = px(12.0f + view.safe.left);
-    const float right  = px(12.0f + view.safe.right);
+    const float bottom = 12.0f + view.safe.bottom;
 
     if (one_lane(view)) {
         if (!find_list(b, st.tabList))
             st.tabList = b.lists.empty() ? 0 : b.lists.front().id;
         list_tabs(st, app, view);
-        rcColumn(.id = "board", .gap = 8, .pt = 8, .pb = bottom, .pl = left, .pr = right,
-                 .w = "grow", .h = "grow") {
+        rcColumn(.id = "board", .gap = 8, .pt = 8, .pb = bottom, .pl = 12.0f + view.safe.left,
+                 .pr = 12.0f + view.safe.right, .w = "grow", .h = "grow") {
             if (st.addingList)
                 add_list_column(st);
             for (size_t i = 0; i < b.lists.size(); i++)
                 if (b.lists[i].id == st.tabList)
-                    list_column(st, app, b.lists[i], static_cast<int>(i), 0.0f);
+                    list_column(st, app, b.lists[i], static_cast<int>(i), true);
         }
         return;
     }
-    /* All lists one width, as on Trello. It shares the window out so the last column lands on
-       the right edge, within bounds: past them the board scrolls, or simply ends. */
-    const float count = static_cast<float>(b.lists.size());
-    const float room  = view.width - left - right - ADD_LIST_W - 8.0f * count;
-    const float share = count > 0.0f ? room / count : room;
-    const float width = share < 256.0f ? 256.0f : share > 320.0f ? 320.0f : share;
+    /* The form at the far end comes into view when it opens and when a list lands before it.
+       Asked for on the frame that declares what changed: rcScrollIntoView moves the board
+       when that frame's layout ends. Its target is the box around the form, whose padding
+       keeps 12 px clear past it. */
+    if (st.addingList && (st.revealForm || b.lists.size() != st.listsShown))
+        rcScrollIntoView("board", "new_list_form", RC_SCROLL_END);
+    st.revealForm = false;
+    st.listsShown = b.lists.size();
     /* A board that scrolls x clips y as well, as CSS's does, and a list in it would keep its
        cards' whole height past the board's foot. A column the board's height around each list
        holds it there, as the one-lane board holds its list. A scroller's padding scrolls with
        its content, so the safe area stays outside the board: on a phone on its side the lists
-       stop at the camera cutout, as the bars above do, and never slide under it. */
-    rcRow(.pl = px(view.safe.left), .pr = px(view.safe.right), .w = "grow", .h = "grow") {
-        rcRow(.id = "board", .gap = 8, .pt = 12, .pb = bottom, .pl = 12, .pr = 12, .align = "tl",
+       stop at the camera cutout, as the bars above do, and never slide under it.
+       ALL LISTS ONE WIDTH, as on Trello: those columns grow alike, so they share the window
+       out and the last one lands on the right edge, within bounds: past them the board
+       scrolls, or simply ends. */
+    rcRow(.pl = view.safe.left, .pr = view.safe.right, .w = "grow", .h = "grow") {
+        rcRow(.id = "board", .gap = 8, .pt = 12, .pb = bottom, .pl = 12, .align = "tl",
               .scroll = "h", .w = "grow", .h = "grow") {
             for (size_t i = 0; i < b.lists.size(); i++) {
-                rcColumn(.h = "grow") {
-                    list_column(st, app, b.lists[i], static_cast<int>(i), width);
+                rcColumn(.w = "grow", .h = "grow", .wMin = RC_VAL(256), .wMax = RC_VAL(320)) {
+                    list_column(st, app, b.lists[i], static_cast<int>(i), false);
                 }
             }
-            add_list_column(st);
+            /* Named only around the open form: the button inside keeps the one name the
+               one-lane arm's has, and the wide board shows no name a phone held upright lacks. */
+            rcBox(.id = st.addingList ? "new_list_form" : nullptr, .pr = 12) {
+                add_list_column(st);
+            }
         }
     }
     board_pan(st);
-    /* The form at the far end comes into view when it opens and when a list lands before it.
-       A box and a scroll range are the last layout's, so this looks again for a few frames,
-       until they have caught up with what was just declared. */
-    if (st.addingList && b.lists.size() != st.listsShown)
-        st.revealFrames = 3;
-    st.listsShown = b.lists.size();
-    if (st.revealFrames > 0) {
-        st.revealFrames--;
-        const RC_Box form = rcGetElementBox("new-list-form");
-        const RC_Box area = rcGetElementBox("board");
-        const float  past = form.x + form.width + 12.0f - area.x - area.width;
-        if (form.found && area.found && past > 0.0f)
-            rcScrollBy("board", past, 0.0f);
-        rcWindowRequestFrame(rcAppMainWindow(app));
-    }
     rcScrollbar("board", .className = by_pointer("bg-black/20 accent-white/60", ""));
 }
 
@@ -1089,7 +1091,7 @@ static inline void close_switcher(AppState &st) {
 static inline void switcher_row(AppState &st, RC_App *app, size_t index) {
     RC_Arena *mem = rcAppArena(app);
     const Board &row = st.boards[index];
-    const char *id   = rcFormat(mem, "board-row%d", static_cast<int>(index)).chars;
+    const char *id   = rcFormat(mem, "board_row%d", static_cast<int>(index)).chars;
     const bool  on   = static_cast<int>(index) == st.current;
 
     /* The open board keeps its fill under the pointer: its class names no hover. */
@@ -1098,8 +1100,7 @@ static inline void switcher_row(AppState &st, RC_App *app, size_t index) {
           .className = on ? "row-picked" : "hover:bg-surface-alt") {
         board_thumb(row, 40.0f, 32.0f);
         rcColumn(.overflow = "hidden", .w = "grow") {
-            rcTextC(row.name.c_str(), .font = rcFontSemibold(14), .color = PAL.ink, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(row.name.c_str(), .font = rcFontSemibold(14), .color = PAL.ink, .wrap = "e");
             small_text(rcFormat(mem, "%d lists, %d cards", static_cast<int>(row.lists.size()),
                                 static_cast<int>(row.cards.size())).chars);
         }
@@ -1114,25 +1115,25 @@ static inline void switcher_row(AppState &st, RC_App *app, size_t index) {
 
 /* A panel of our own, because a row here holds a thumbnail, two lines of text and a star, and
    an rcMenuItem holds one label. It closes the way a menu does. */
-static inline void board_switcher(AppState &st, RC_App *app, float nameMax, bool tight) {
+static inline void board_switcher(AppState &st, RC_App *app, bool tight) {
     Board &b = st.board();
 
     /* A row of the app's own: a thumbnail and a name that ellipsizes are more than an
        rcButton's icon and label hold. .focusable makes it a Tab stop that Enter and Space
-       click. min-w-0, as on the web: the bar shrinks this button and its name ellipsizes. A
-       tight bar keeps the name alone, as a phone app's header is its screen's title. */
-    rcRow(.id = "switcher-button", .focusable = true, .gap = 8, .px = 8, .align = "cl",
+       click. min-w-0 on it and on the box around its name, as on the web: the bar shrinks
+       this button and its name ellipsizes. A tight bar keeps the name alone, as a phone app's
+       header is its screen's title. */
+    rcRow(.id = "switcher_button", .focusable = true, .gap = 8, .px = 8, .align = "cl",
           .borderRadius = "all-md", .hType = RC_PX(control_h()),
           .className = st.switcherOpen ? "min-w-0 bg-white/25"
                                        : "min-w-0 hover:bg-white/19 active:bg-white/25") {
         if (!tight) board_thumb(b, 24.0f, 16.0f);
-        rcBox(.overflow = "hidden", .wMax = RC_VAL(nameMax)) {
-            rcTextC(b.name.c_str(), .font = rcFontSemibold(16), .color = RC_WHITE, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+        rcBox(.overflow = "hidden", .wMax = RC_VAL(320), .className = "min-w-0") {
+            rcTextC(b.name.c_str(), .font = rcFontSemibold(16), .color = RC_WHITE, .wrap = "e");
         }
         if (!tight) rcIconChevronDown(16.0f, RC_WHITE);
     }
-    if (unfocus_on_pointer(rcClicked("switcher-button"))) {
+    if (unfocus_on_pointer(rcClicked("switcher_button"))) {
         st.switcherOpen = !st.switcherOpen;
         st.creatingBoard = false;
     }
@@ -1141,7 +1142,7 @@ static inline void board_switcher(AppState &st, RC_App *app, float nameMax, bool
 
     rcColumn(.id = "switcher", .bg = RC_WHITE, .gap = 4, .p = 8, .borderRadius = "all-lg",
              .w = "288px", .shadow = POPUP_SHADOW,
-             .floating = { .to = RC_ATTACH_ELEMENT, .toId = "switcher-button",
+             .floating = { .to = RC_ATTACH_ELEMENT, .toId = "switcher_button",
                            .parent = RC_ANCHOR_BOTTOM_LEFT, .element = RC_ANCHOR_TOP_LEFT,
                            .offset = { 0.0f, 4.0f }, .zIndex = 1000, .clip = RC_CLIP_NONE }) {
         rcBox(.pt = 4, .pb = 4, .px = 8) {
@@ -1149,14 +1150,14 @@ static inline void board_switcher(AppState &st, RC_App *app, float nameMax, bool
         }
         for (size_t i = 0; i < st.boards.size(); i++)
             switcher_row(st, app, i);
-        rule();
+        hairline();
         if (st.creatingBoard) {
             rcColumn(.gap = 8, .p = 8, .w = "grow") {
-                rcTextInput("new-board", st.boardName, sizeof st.boardName,
+                rcTextInput("new_board", st.boardName, sizeof st.boardName,
                             .className = control_class(), .placeholder = "Board name",
                             .clearButton = true);
-                const bool enter = rcKeyPressedOn("new-board", RC_KEY_ENTER);
-                if ((rcButton("new-board-add", "Create board", .disabled = !st.boardName[0],
+                const bool enter = rcKeyPressedOn("new_board", RC_KEY_ENTER);
+                if ((rcButton("new_board_add", "Create board", .disabled = !st.boardName[0],
                               .className = control_class(), .variant = RC_BTN_PRIMARY) || enter)
                     && st.boardName[0]) {
                     new_board(st, st.boardName);
@@ -1164,14 +1165,14 @@ static inline void board_switcher(AppState &st, RC_App *app, float nameMax, bool
                     close_switcher(st);
                 }
             }
-        } else if (rcButton("create-board", "Create a board", .className = control_class(),
+        } else if (rcButton("create_board", "Create a board", .className = control_class(),
                             .variant = RC_BTN_GHOST, .leadingIcon = rcIconPlus)) {
             st.creatingBoard = true;
-            rcSetFocus("new-board");
+            rcSetFocus("new_board");
         }
     }
     const bool outside = rcPointerPressed(RC_POINTER_LEFT) && !rcIsHovered("switcher")
-                         && !rcIsHovered("switcher-button");
+                         && !rcIsHovered("switcher_button");
     if (outside || rcKeyPressed(RC_KEY_ESCAPE))
         close_switcher(st);
 }
@@ -1182,7 +1183,7 @@ static inline void board_switcher(AppState &st, RC_App *app, float nameMax, bool
 static inline void sync_button(AppState &st, bool compact) {
     static const unsigned DOT[] = { 0x8590A2, 0xF5CD47, 0x4BCE97, 0xF5CD47, 0xF87168 };
     const SyncState state = st.current == 0 ? sync_state(st.sync) : SYNC_OFF;
-    rcRow(.id = "sync-button", .focusable = true, .gap = 8, .px = 12, .align = "cc",
+    rcRow(.id = "sync_button", .focusable = true, .gap = 8, .px = 12, .align = "cc",
           .borderRadius = "all-md", .hType = RC_PX(control_h()),
           .tooltip = "Sync this board with a server",
           .className = "bg-white/14 hover:bg-white/25 active:bg-white/35") {
@@ -1192,7 +1193,7 @@ static inline void sync_button(AppState &st, bool compact) {
         else
             strong_text(SYNC_WORD[state], 14.0f, RC_WHITE);
     }
-    if (unfocus_on_pointer(rcClicked("sync-button")))
+    if (unfocus_on_pointer(rcClicked("sync_button")))
         st.syncOpen = true;
 }
 
@@ -1200,8 +1201,8 @@ static inline void top_bar(AppState &st, RC_App *app, const RC_Viewport &view) {
     Board &b = st.board();
     const bool roomy = ::roomy(view);
 
-    rcRow(.bg = rcWithAlpha(RC_BLACK, 0.353f), .gap = 8, .pt = px(8.0f + view.safe.top), .pb = 8,
-          .pl = px(12.0f + view.safe.left), .pr = px(12.0f + view.safe.right), .align = "cl",
+    rcRow(.bg = rcWithAlpha(RC_BLACK, 0.353f), .gap = 8, .pt = 8.0f + view.safe.top, .pb = 8,
+          .pl = 12.0f + view.safe.left, .pr = 12.0f + view.safe.right, .align = "cl",
           .w = "grow") {
         /* The product's mark: three lanes, staggered as cards on a board fall. */
         rcRow(.bg = RC_WHITE, .gap = 2, .p = 4, .align = "bc", .borderRadius = "all-md",
@@ -1212,28 +1213,28 @@ static inline void top_bar(AppState &st, RC_App *app, const RC_Viewport &view) {
         }
         if (roomy) {
             strong_text("Laneway", 16.0f, RC_WHITE);
-            rcBox(.bg = rcWithAlpha(RC_WHITE, 0.235f), .w = "1px", .h = "20px") {}
+            rcBox(.border = { .color = rcWithAlpha(RC_WHITE, 0.235f) }, .h = "20px",
+                  .wType = RC_PX(1), .className = "border-l") {}
         }
         /* The bar's other controls keep their width; the name gets what is left. A phone's
            bar folds the star and the shortcuts into one menu, so the name stays readable,
-           and the narrowest folds the filter button too. That button is here wherever the
-           filters fold (FILTER_ROW_W), which costs a roomy bar 40 px of the name, and it
-           stays lit while a filter is on, as Trello's Filter button does: folded away, a
-           filter in force still shows. */
-        const bool  folded = !roomy || view.width < FILTER_ROW_W;
-        const float room   = view.width - (!roomy ? 330.0f : folded ? 600.0f : 560.0f);
-        const bool  tight  = room < 120.0f;
-        const bool  tiny   = view.width < 360.0f;
-        board_switcher(st, app, tight || room > 320.0f ? 320.0f : room, tight);
+           the tightest drops the name's thumbnail and chevron, and the narrowest folds the
+           filter button too. That button is here wherever the filters fold (FILTER_ROW_W),
+           and it stays lit while a filter is on, as Trello's Filter button does: folded away,
+           a filter in force still shows. */
+        const bool folded = !roomy || view.width < FILTER_ROW_W;
+        const bool tight  = view.width < 450.0f;
+        const bool tiny   = view.width < 360.0f;
+        board_switcher(st, app, tight);
         if (roomy && glass_button("star", "", b.starred ? rcIconStarFilled : rcIconStar,
                                   b.starred ? "Remove the star" : "Star this board"))
             b.starred = !b.starred;
         rcSpacer() {}
-        if (glass_button("new-card", roomy ? "New card" : "", rcIconPlus, "New card (n)")
+        if (glass_button("new_card", roomy ? "New card" : "", rcIconPlus, "New card (n)")
             && !b.lists.empty())
             open_composer(st, find_list(b, st.hoveredList) ? st.hoveredList : b.lists.front().id);
         if (folded && !tiny
-            && glass_button("filter-toggle", "", rcIconSearch, "Filter cards (f)",
+            && glass_button("filter_toggle", "", rcIconSearch, "Filter cards (f)",
                             st.filtersOpen || filter_on(st.filter)))
             st.filtersOpen = !st.filtersOpen;
         sync_button(st, !roomy);
@@ -1241,7 +1242,7 @@ static inline void top_bar(AppState &st, RC_App *app, const RC_Viewport &view) {
             st.helpOpen = true;
         /* Bare, as a phone's bar menu is, with the glass buttons' fills under the pointer,
            pressed and open: a ghost's own is the lane's light gray, under a white glyph. */
-        if (!roomy && rcBeginMenu("bar-more", "",
+        if (!roomy && rcBeginMenu("bar_more", "",
                                   .className = by_pointer(
                                       "h-8 text-white hover:bg-white/25 active:bg-white/35 "
                                       "open:bg-white/35",
@@ -1263,7 +1264,7 @@ static inline void top_bar(AppState &st, RC_App *app, const RC_Viewport &view) {
 /* One label color in the filter: a glass chip with a dot of its color while it is off, filled
    with that color and checked while it is on, so a filtered board reads as one at a glance. */
 static inline void label_toggle(AppState &st, RC_App *app, int index) {
-    const char *id = rcFormat(rcAppArena(app), "f-label%d", index).chars;
+    const char *id = rcFormat(rcAppArena(app), "f_label%d", index).chars;
     const bool  on = st.filter.labels & (1u << index);
     /* Named, as a filter should be: color alone would not say what it selects. The typed .bg
        keeps an applied filter's fill under the pointer too. The dot and the check take the same
@@ -1276,14 +1277,14 @@ static inline void label_toggle(AppState &st, RC_App *app, int index) {
         else
             rcBox(.bg = LABEL_COLOR[index], .borderRadius = "all-full", .w = "10px", .h = "10px") {}
         rcTextC(st.board().labelName[index], .color = on ? PAL.ink : RC_WHITE, .size = 12,
-                .wrap = "n", .select = RC_SELECT_NONE);
+                .wrap = "n");
     }
     if (unfocus_on_pointer(rcClicked(id)))
         st.filter.labels ^= 1u << index;
 }
 
 static inline void member_toggle(AppState &st, RC_App *app, int index) {
-    const char *id = rcFormat(rcAppArena(app), "f-member%d", index).chars;
+    const char *id = rcFormat(rcAppArena(app), "f_member%d", index).chars;
     const bool  on = st.filter.members & (1u << index);
     rcBox(.id = id, .focusable = true, .tooltip = MEMBERS[index].name) {
         avatar(index, 28.0f, on, st.filter.members && !on);
@@ -1299,7 +1300,7 @@ static inline void filter_controls(AppState &st, RC_App *app, bool wrap) {
 
     /* Wrapping, the field keeps a usable width, and what does not fit beside it takes a line. */
     rcBox(.wType = wrap ? RC_GROW : RC_PX(220), .wMin = wrap ? RC_VAL(200.0f) : RC_UNSET_VAL) {
-        rcTextInput("filter-query", st.filter.query, sizeof st.filter.query,
+        rcTextInput("filter_query", st.filter.query, sizeof st.filter.query,
                     .className = control_class(), .placeholder = "Filter cards",
                     .leadingIcon = rcIconSearch, .clearButton = true);
     }
@@ -1312,9 +1313,9 @@ static inline void filter_controls(AppState &st, RC_App *app, bool wrap) {
             member_toggle(st, app, i);
     }
     rcBox(.w = "136px") {
-        rcCombo("f-due", &st.filter.due, DUE_FILTER, 4, .className = control_class());
+        rcCombo("f_due", &st.filter.due, DUE_FILTER, 4, .className = control_class());
     }
-    if (filter_on(st.filter) && glass_button("f-clear", "Clear", rcIconX, "Clear the filter (x)"))
+    if (filter_on(st.filter) && glass_button("f_clear", "Clear", rcIconX, "Clear the filter (x)"))
         filter_clear(st.filter);
     if (!wrap)
         rcSpacer() {}
@@ -1329,8 +1330,8 @@ static inline void filter_controls(AppState &st, RC_App *app, bool wrap) {
 }
 
 static inline void filter_bar(AppState &st, RC_App *app, const RC_Viewport &view) {
-    const float left  = px(12.0f + view.safe.left);
-    const float right = px(12.0f + view.safe.right);
+    const float left  = 12.0f + view.safe.left;
+    const float right = 12.0f + view.safe.right;
     if (roomy(view) && view.width >= FILTER_ROW_W) {
         rcRow(.bg = rcWithAlpha(RC_BLACK, 0.22f), .gap = 16, .pl = left, .pr = right, .py = 8,
               .align = "cl", .w = "grow") {
@@ -1371,7 +1372,10 @@ static inline void snackbar(AppState &st, RC_App *app, const RC_Viewport &view) 
                         .element = RC_ANCHOR_BOTTOM_RIGHT,
                         .offset = { -12.0f - view.safe.right, -12.0f - foot }, .zIndex = 900,
                         .clip = RC_CLIP_NONE }) {
-        rcTextC(st.toast.c_str(), .color = RC_WHITE, .size = 14, .wordBreak = "a");
+        /* The answer can carry a server's reason, text a person copies, and shares its row
+           with a button, so the run says RC_SELECT_TEXT. */
+        rcTextC(st.toast.c_str(), .color = RC_WHITE, .size = 14, .select = RC_SELECT_TEXT,
+                .wordBreak = "a");
         if ((!st.undoCards.empty() || st.undoHasList) && glass_button("undo", "Undo", nullptr))
             undo_delete(st);
     }

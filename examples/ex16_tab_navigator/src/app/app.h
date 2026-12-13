@@ -96,31 +96,40 @@ static void phone_shell(RC_App *app, AppState *st, RC_Viewport vp) {
 
 /* THE WIDE ARM: the bar's items as a rail, the tab's root as a list, its stack in the pane beside
    it. With nothing open the pane is discover_pane, so the window is full at first sight without
-   showing the feed's first post twice. */
+   showing the feed's first post twice. The three columns stand as one block, centered, as a big
+   social site's do: the pane is its aside's width, no wider, so a wide window gets even margins
+   rather than an empty band at its right. */
 static void wide_shell(RC_App *app, AppState *st, RC_Viewport vp) {
     const int listW = vp.width >= (float)ROOMY_W ? LIST_W_ROOMY : LIST_W;
+    const float blockW = (float)(RAIL_W + listW + ASIDE_W + 2 * GUTTER);
 
-    rcRow(.w = "grow", .h = "grow") {
-        rcColumn(.id = "rail", .gap = 2, .pt = 12, .px = 8, .align = "tc", .h = "grow",
-                 .wType = RC_PX(RAIL_W), .className = "bg-background border-r border-border") {
-            rcBox(.align = "cc", .borderRadius = "all-10", .wType = RC_PX(36), .hType = RC_PX(36),
-                  .gradient = { .from = PALETTE.brandFrom, .to = PALETTE.brandTo, .dir = "d" }) {
-                rcTextL("P", .font = rcFontSemibold(22), .color = RC_WHITE,
-                        .select = RC_SELECT_NONE);
+    rcRow(.align = "tc", .w = "grow", .h = "grow") {
+        rcRow(.w = "grow", .h = "grow", .wMax = RC_VAL(blockW)) {
+            rcColumn(.id = "rail", .gap = 2, .pt = 12, .px = 8, .align = "tc", .h = "grow",
+                     .wType = RC_PX(RAIL_W), .className = "bg-background border-r border-border") {
+                /* The mark is quiet, in the accent: the brand's gradient is the compose button's. A
+                   low window, a phone on its side, drops it, so the four tabs stand clear of the
+                   bottom inset. */
+                if (!st->nav.low) {
+                    rcBox(.align = "cc", .borderRadius = "all-10", .wType = RC_PX(36),
+                          .hType = RC_PX(36), .className = "bg-primary") {
+                        rcTextL("P", .font = rcFontSemibold(22), .color = rcGetStyle().background);
+                    }
+                    rcBox(.h = "8") {}
+                }
+                compose_button(st, true);
+                rcBox(.h = "8") {}
+                tab_item(app, st, TAB_HOME, true);
+                tab_item(app, st, TAB_SEARCH, true);
+                tab_item(app, st, TAB_ALERTS, true);
+                tab_item(app, st, TAB_PROFILE, true);
             }
-            rcBox(.h = "8") {}
-            compose_button(st, true);
-            rcBox(.h = "8") {}
-            tab_item(app, st, TAB_HOME, true);
-            tab_item(app, st, TAB_SEARCH, true);
-            tab_item(app, st, TAB_ALERTS, true);
-            tab_item(app, st, TAB_PROFILE, true);
-        }
-        rcColumn(.h = "grow", .wType = RC_PX(listW), .className = "border-r border-border") {
-            nav_root_screen(app, &st->nav, draw_screen, st);
-        }
-        rcColumn(.w = "grow", .h = "grow") {
-            nav_stage(app, &st->nav, draw_screen, st, 0.0f);
+            rcColumn(.h = "grow", .wType = RC_PX(listW), .className = "border-r border-border") {
+                nav_root_screen(app, &st->nav, draw_screen, st);
+            }
+            rcColumn(.w = "grow", .h = "grow") {
+                nav_stage(app, &st->nav, draw_screen, st, 0.0f);
+            }
         }
     }
 }
@@ -239,10 +248,12 @@ static void layout(RC_App *app, void *userData) {
 
     /* THE SAFE AREA IS SPENT ONCE, AND BY WHOEVER SITS ON IT. The phone's bands take the top and
        the bottom for themselves, so their surfaces reach the glass; the rail and panes take all
-       four here. */
+       four here. An app's labels are not text to select: select-none on the root covers every
+       run inside, the sheet and the toast included, as CSS's user-select reaches a subtree.
+       What a person reads and copies says select-text (app/screens.h, app/parts.h). */
     rcColumn(.id = "root", .bg = s.background, .pt = (float)(st->nav.wide ? vp.safe.top : 0.0f),
              .pb = (float)(st->nav.wide ? vp.safe.bottom : 0.0f), .pl = vp.safe.left,
-             .pr = vp.safe.right, .w = "grow", .h = "grow") {
+             .pr = vp.safe.right, .w = "grow", .h = "grow", .className = "select-none") {
         if (st->nav.wide)
             wide_shell(app, st, vp);
         else

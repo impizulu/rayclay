@@ -79,7 +79,42 @@ function(rc_ios_app target)
         set_target_properties(${target} PROPERTIES MACOSX_BUNDLE_INFO_PLIST "${_rc_ios_plist}")
     endif()
     set_target_properties(${target} PROPERTIES XCODE_ATTRIBUTE_COMBINE_HIDPI_IMAGES "NO")
+    get_target_property(_rc_ios_type ${target} TYPE)
+    if(_rc_ios_type STREQUAL "EXECUTABLE")
+        set(_rc_ios_keeps "$<BOOL:$<TARGET_PROPERTY:${target},ENABLE_EXPORTS>>")
+        if(CMAKE_GENERATOR STREQUAL "Xcode")
+            get_property(_rc_ios_own TARGET ${target}
+                PROPERTY XCODE_ATTRIBUTE_LD_EXPORT_SYMBOLS SET)
+            if(NOT _rc_ios_own AND NOT DEFINED CMAKE_XCODE_ATTRIBUTE_LD_EXPORT_SYMBOLS)
+                set(_rc_ios_c "$<STREQUAL:$<TARGET_PROPERTY:${target},LINKER_LANGUAGE>,C>")
+                set_target_properties(${target} PROPERTIES XCODE_ATTRIBUTE_LD_EXPORT_SYMBOLS
+                    "$<IF:$<AND:${_rc_ios_c},$<NOT:${_rc_ios_keeps}>>,NO,YES>")
+            endif()
+        else()
+            target_link_options(${target} PRIVATE
+                "$<$<AND:$<LINK_LANGUAGE:C>,$<NOT:${_rc_ios_keeps}>>:-Wl,-no_exported_symbols>")
+        endif()
+    endif()
     target_sources(${target} PRIVATE ${_rc_ios_icons})
     set_source_files_properties(${_rc_ios_icons} TARGET_DIRECTORY ${target}
+        PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
+endfunction()
+
+function(rc_ios_privacy_manifest target)
+    if(NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+        return()
+    endif()
+    if(NOT ARGC EQUAL 1)
+        message(FATAL_ERROR "rc_ios_privacy_manifest(${target}): expected "
+                            "rc_ios_privacy_manifest(<target>)")
+    endif()
+    get_target_property(_rc_ios_type ${target} TYPE)
+    if(_rc_ios_type MATCHES "_LIBRARY$")
+        message(FATAL_ERROR "rc_ios_privacy_manifest(${target}): ${target} is a "
+                            "${_rc_ios_type}, not an app; call it on the app that links it")
+    endif()
+    set(_rc_ios_manifest "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PrivacyInfo.xcprivacy")
+    target_sources(${target} PRIVATE "${_rc_ios_manifest}")
+    set_source_files_properties("${_rc_ios_manifest}" TARGET_DIRECTORY ${target}
         PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
 endfunction()

@@ -8,7 +8,7 @@
     Motion is the point of this design language, and it needs no animation system: an animation
     is a number computed from rcAppTime, fed into a size or an offset, with one
     rcWindowRequestFrame while it runs. Three kinds are shown: a press ripple (a float cut by the
-    box it is declared in), a shared-element move (a ticked row lifts off and lands in Completed
+    box it is declared in), a shared-element move (a checked row lifts off and lands in Completed
     while the list closes up behind it) and a slide (the snackbar rising over the drawer's empty
     foot, or across the bottom of a narrow window).
 
@@ -70,7 +70,7 @@ typedef enum { VIEW_INBOX, VIEW_TODAY, VIEW_STARRED, VIEW_WORK, VIEW_HOME, VIEW_
 
 static const char *const DUE_NAMES[DUE_COUNT]     = { "Today", "Tomorrow", "Later", "Someday" };
 static const char *const LABEL_NAMES[LABEL_COUNT] = { "No label", "Work", "Home", "Errands" };
-static const uint32_t    LABEL_INKS[LABEL_COUNT]  = { 0x616161, 0x1565c0, 0x2e7d32, 0xc75b00 };
+static const uint32_t    LABEL_INKS[LABEL_COUNT]  = { 0x616161, 0x1565c0, 0x2e7d32, 0xbf360c };
 static const char *const VIEW_NAMES[] = { "Inbox", "Today", "Starred", "Work", "Home", "Errands" };
 static const RC_IconCallback VIEW_ICONS[] = {
     rcIconInbox, rcIconSun, rcIconStar, rcIconBriefcase, rcIconHouse, rcIconFlag, };
@@ -88,7 +88,7 @@ typedef struct {
    all stay valid. */
 typedef struct {
     Task        tasks[MAX_TASKS];
-    int         count, selected, undoTask, toggleAsk;   /* a tick lands late: see list_pane */
+    int         count, selected, undoTask, toggleAsk;   /* a check lands late: see list_pane */
     View        view;
     char        query[48];
     bool        editOpen, wide, animating;
@@ -107,24 +107,12 @@ static float eased(double seconds) {
     return p * p * (3.0f - 2.0f * p);
 }
 
-static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 'a' - 'A') : c; }
-
 /* A task row's height, in dp: a phone's title takes two lines. */
 static float row_h(void) { return rcViewport().width < 600.0f ? 84.0f : 64.0f; }
 
 static bool same_text(const char *a, const char *b) {
     for (; *a && *a == *b; a++, b++) {}   /* walk on while they agree */
     return *a == *b;
-}
-
-/* Whether text holds needle, ignoring case: what the search box asks of a task. */
-static bool contains(const char *text, const char *needle) {
-    for (;; text++) {
-        int i = 0;
-        while (needle[i] && lower(text[i]) == lower(needle[i])) i++;
-        if (!needle[i] || !*text)   /* all of it matched here (an empty needle at once), or */
-            return !needle[i];      /* the text ran out with no match */
-    }
 }
 
 static bool in_nav_view(const Task *t, View view) {
@@ -140,11 +128,13 @@ static bool leaving(const Task *t, bool doneList) {
     return t->movedAt != 0 && (t->deleted ? t->done == doneList : t->done != doneList);
 }
 
-/* Whether a task has a place in this card: one per due date, and Completed (due < 0). */
+/* Whether a task has a place in this card: one per due date, and Completed (due < 0). The
+   search ignores case, and an empty query matches every task. */
 static bool in_card(const AppState *st, const Task *t, int due, bool doneList) {
     return (lives_in(t, doneList) || leaving(t, doneList)) && (due < 0 || (int)t->due == due)
            && in_nav_view(t, st->view)
-           && (contains(t->title, st->query) || contains(t->notes, st->query));
+           && (rcStrFind(t->title, st->query, true) >= 0
+               || rcStrFind(t->notes, st->query, true) >= 0);
 }
 
 static void offer_undo(AppState *st, int i, const char *text) {
@@ -241,30 +231,35 @@ static bool icon_button(AppState *st, const char *id, RC_IconCallback icon, RC_C
 /* A row of single-choice chips, wrapping or scrolling sideways. Returns the chosen index. A
    sliding row runs to the edge of its box and keeps its end inset inside the scroll, as
    Material's chips do: a chip slides off under the edge, and the last one rests 24 px short.
-   Each wears the chip class, a gray that darkens under the pointer. The chosen chip's typed
-   fill beats it, and the others' RC_UNSET_COLOR sets none, which leaves the class's gray. The
-   sliding row stands on the indigo band, where Material's chips show no bar: its track is
-   transparent, and so is its thumb until the pointer is on it, and the chip cut off at the edge
-   is what says the row slides. */
+   A form's chip wears the chip class, a gray that darkens under the pointer. The sliding row
+   stands on the indigo band, so its chips are Material's on-color ones (band-chip): a white
+   veil with a white label at rest, and white with an indigo label when chosen. The chosen
+   chip's typed fill beats the class, and the others' RC_UNSET_COLOR sets none, which leaves
+   the class's fill. On the band Material's chips show no bar: the track is transparent, and so
+   is its thumb until the pointer is on it, and the chip cut off at the edge is what says the
+   row slides. Under a finger a chip stands 44 px tall, the floor the icon buttons keep. */
 static int chips(RC_App *app, AppState *st, const char *kind, const char *const *names, int count,
                  int selected, RC_Color onFill, bool slides) {
     rcRow(.id = slides ? kind : NULL, .gap = 8, .scroll = slides ? "h" : NULL, .w = "grow",
           .className = slides ? "min-w-0 pr-6" : "flex-wrap") {
         for (int i = 0; i < count; i++) {
-            const char *id = item_id(app, kind, i);
-            bool        on = i == selected;
+            const char *id  = item_id(app, kind, i);
+            bool        on  = i == selected;
+            RC_Color    ink = on != slides ? RC_WHITE : on ? INDIGO : INK;
 
             rcRow(.id = id, .focusable = true, .bg = on ? onFill : RC_UNSET_COLOR, .px = 12,
                   .align = "cc", .overflow = "hidden", .borderRadius = "all-full",
-                  .hType = RC_PX(32), .className = slides ? "shrink-0 chip" : "chip") {
-                rcTextC(names[i], .color = on ? RC_WHITE : INK, .size = 13);
-                ripple(st, id, on ? RC_WHITE : INK, false);
+                  .hType = RC_PX(rcPointerIsCoarse() ? 44 : 32),
+                  .className = slides ? "shrink-0 band-chip" : "chip") {
+                rcTextC(names[i], .color = ink, .size = 13);
+                ripple(st, id, ink, false);
             }
             if (rcClicked(id)) selected = i;
         }
     }
     if (slides)
-        rcScrollbar(kind, .className = "bg-transparent accent-transparent hover:accent-white/70");
+        rcScrollbar(kind, .className = "bg-transparent accent-transparent "
+                                       "hover:accent-white/70 active:accent-white/70");
     return selected;
 }
 
@@ -315,11 +310,11 @@ static void drawer(RC_App *app, AppState *st) {
                   .hType = RC_PX(48), .className = "hover:bg-neutral-100") {
                 VIEW_ICONS[v](20.0f, active ? INDIGO : MUTED);
                 rcTextC(VIEW_NAMES[v], .font = (uint16_t)(active ? rcFontSemibold(14.0f) : 0),
-                        .color = active ? INDIGO : INK, .size = 14, .select = RC_SELECT_NONE);
+                        .color = active ? INDIGO : INK, .size = 14);
                 rcSpacer() {}
                 /* The label's size, so the two centered runs share one baseline. */
                 rcText(rcFormat(rcAppArena(app), "%d", n), .color = active ? INDIGO : MUTED,
-                       .size = 14, .select = RC_SELECT_NONE);
+                       .size = 14);
                 ripple(st, id, INK, false);
             }
             if (rcClicked(id)) {
@@ -334,7 +329,7 @@ static void label_chip(const Task *t) {
     if (!t->label) return;
     RC_Color ink = rcHex(LABEL_INKS[t->label]);
     rcBox(.bg = rcWithAlpha(ink, 0.1f), .px = 8, .py = 2, .borderRadius = "all-full") {
-        rcTextC(LABEL_NAMES[t->label], .color = ink, .size = 12, .select = RC_SELECT_NONE);
+        rcTextC(LABEL_NAMES[t->label], .color = ink, .size = 12);
     }
 }
 
@@ -352,15 +347,16 @@ static void row_face(RC_App *app, AppState *st, int i, bool live) {
     if (live && rcPressed(item_id(app, "chk", i))) st->rippleId[0] = '\0';
     rcColumn(.gap = 2, .overflow = "hidden", .w = "grow") {
         rcTextC(t->title[0] ? t->title : "Untitled task", .color = t->done ? MUTED : INK,
-                .size = 16, .wrap = tiny ? NULL : "e", .select = RC_SELECT_NONE,
-                .lineClamp = (uint8_t)(tiny ? 2 : 0));
-        /* A phone sets the label under the title, as Google Tasks does: the title keeps the row. */
-        rcRow(.gap = 6, .align = "cl", .overflow = "hidden", .w = "grow") {
-            if (tiny) label_chip(t);
-            if (t->notes[0])
-                rcTextC(t->notes, .color = MUTED, .size = 14, .wrap = "e",
-                        .select = RC_SELECT_NONE);
-        }
+                .size = 16, .wrap = tiny ? NULL : "e", .lineClamp = (uint8_t)(tiny ? 2 : 0));
+        /* A phone sets the label under the title, as Google Tasks does: the title keeps the row.
+           A task with nothing to show there declares no second line: an empty one still takes
+           the column's gap, which sets a lone title above the row's center. */
+        if ((tiny && t->label) || t->notes[0])
+            rcRow(.gap = 6, .align = "cl", .overflow = "hidden", .w = "grow") {
+                if (tiny) label_chip(t);
+                if (t->notes[0])
+                    rcTextC(t->notes, .color = MUTED, .size = 14, .wrap = "e");
+            }
     }
     if (!tiny) label_chip(t);
     if (icon_button(st, item_id(app, live ? "star" : "fly_star", i),
@@ -436,7 +432,7 @@ static bool task_card(RC_App *app, AppState *st, int due, bool doneList) {
    negative z, carries it on under the first card. Nothing else in the page paints over that
    float: the gray page is the window's clear color. Where the chips show, the large title
    drops, as Material's toolbar collapses on a phone: the lit chip names the view, and a title
-   over it would name it twice. A row's tick lands after the last row, because a task changing
+   over it would name it twice. A row's check lands after the last row, because a task changing
    list mid-frame would be declared twice under one id. */
 static void list_pane(RC_App *app, AppState *st, RC_Viewport vp, bool chipsNav) {
     /* A phone's gutters are narrower. Neither is room for rcScrollbar's bar: under a mouse it
@@ -462,13 +458,12 @@ static void list_pane(RC_App *app, AppState *st, RC_Viewport vp, bool chipsNav) 
                     if (!chipsNav) rcTextC(VIEW_NAMES[st->view], .color = RC_WHITE, .size = 34);
                     if (chipsNav)
                         st->view = (View)chips(app, st, "view", VIEW_NAMES, VIEW_COUNT,
-                                               (int)st->view, ACCENT, true);
+                                               (int)st->view, RC_WHITE, true);
                 }
             }
             rcColumn(.gap = 16, .pl = pad + side.left, .pr = pad + side.right, .w = "grow",
                      .wMax = RC_VAL(960.0f)) {
-                for (int d = 0; d < DUE_COUNT; d++)
-                    any = task_card(app, st, d, false) || any;
+                for (int d = 0; d < DUE_COUNT; d++) any = task_card(app, st, d, false) || any;
                 any = task_card(app, st, -1, true) || any;
                 if (!any)
                     rcColumn(.bg = RC_WHITE, .gap = 16, .py = 48, .align = "cc", .w = "grow") {
@@ -503,7 +498,7 @@ static void list_pane(RC_App *app, AppState *st, RC_Viewport vp, bool chipsNav) 
                 rcSpacer() {}
                 /* UNDO takes the offer, so a double click undoes once: its second press, as
                    the bar slides away, would toggle the task the first brought back. A task
-                   unticked by hand since has nothing left to undo. Its label is Material's
+                   unchecked by hand since has nothing left to undo. Its label is Material's
                    pink A100. Hovered and pressed it lays a white wash on the dark bar: the
                    ghost's own hover fill is the theme's near-white surface, where the pink
                    label would barely read, and a class fill beats the variant's. */
@@ -531,7 +526,7 @@ static void list_pane(RC_App *app, AppState *st, RC_Viewport vp, bool chipsNav) 
                             .offset = { st->wide && st->selected >= 0 ? FAB_SIZE / 2.0f
                                                                       : -pad - side.right,
                                         -(24.0f + vp.safe.bottom + room) }, .zIndex = 2 },
-              .tooltip = "New task (N)", .className = "fab") {
+              .tooltip = "New task (n)", .className = "fab") {
             rcIconPlus(24.0f, RC_WHITE);
             ripple(st, "fab", RC_WHITE, true);
         }
@@ -612,7 +607,9 @@ static void layout(RC_App *app, void *userData) {
     if (shortcuts && rcKeyPressed(RC_KEY_N)) new_task(st);
     if (shortcuts && rcKeyPressed(RC_KEY_SLASH)) rcSetFocus("search");
 
-    rcColumn(.id = "Root", .w = "grow", .h = "grow") {
+    /* A tasks app is pressed, not read: select-none on the root reaches every run, the flights
+       and the dialog declared inside it too; the fields keep their own selection. */
+    rcColumn(.id = "root", .w = "grow", .h = "grow", .className = "select-none") {
         app_bar(st, chipsNav);
         rcRow(.pl = page.left, .pr = page.right, .w = "grow", .h = "grow") {
             if (!chipsNav) drawer(app, st);
@@ -627,23 +624,26 @@ static void layout(RC_App *app, void *userData) {
                 rcScrollbar("sheet");
             }
         }
-    }
-    /* The bar's elevation. In-flow boxes of equal z paint in declaration order, so the bar's
-       own shadow would lie under the page declared after it unless the bar took a z (RC_Float's
-       notes); this strip on the bar's foot carries it instead. */
-    rcBox(.bg = INDIGO, .w = "grow", .h = "4px",
-          .shadow = { rcWithAlpha(RC_BLACK, 0.235f), 0, 3, 3, 0 },
-          .floating = { .to = RC_ATTACH_ELEMENT, .toId = RC_ID_WINDOW_DRAG,
-                        .parent = RC_ANCHOR_BOTTOM_LEFT, .element = RC_ANCHOR_BOTTOM_LEFT,
-                        .zIndex = 1, .capture = RC_CAPTURE_PASSTHROUGH }) {}
-    flights(app, st);
+        /* The bar's elevation. In-flow boxes of equal z paint in declaration order, so the bar's
+           own shadow would lie under the page declared after it; a z-* on the bar lifts it over
+           the page but not over the list's scroll bar, a float (RC_Float's notes). This strip on
+           the bar's foot is a float declared after both, so its shadow crosses them. */
+        rcBox(.bg = INDIGO, .w = "grow", .h = "4px",
+              .shadow = { rcWithAlpha(RC_BLACK, 0.235f), 0, 3, 3, 0 },
+              .floating = { .to = RC_ATTACH_ELEMENT, .toId = RC_ID_WINDOW_DRAG,
+                            .parent = RC_ANCHOR_BOTTOM_LEFT, .element = RC_ANCHOR_BOTTOM_LEFT,
+                            .zIndex = 1, .capture = RC_CAPTURE_PASSTHROUGH }) {}
+        flights(app, st);
 
-    if (!st->wide && st->selected >= 0 && st->editOpen && rcBeginModal("edit", &st->editOpen)) {
-        /* No room left, in a tiny or zoomed-in window, caps it at 0: a negative is refused. */
-        rcColumn(.gap = 16, .w = "480px", .wMax = RC_VAL(vp.width > 72.0f ? vp.width - 72.0f : 0)) {
-            details(app, st);
+        if (!st->wide && st->selected >= 0 && st->editOpen
+            && rcBeginModal("edit", &st->editOpen)) {
+            /* No room left, in a tiny or zoomed-in window, caps it at 0: a negative is refused. */
+            rcColumn(.gap = 16, .w = "480px",
+                     .wMax = RC_VAL(vp.width > 72.0f ? vp.width - 72.0f : 0)) {
+                details(app, st);
+            }
+            rcEndModal();
         }
-        rcEndModal();
     }
 
     /* The snackbar's exit is read off the clock, not off its ease: that rounds to 1.0f for the
@@ -672,18 +672,22 @@ int main(void) {
             { .title = "Learn to make sourdough", .due = DUE_SOMEDAY, .label = LABEL_HOME },
             { .title = "Water the plants", .label = LABEL_HOME, .done = true },
         },
-        .count = 10, .selected = -1, .undoTask = -1, .toggleAsk = -1, .snackText = "", };
+        /* A wide window opens on the first task in the side sheet, as a desktop mail client
+           opens on a message; a narrow one lets go of it at once (layout). */
+        .count = 10, .selected = 0, .undoTask = -1, .toggleAsk = -1, .snackText = "", };
 
     rcSetStyle(app_style());
     /* The looks that repeat. A chip at rest is Material's gray 200, and gray 300 under the
-       pointer. An underlined field is Material's: one rule along its foot, 2 px while it has
-       focus, on square corners, its text flush with the rule's start. border-0 takes each side
+       pointer; on the indigo band it is a white veil that thickens under the pointer. An
+       underlined field is Material's: one rule along its foot, 2 px while it has focus, on
+       square corners, its text flush with the rule's start. border-0 takes each side
        hairline's pixel out of the field's padding, so the class writes the field's own 6 px
        above the text and 10 px after it. An icon button's ink is its text color, which
        bg-current reads: under the pointer it washes in that ink at 12%. The FAB's class is
        named too, so the box reads one word where it is drawn: the accent and
        its hover shade, and Material's elevation, deeper under the pointer. */
-    rcDefineClass("chip", "bg-[#eeeeee] hover:bg-[#e0e0e0] select-none");
+    rcDefineClass("chip", "bg-[#eeeeee] hover:bg-[#e0e0e0]");
+    rcDefineClass("band-chip", "bg-white/15 hover:bg-white/25");
     rcDefineClass("underlined",
                   "pl-0 pt-1.5 pr-2.5 border-0 border-b rounded-none focus:border-b-2");
     rcDefineClass("gray-ink", "text-[#757575] hover:bg-current/12");
@@ -694,6 +698,8 @@ int main(void) {
     RC_AppOptions opts = {
         .width = 1280, .height = 820, .title = "RayClay Tasks", .clearColor = PAGE,
         .frame = RC_WINDOW_FRAME_NONE, .layoutCallback = layout,
-        .userData = &state, .titlebar = { .height = BAR_H }, };
+        /* The narrowest window the bar holds whole: its title, the field at its smallest
+           and the window controls. */
+        .userData = &state, .titlebar = { .height = BAR_H }, .minWidth = 328, };
     return rcRunApp(&opts);
 }

@@ -40,11 +40,11 @@ static inline void note_text(const Settings *set, const char *text, RC_Color col
 static inline void note_task_box(bool done) {
     Palette pal = app_palette();
 
-    /* A box this small rounds far less than a card (tick, theme.h), or at the largest radius a
-       checkbox is a circle and reads as a radio. */
+    /* A box this small rounds far less than a card (task-box, theme.h), or at the largest
+       radius a checkbox is a circle and reads as a radio. */
     rcBox(.align = "cc", .wType = RC_PX(16.0f), .hType = RC_PX(16.0f),
-          .className = done ? "tick bg-primary border border-primary"
-                            : "tick border border-muted-foreground") {
+          .className = done ? "task-box bg-primary border border-primary"
+                            : "task-box border border-muted-foreground") {
         if (done) rcIconCheck(12.0f, pal.accentInk);
     }
 }
@@ -59,9 +59,9 @@ static inline float note_line_air(const NoteLine *line, const NoteLine *before) 
     return list && listed ? 4.0f : 12.0f;
 }
 
-/* @p line_id names a heading for the outline to scroll to; NULL leaves it anonymous. */
+/* `lineId` names a heading for the outline to scroll to; NULL leaves it anonymous. */
 static inline void note_line(const Settings *set, const NoteLine *line, float air,
-                             const char *line_id) {
+                             const char *lineId) {
     RC_Style s      = rcGetStyle();
     int      size   = note_font_size(set);
     float    pitch  = (float)size * set->lineHeight;
@@ -70,7 +70,7 @@ static inline void note_line(const Settings *set, const NoteLine *line, float ai
 
     switch (line->kind) {
     case L_H2:
-        rcBox(.id = line_id, .pt = air, .w = "grow") {
+        rcBox(.id = lineId, .pt = air, .w = "grow") {
             rcTextC(line->text, .font = rcFontSemibold((float)T_NOTE_H2),
                     .color = set->accentHeadings ? s.primary : s.text);
         }
@@ -119,32 +119,33 @@ static inline void note_tags(RC_App *app, const char *tags) {
         int n = 0;
         while (tags[n] && tags[n] != ' ') n++;
         rcBox(.px = 8, .py = 2, .className = "rounded-full bg-primary/16") {
-            rcText(rcFormat(a, "#%.*s", n, tags), .color = s.primary, .size = T_CHIP,
-                   .select = RC_SELECT_NONE);
+            rcText(rcFormat(a, "#%.*s", n, tags), .color = s.primary, .size = T_CHIP);
         }
         tags += n;
         if (*tags) tags++;
     }
 }
 
-/* The note itself, drawn the same in a tab and in the settings' preview. @p anchors gives
-   the headings their ids; @p max_lines cuts a preview short, 0 draws them all. */
+/* The note itself, drawn the same in a tab and in the settings' preview. `anchors` gives
+   the headings their ids; `maxLines` cuts a preview short, 0 draws them all. */
 static inline void note_view(RC_App *app, AppState *st, const Note *n, bool anchors,
-                             int max_lines) {
+                             int maxLines) {
     const Settings *set = &st->set;
     RC_Style        s   = rcGetStyle();
     RC_Arena       *a   = rcAppArena(app);
-    int             end = max_lines && max_lines < n->lineCount ? max_lines : n->lineCount;
+    int             end = maxLines && maxLines < n->lineCount ? maxLines : n->lineCount;
     int             i;
 
     if (set->inlineTitle)
         rcColumn(.w = "grow", .className = "items-stretch") {
             rcTextC(n->title, .font = rcFontSemibold((float)T_NOTE_TITLE), .color = s.text);
         }
+    /* A note's properties are about it, not of it: select-none keeps them out of a drag
+       across the note's text. */
     if (set->properties == PROPS_VISIBLE)
-        rcRow(.gap = 8, .pt = 8, .align = "cl", .w = "grow", .className = "flex-wrap") {
+        rcRow(.gap = 8, .pt = 8, .align = "cl", .w = "grow", .className = "flex-wrap select-none") {
             rcText(rcFormat(a, "Modified %s", note_date(a, n, set->dateFormat).chars),
-                   .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+                   .color = s.textMuted, .size = T_HINT);
             note_tags(app, n->tags);
         }
     for (i = 0; i < end; i++)
@@ -214,8 +215,7 @@ static inline void file_row(RC_App *app, AppState *st, int note, float indent) {
     rcRow(.id = id, .focusable = true, .pl = indent, .pr = 8, .py = file_row_py(&st->set),
           .align = "cl", .overflow = "hidden", .w = "grow",
           .className = on ? "item shrink-0 selected" : "item shrink-0 lit") {
-        rcTextC(NOTES[note].title, .color = on ? s.text : s.textMuted, .size = T_BODY, .wrap = "e",
-                .select = RC_SELECT_NONE);
+        rcTextC(NOTES[note].title, .color = on ? s.text : s.textMuted, .size = T_BODY, .wrap = "e");
     }
 }
 
@@ -228,12 +228,11 @@ static inline void folder_row(RC_App *app, AppState *st, int folder) {
           .align = "cl", .w = "grow", .className = "item lit") {
         if (st->folderOpen[folder]) rcIconChevronDown(14.0f, s.textMuted);
         else                        rcIconChevronRight(14.0f, s.textMuted);
-        rcTextC(FOLDER_NAME[folder], .color = s.textMuted, .size = T_BODY,
-                .select = RC_SELECT_NONE);
+        rcTextC(FOLDER_NAME[folder], .color = s.textMuted, .size = T_BODY);
     }
 }
 
-/* The bytes of the character at @p s: a name's initial may be more than one. */
+/* The bytes of the character at `s`: a name's initial may be more than one. */
 static inline int char_bytes(const char *s) {
     int n = 1;
 
@@ -253,7 +252,7 @@ static inline void profile_avatar(RC_App *app, const char *name, float diameter,
           .wType = RC_PX(diameter), .hType = RC_PX(diameter)) {
         rcText(rcFormat(rcAppArena(app), "%.*s%.*s", char_bytes(first), first, char_bytes(last),
                         last),
-               .color = pal.accentInk, .size = (uint16_t)size, .select = RC_SELECT_NONE);
+               .color = pal.accentInk, .size = (uint16_t)size);
     }
 }
 
@@ -280,7 +279,7 @@ static inline void ribbon_buttons(AppState *st) {
     if (icon_button("ribbon_home", rcIconHouse, "Open Welcome"))
         tabs_open(st, 0);
     if (icon_button("ribbon_theme", style_is_dark() ? rcIconSun : rcIconMoon,
-                    "Switch light and dark"))
+                    style_is_dark() ? "Switch to the light theme" : "Switch to the dark theme"))
         st->set.scheme = style_is_dark() ? SCHEME_LIGHT : SCHEME_DARK;
     if (icon_button("ribbon_outline", rcIconPanelRight, "Toggle outline"))
         st->set.outline = !st->set.outline;
@@ -292,18 +291,17 @@ static inline void ribbon_buttons(AppState *st) {
         tabs_open(st, note_random(st));
 }
 
-static inline void file_list(RC_App *app, AppState *st, bool whole_window) {
+static inline void file_list(RC_App *app, AppState *st, bool wholeWindow) {
     RC_Style s = rcGetStyle();
     int      f, n;
 
     rcColumn(.bg = s.surface, .h = "grow",
-             .wType = whole_window ? RC_GROW : RC_PX((float)FILES_W)) {
+             .wType = wholeWindow ? RC_GROW : RC_PX((float)FILES_W)) {
         rcBox(.pt = 16, .pb = 4, .pl = 16, .w = "grow") {
-            rcTextL("Field Notes", .font = rcFontSemibold((float)T_HEAD), .color = s.text,
-                    .select = RC_SELECT_NONE);
+            rcTextL("Field Notes", .font = rcFontSemibold((float)T_HEAD), .color = s.text);
         }
         /* With no room for a strip beside the list, the ribbon runs across its head. */
-        if (whole_window && st->set.ribbon)
+        if (wholeWindow && st->set.ribbon)
             rcRow(.gap = 4, .pt = 4, .pb = 4, .pl = (float)(rcPointerIsCoarse() ? 2 : 10),
                   .align = "cl", .w = "grow") {
                 ribbon_buttons(st);
@@ -328,7 +326,7 @@ static inline void file_list(RC_App *app, AppState *st, bool whole_window) {
             st->pageOpen     = true;
             st->page         = PAGE_ACCOUNT;
         }
-        rcBox(.bg = s.border, .w = "grow", .hType = RC_PX(1.0f)) {}
+        hairline();
         /* Set in from the list's edges, as the rows above are, so its focus ring shows whole. */
         rcBox(.p = 4, .w = "grow") {
             rcRow(.id = "files_account", .focusable = true, .gap = 8, .px = 8,
@@ -337,7 +335,7 @@ static inline void file_list(RC_App *app, AppState *st, bool whole_window) {
                 profile_avatar(app, st->set.name, 24.0f, T_CHIP);
                 rcBox(.overflow = "hidden", .w = "grow") {
                     rcTextC(st->set.name[0] ? st->set.name : "No name yet", .color = s.text,
-                            .size = T_BODY, .wrap = "e", .select = RC_SELECT_NONE);
+                            .size = T_BODY, .wrap = "e");
                 }
             }
         }
@@ -361,20 +359,20 @@ static inline void status_bar(RC_App *app, const AppState *st, const Note *n) {
           .hType = RC_PX((float)STATUS_H)) {
         if (st->set.readingTime)
             rcText(rcFormat(a, "%d min read", words / 200 + 1), .color = s.textMuted,
-                   .size = T_CHIP, .select = RC_SELECT_NONE);
+                   .size = T_CHIP);
         if (st->set.wordCount) {
             rcText(rcFormat(a, "%s words", rcFormatInt(a, words, ",").chars), .color = s.textMuted,
-                   .size = T_CHIP, .select = RC_SELECT_NONE);
+                   .size = T_CHIP);
             rcText(rcFormat(a, "%s characters", rcFormatInt(a, chars, ",").chars),
-                   .color = s.textMuted, .size = T_CHIP, .select = RC_SELECT_NONE);
+                   .color = s.textMuted, .size = T_CHIP);
         }
-        rcText(note_date(a, n, st->set.dateFormat), .color = s.textMuted, .size = T_CHIP,
-               .select = RC_SELECT_NONE);
+        rcText(note_date(a, n, st->set.dateFormat), .color = s.textMuted, .size = T_CHIP);
     }
 }
 
 /* Beside the note when the window has room for both; otherwise a card at the note's head,
-   in the same scrolling column, so a heading's click scrolls it the same way. */
+   in the same scrolling column, so a heading's click scrolls it the same way. That column
+   is the note's select-text, so the card says select-none there. */
 static inline void outline_panel(RC_App *app, const Note *n, bool beside) {
     RC_Style  s  = rcGetStyle();
     RC_Arena *a  = rcAppArena(app);
@@ -384,10 +382,9 @@ static inline void outline_panel(RC_App *app, const Note *n, bool beside) {
     rcColumn(.gap = 2, .p = 12,
              .wType = beside ? RC_PX((float)OUTLINE_W) : RC_GROW,
              .hType = beside ? RC_GROW : RC_FIT,
-             .className = beside ? "bg-surface" : "card bg-surface") {
+             .className = beside ? "bg-surface" : "card bg-surface select-none") {
         rcBox(.pb = 8, .pl = 8) {
-            rcTextL("Outline", .font = rcFontSemibold((float)T_HEAD), .color = s.text,
-                    .select = RC_SELECT_NONE);
+            rcTextL("Outline", .font = rcFontSemibold((float)T_HEAD), .color = s.text);
         }
         for (i = 0; i < n->lineCount; i++) {
             const char *id;
@@ -400,8 +397,7 @@ static inline void outline_panel(RC_App *app, const Note *n, bool beside) {
                 rcScrollIntoView("note_scroll", rcFormat(a, "line_%d", i).chars, RC_SCROLL_START);
             rcRow(.id = id, .focusable = true, .px = 8, .py = py, .w = "grow",
                   .className = "item lit") {
-                rcTextC(n->lines[i].text, .color = hot ? s.text : s.textMuted, .size = T_HINT,
-                        .select = RC_SELECT_NONE);
+                rcTextC(n->lines[i].text, .color = hot ? s.text : s.textMuted, .size = T_HINT);
             }
         }
     }
@@ -417,7 +413,8 @@ static inline void note_pane(RC_App *app, AppState *st) {
 
     rcColumn(.bg = s.background, .w = "grow", .h = "grow") {
         if (!n) {
-            rcColumn(.gap = 12, .align = "cc", .w = "grow", .h = "grow") {
+            rcColumn(.gap = 12, .align = "cc", .w = "grow", .h = "grow",
+                     .className = "select-text") {
                 rcTextL("No note is open", .font = rcFontSemibold((float)T_TITLE), .color = s.text);
                 rcTextL("Pick one from the file list, or start with Welcome.",
                         .color = s.textMuted, .size = T_BODY);
@@ -427,8 +424,10 @@ static inline void note_pane(RC_App *app, AppState *st) {
             }
         } else {
             rcRow(.w = "grow", .h = "grow") {
+                /* The note is the text a person copies: select-text gives it back. */
                 rcColumn(.id = "note_scroll", .pt = 32, .pb = 48, .pl = side, .pr = side,
-                         .align = "tc", .scroll = "v", .w = "grow", .h = "grow") {
+                         .align = "tc", .scroll = "v", .w = "grow", .h = "grow",
+                         .className = "select-text") {
                     /* A readable measure caps the column; without one an unset .wMax is none. */
                     rcColumn(.w = "grow", .wMax = st->set.readable ? RC_VAL(st->set.lineWidth)
                                                                    : RC_UNSET_VAL) {

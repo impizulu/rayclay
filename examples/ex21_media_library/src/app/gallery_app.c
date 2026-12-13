@@ -19,7 +19,7 @@
       rows a frame (gallery_pump), so no frame stalls and a zoom sharpens where it lands. The
       viewer does the same at 1280 px.
 
-      The frames. Nothing here moves by itself under RC_RENDER_ON_DEMAND: gallery_wants_frame
+      The frames. Nothing here moves by itself under RC_RENDER_ON_DEMAND: gallery_wants_frames
       says when a frame is owed, and main.c asks for it.
 
     The library is a demo: favorites, captions, edits and deletions last until the app closes,
@@ -71,6 +71,8 @@
                                  from which it keeps its title and date, cut short if need be */
 #define GAL_BAND_FIELD 872    /* its width from which the search field stays open          */
 #define GAL_BAND_ZOOM  1000   /* and from which a docked bar shows the zoom capsule        */
+#define GAL_BAND_FINGER 320   /* and from which, less the window's controls, a finger's bar
+                                 does: its title keeps what a 320 px phone's bar gives it  */
 #define GAL_JOB_PIXELS (GAL_THUMB_EDGE * GAL_THUMB_EDGE)  /* a picture job's work a frame  */
 #define GAL_TEXT_BYTES 4096   /* a frame's formatted text: a count, a clock, a transcript's
                                  times                                                     */
@@ -208,7 +210,13 @@ static void ui_strong(const char *text, int size, RC_Color color) {
             .select = RC_SELECT_NONE);
 }
 
-/* A round icon button, its fill and hover shade the classes in @p look. A live one is
+/* A rule across a panel, drawn as a border: one device thickness at every scale and position,
+   in the border color of the style rcSetStyle installed. */
+static void hairline(void) {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
+}
+
+/* A round icon button, its fill and hover shade the classes in `look`. A live one is
    .focusable: a Tab stop that Enter and Space click, as they click an rcButton. A dead one is
    .disabled, as a <button disabled> is: it keeps its place, so a bar never reflows under the
    pointer, and it fades, takes no hover, no click and no focus. */
@@ -246,11 +254,17 @@ static void gallery_buffers(void) {
     g_tile = (unsigned char *)rcArenaAlloc(&g_arena, one);
 }
 
-/* Writes a slot's picture through an edit: the viewer's image, at once. */
+/* Writes a slot's picture through an edit: the viewer's image, at once. A photo as shot goes
+   up as it is, as a tile's does: the generator writes every pixel opaque, so the edit's pass
+   would only copy it. */
 static void full_show(GalFull *f, const GalEdit *edit) {
-    int w, h;
-    gal_edit_apply(f->pixels, f->w, f->h, edit, g_edited, &w, &h);
-    rcImageUpdate(&f->image, g_edited, w, h, 0, RC_PIXEL_RGBA8);
+    if (gal_edit_is_identity(edit)) {
+        rcImageUpdate(&f->image, f->pixels, f->w, f->h, 0, RC_PIXEL_RGBA8);
+    } else {
+        int w, h;
+        gal_edit_apply(f->pixels, f->w, f->h, edit, g_edited, &w, &h);
+        rcImageUpdate(&f->image, g_edited, w, h, 0, RC_PIXEL_RGBA8);
+    }
 }
 
 static GalFull *full_slot_of(int photo) {
@@ -266,7 +280,7 @@ static const RC_Image *gallery_picture(int photo) {
     return f && f->ready ? &f->image : &g_thumb[photo];
 }
 
-/* Starts rendering @p photo at viewer size, in the slot nobody asked for longest ago. */
+/* Starts rendering `photo` at viewer size, in the slot nobody asked for longest ago. */
 static void full_start(AppState *st, int photo) {
     int best = 0;
     for (int s = 1; s < GAL_FULL_SLOTS; s++)
@@ -288,24 +302,33 @@ static void full_start(AppState *st, int photo) {
 /* A tile's picture can always be rendered again, so it belongs in rcAppCachePath: no phone
    backs that folder up, and the system may empty it, so a missing file only means rendering
    it again. What the user made (favorites, captions) would go under rcAppDataPath instead.
-   The name carries the generator's version, so a new generator never shows an old picture. */
-static bool thumb_path(char *path, int cap, int photo, int edge) {
+   The name carries the generator's version, so a new generator never shows an old picture,
+   and what the picture is, its shoot, spot, seed and pixel size, never its place in the
+   catalog: a catalog that gains or loses a photo cannot hand a tile another photo's file, or
+   one of another shape with the same count of bytes. */
+static bool thumb_path(char *path, int cap, const GalPhoto *p, int w, int h) {
     const char *dir = rcAppCachePath("RayClay", "Photos");
     int pos = 0;
     if (!dir)
         return false;
     gal_put(path, &pos, cap, dir);
     gal_put(path, &pos, cap, "thumb-" GAL_PICTURE_VERSION "-");
-    gal_put_int(path, &pos, cap, photo);
+    gal_put_int(path, &pos, cap, p->shoot);
     gal_put(path, &pos, cap, "-");
-    gal_put_int(path, &pos, cap, edge);
+    gal_put_int(path, &pos, cap, p->spot);
+    gal_put(path, &pos, cap, "-");
+    gal_put_int(path, &pos, cap, (int)p->seed);
+    gal_put(path, &pos, cap, "-");
+    gal_put_int(path, &pos, cap, w);
+    gal_put(path, &pos, cap, "x");
+    gal_put_int(path, &pos, cap, h);
     gal_put(path, &pos, cap, ".rgba");
     /* A path cut at the buffer's end names some other file, which a save would write over: the
        tile renders instead. */
     return pos < cap - 1;
 }
 
-/* A box @p w by @p h in device px, a photo covering it: the picture's long edge that takes is
+/* A box `w` by `h` in device px, a photo covering it: the picture's long edge that takes is
    the next size up that shows no steps, doubling from the smallest so a library keeps few
    sizes. A tile whose shape differs from the photo's is cropped, and needs the longer edge. */
 static void picture_want(AppState *st, int photo, float w, float h) {
@@ -382,7 +405,7 @@ static void tile_start(AppState *st, int photo, int edge, bool useCache) {
     int    w, h;
     gal_photo_size(p, edge, &w, &h);
     gallery_buffers();
-    if (useCache && thumb_path(path, sizeof path, photo, edge)
+    if (useCache && thumb_path(path, sizeof path, p, w, h)
         && rcLoadFile(path, &file, &length) == RC_FILE_OK
         && length == (size_t)w * (size_t)h * 4u) {
         tile_show(st, photo, (const unsigned char *)file, w, h);
@@ -401,7 +424,7 @@ static void tile_step(AppState *st, bool useCache) {
         return;
     const int w = g_tileJob.w, h = g_tileJob.h;
     char path[640];
-    if (useCache && thumb_path(path, sizeof path, g_tilePhoto, w > h ? w : h))
+    if (useCache && thumb_path(path, sizeof path, &st->store.photo[g_tilePhoto], w, h))
         rcSaveFile(path, g_tile, (size_t)w * (size_t)h * 4u, 0);
     tile_show(st, g_tilePhoto, g_tile, w, h);
     g_tilePhoto = -1;
@@ -579,7 +602,7 @@ static GalRect rect_shift(GalRect r, float dy) {
     return r;
 }
 
-/* Where photo @p i is in the wall's own box right now, and how opaque, mid-zoom or at rest. */
+/* Where photo `i` is in the wall's own box right now, and how opaque, mid-zoom or at rest. */
 static bool wall_place(const AppState *st, int i, float scroll, GalRect *r, float *alpha) {
     const int to = st->wall.state[i];
     if (st->morph >= 1.0f) {
@@ -939,7 +962,7 @@ static void wall_empty(const AppState *st, const GalFrame *f) {
    one path through the code. */
 static void wall_draw(AppState *st, const GalFrame *f) {
     wall_sync(st, f);
-    RC_ScrollInfo info = rcGetScrollInfo("Wall");
+    RC_ScrollInfo info = rcGetScrollInfo("wall");
     float scroll = info.found ? info.offsetY : st->wallScroll;
 
     /* A new height's range is known a frame after it is laid out, so the scroll follows then. */
@@ -952,7 +975,7 @@ static void wall_draw(AppState *st, const GalFrame *f) {
             st->scrollPending = false;
         } else if ((info.maxOffsetY > room - 1.0f && info.maxOffsetY < room + 1.0f)
                    || st->morph >= 1.0f) {
-            rcScrollBy("Wall", 0.0f, st->scrollTarget - scroll);
+            rcScrollBy("wall", 0.0f, st->scrollTarget - scroll);
             scroll = st->scrollTarget;
             st->scrollPending = false;
         }
@@ -960,13 +983,13 @@ static void wall_draw(AppState *st, const GalFrame *f) {
     st->wallScroll = scroll;
 
     if (st->store.visibleCount == 0) {
-        rcColumn(.id = "Wall", .pt = (float)f->bandFoot, .w = "grow", .h = "grow") {
+        rcColumn(.id = "wall", .pt = (float)f->bandFoot, .w = "grow", .h = "grow") {
             wall_empty(st, f);
         }
         return;
     }
 
-    rcColumn(.id = "Wall", .scroll = "v", .w = "grow", .h = "grow",
+    rcColumn(.id = "wall", .scroll = "v", .w = "grow", .h = "grow",
              .scrollOffset = { 0.0f, st->wallScroll }) {
         rcBox(.w = "grow", .hType = RC_PX(st->wall.height)) {}
         /* A folded photo draws first so its month's cover lies on top of it. */
@@ -1060,7 +1083,7 @@ static void band_segments(AppState *st, const GalFrame *f, const GalBandInk *b) 
     }
 }
 
-/* The search box grows to @p maxW, or as far as the row lets it at 0. Its class takes the
+/* The search box grows to `maxW`, or as far as the row lets it at 0. Its class takes the
    tap height of the controls beside it and their fill (over a photograph, the theme's
    surface-alt). Its clear x empties the query and returns true, so the wall refilters
    and goes back to the top as for any edit. */
@@ -1136,11 +1159,11 @@ static void wall_band(AppState *st, const GalFrame *f) {
         } else if (!squeezed) {
             rcColumn(.gap = 1, .overflow = "hidden", .w = "grow", .className = "min-w-0") {
                 rcTextC(gallery_scope_title(st), .font = rcFontSemibold(phone ? 20.0f : 15.0f),
-                        .color = b.ink, .wrap = "e", .select = RC_SELECT_NONE);
+                        .color = b.ink, .wrap = "e");
                 rcTextC(wall ? band_subtitle(st, st->wallScroll, f)
                              : st->tab == GAL_TAB_MEMORIES ? "Stories from your trips"
                                                            : "Your collections",
-                        .color = b.muted, .size = 12, .wrap = "e", .select = RC_SELECT_NONE);
+                        .color = b.muted, .size = 12, .wrap = "e");
             }
         } else if (!fieldOut) {
             rcSpacer() {}
@@ -1149,8 +1172,11 @@ static void wall_band(AppState *st, const GalFrame *f) {
               .noDrag = true) {
             if (wall && st->store.visibleCount > 0 && !searching) {
                 /* A short bar gives the capsule's room to the title and its dates: the
-                   segments still change the view, and the - and = keys the tile size. */
-                if (phone || room >= GAL_BAND_ZOOM)
+                   segments still change the view, and the - and = keys the tile size. The
+                   phone layout's bar is short only where a finger's 44 px controls stand
+                   beside the window's own buttons: a phone has none and keeps the capsule. */
+                if (phone ? !f->coarse || room - rcWindowControlsWidth() >= GAL_BAND_FINGER
+                          : room >= GAL_BAND_ZOOM)
                     band_zoom(st, f, &b);
                 if (!phone && !(st->searchOpen && !roomy))
                     band_segments(st, f, &b);
@@ -1178,7 +1204,8 @@ static void wall_band(AppState *st, const GalFrame *f) {
             }
             if (phone && ui_icon("appearance", st->darkMode ? rcIconSun : rcIconMoon, b.ink,
                                  b.button, f->tap, 16.0f, true,
-                                 st->darkMode ? "Light appearance" : "Dark appearance"))
+                                 st->darkMode ? "Switch to the light theme"
+                                              : "Switch to the dark theme"))
                 st->darkMode = !st->darkMode;
         }
         if (fieldOut)
@@ -1198,7 +1225,7 @@ static void wall_float_switcher(AppState *st, const GalFrame *f) {
     GalFrame over = *f;
     over.over = true;
     const GalBandInk b = band_ink(&over);
-    rcRow(.id = "ViewSwitch",
+    rcRow(.id = "view_switch",
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_CENTER,
                         .element = RC_ANCHOR_BOTTOM_CENTER, .offset = { 0.0f, -14.0f },
                         .zIndex = 3 }) {
@@ -1212,7 +1239,7 @@ static void wall_selection_bar(AppState *st, const GalFrame *f) {
         return;
     const bool deleted = st->scope == GAL_SCOPE_DELETED;
     const bool some = st->pickedCount > 0;
-    rcRow(.id = "SelectBar", .gap = 4, .pl = 16, .pr = 6, .py = 6, .align = "cl",
+    rcRow(.id = "select_bar", .gap = 4, .pl = 16, .pr = 6, .py = 6, .align = "cl",
           .borderRadius = "all-full",
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_CENTER,
                         .element = RC_ANCHOR_BOTTOM_CENTER,
@@ -1324,7 +1351,7 @@ static void gallery_sidebar(AppState *st, const GalFrame *f) {
     const bool      lib = st->tab == GAL_TAB_LIBRARY;
 
     rcColumn(.p = 8, .h = "grow", .wType = RC_PX(GAL_SIDE_W)) {
-        rcColumn(.id = "Sidebar", .bg = f->pal.sideFill, .gap = 1,
+        rcColumn(.id = "sidebar", .bg = f->pal.sideFill, .gap = 1,
                  .p = 10, .px = 12, .scroll = "v", .borderRadius = "all-2xl",
                  .border = { .color = f->pal.sideEdge, .width = 1 }, .w = "grow", .h = "grow",
                  .shadow = { .color = rcWithAlpha(RC_BLACK, st->darkMode ? 0.43f : 0.133f),
@@ -1358,8 +1385,11 @@ static void gallery_sidebar(AppState *st, const GalFrame *f) {
                     picture_want(st, cover, 20.0f * f->pixels, 20.0f * f->pixels);
             }
             rcSpacer() {}
+            /* The row names the theme it switches to, short as ex06's switch is: under a finger
+               the sidebar's scroll bar takes a 12 px band, and the long pair would end in an
+               ellipsis on a tablet on its side. */
             if (side_row("side_theme", st->darkMode ? rcIconSun : rcIconMoon, NULL,
-                         st->darkMode ? "Light Appearance" : "Dark Appearance", NULL, false, f))
+                         st->darkMode ? "Light theme" : "Dark theme", NULL, false, f))
                 st->darkMode = !st->darkMode;
         }
     }
@@ -1378,7 +1408,7 @@ static bool tab_item(const char *id, RC_IconCallback icon, const char *label, bo
 }
 
 static void gallery_tabbar(AppState *st, const GalFrame *f) {
-    rcBox(.bg = f->style.border, .w = "grow", .h = "1px") {}
+    hairline();
     rcRow(.bg = f->style.chrome, .pb = f->safe.bottom, .pl = f->safe.left, .pr = f->safe.right,
           .w = "grow", .hType = RC_PX(GAL_TABBAR_H + f->safe.bottom)) {
         if (tab_item("tab_library", rcIconImages, "Library", st->tab == GAL_TAB_LIBRARY, f))
@@ -1439,7 +1469,7 @@ static void gallery_memories_page(AppState *st, const GalFrame *f) {
     float rowH = (f->wallH - top - pad - gap) * 0.5f;
     rowH = rowH < 180.0f ? 180.0f : rowH;
 
-    rcColumn(.id = "MemoryScroll", .gap = (float)gap, .pt = (float)top, .pb = (float)pad,
+    rcColumn(.id = "memory_scroll", .gap = (float)gap, .pt = (float)top, .pb = (float)pad,
              .px = (float)pad, .scroll = "v", .w = "grow", .h = "grow") {
         if (stack) {
             for (int c = 0; c < GAL_MEMORY_COUNT; c++)
@@ -1467,7 +1497,7 @@ static void gallery_albums_page(AppState *st, const GalFrame *f) {
     const uint16_t pad = 16, gap = 14;
     const float cw = (f->wallW - 2.0f * pad - (float)gap) / 2.0f;
 
-    rcColumn(.id = "AlbumScroll", .gap = 16, .pt = (float)(f->bandFoot + 8.0f), .pb = 24,
+    rcColumn(.id = "album_scroll", .gap = 16, .pt = (float)(f->bandFoot + 8.0f), .pb = 24,
              .px = pad, .scroll = "v", .w = "grow", .h = "grow") {
         for (int r = 0; r < GAL_ALBUM_COUNT + 2; r += 2) {
             rcRow(.gap = gap) {
@@ -1510,7 +1540,7 @@ static void gallery_albums_page(AppState *st, const GalFrame *f) {
    the viewer lifts itself over the wall's tiles (ui_viewer.h), and while the player is open
    the page is not declared at all. */
 static void gallery_pane(AppState *st, const GalFrame *f, bool chrome) {
-    rcColumn(.id = "Pane", .w = "grow", .h = "grow") {
+    rcColumn(.id = "pane", .w = "grow", .h = "grow") {
         if (st->tab == GAL_TAB_MEMORIES) {
             gallery_memories_page(st, f);
         } else if (st->tab == GAL_TAB_ALBUMS) {
@@ -1543,9 +1573,9 @@ static void gallery_keys(AppState *st) {
         }
     }
     /* The keys that move a page work on whichever page is up. */
-    const char *page = st->tab == GAL_TAB_MEMORIES ? "MemoryScroll"
-                       : st->tab == GAL_TAB_ALBUMS ? "AlbumScroll"
-                       : st->store.visibleCount > 0 ? "Wall" : NULL;
+    const char *page = st->tab == GAL_TAB_MEMORIES ? "memory_scroll"
+                       : st->tab == GAL_TAB_ALBUMS ? "album_scroll"
+                       : st->store.visibleCount > 0 ? "wall" : NULL;
     if (page) {
         if (rcKeyPressed(RC_KEY_HOME)) rcScrollToTop(page);
         if (rcKeyPressed(RC_KEY_END)) rcScrollToBottom(page);
@@ -1638,7 +1668,7 @@ void gallery_update(AppState *st, const AppCtx *ctx) {
     gallery_pump(st, want, wants, ctx->mode != APP_BENCH);
 }
 
-bool gallery_wants_frame(const AppState *st) {
+bool gallery_wants_frames(const AppState *st) {
     bool owed = false;
     for (int i = 0; i < GAL_PHOTO_COUNT; i++)
         owed = owed || picture_owed(st, i);
@@ -1700,11 +1730,13 @@ void gallery_layout(AppState *st, const AppCtx *ctx) {
         gallery_keys(st);
 
     /* Docked, the insets pad the whole room. On a phone the wall runs under the status bar and
-       the tab bar under the home indicator and a side cutout: each pads its own content. */
-    rcRow(.id = "Root", .bg = f.style.background, .pt = (float)(f.docked ? f.safe.top : 0.0f),
+       the tab bar under the home indicator and a side cutout: each pads its own content. Every
+       word in the library names a place to go or a picture, so the room says select-none once. */
+    rcRow(.id = "root", .bg = f.style.background, .pt = (float)(f.docked ? f.safe.top : 0.0f),
           .pb = (float)(f.docked ? f.safe.bottom : 0.0f),
           .pl = (float)(f.docked ? f.safe.left : 0.0f),
-          .pr = (float)(f.docked ? f.safe.right : 0.0f), .w = "grow", .h = "grow") {
+          .pr = (float)(f.docked ? f.safe.right : 0.0f), .w = "grow", .h = "grow",
+          .className = "select-none") {
         if (paneUp) {
             if (f.docked) {
                 gallery_sidebar(st, &f);
@@ -1728,17 +1760,17 @@ void gallery_layout(AppState *st, const AppCtx *ctx) {
     /* A bar goes with the pane that declared it this frame. */
     if (paneUp) {
         if (st->tab == GAL_TAB_MEMORIES)
-            wall_scrollbar("MemoryScroll");
+            wall_scrollbar("memory_scroll");
         else if (st->tab == GAL_TAB_ALBUMS)
-            wall_scrollbar("AlbumScroll");
+            wall_scrollbar("album_scroll");
         else if (st->store.visibleCount > 0)
-            wall_scrollbar("Wall");
+            wall_scrollbar("wall");
         if (f.docked)
-            wall_scrollbar("Sidebar");
+            wall_scrollbar("sidebar");
     }
 }
 
-/* Presses the element @p id on this frame and lets go on the next, wherever it is laid out, so
+/* Presses the element `id` on this frame and lets go on the next, wherever it is laid out, so
    the scenario never carries a coordinate a layout change could move. */
 static void bench_press(const AppInputSink *in, const char *id) {
     RC_Box box = rcGetElementBox(id);

@@ -1,6 +1,6 @@
 # RayClay API
 
-> **v1.1.x quick reference card**: every public symbol.
+> **v1.2 quick reference card**: every public symbol.
 
 Guides: [getting-started.md](getting-started.md), [ui.md](ui.md), [desktop.md](desktop.md),
 [mobile.md](mobile.md), [web.md](web.md).
@@ -122,7 +122,7 @@ rcText(string, ...);                                                            
 rcTextC(cstr, ...);                                                             // Text from C string
 rcSelectable(on)                                                                // Bool to RC_SelectMode
 RC_TextElementConfig rcBuildTextConfig(RC_TextOptions options);                 // Options to text config
-float rcTextWidth(uint16_t font, uint16_t size, const char *text, int length);  // Measure text run
+float rcTextWidth(uint16_t font, uint16_t size, const char *text, int length);  // Measure text run; length<0 = strlen
 
 // Scrolling and long lists
 void rcScrollbar(const char *containerId, ...);                        // Draw scrollbar
@@ -150,7 +150,7 @@ bool rcTextInput(const char *id, char *buf, int capacity, ...);                 
 bool rcTextArea(const char *id, char *buf, int capacity, ...);                   // Multiline field; true when edited
 void rcProgress(const char *id, float fraction, ...);                            // Draw progress bar
 
-// Menus and modals: Begin returns true while open
+// Menus and modals
 bool rcBeginMenu(const char *id, const char *label, ...);       // Menu button
 void rcEndMenu(void);                                           // End menu body
 bool rcBeginContextMenu(const char *id, const char *targetId, ...);  // Right-click menu on target
@@ -208,6 +208,7 @@ bool rcKeyPressed(RC_Key key);                    // Check key went down
 bool rcKeyPressedOn(const char *id, RC_Key key);  // Check key went down on that focused stop
 bool rcKeyReleased(RC_Key key);                   // Check key went up
 bool rcModDown(RC_Mod mod);                       // Check modifier is held
+const char *rcModLabel(RC_Mod mod);               // Modifier's hint label
 bool rcKeyEvent(int index, RC_KeyEvent *event);   // Frame's key presses, in order
 void rcKeyEventConsume(int index);                // Stop that press's typing and field action
 
@@ -231,10 +232,10 @@ uint16_t rcRegisterFontFromMemory(const char *family, RC_FontWeight weight, cons
 uint16_t rcFont(const char *family, RC_FontWeight weight, float size);           // Find registered font
 uint16_t rcFontSemibold(float size);                                             // Bundled Roboto SemiBold
 bool rcUnloadFont(uint16_t font);                                                // Free font slot
-int rcFontMissingGlyphs(uint16_t font, const char *text, int len, uint32_t *firstMissing);  // Count glyphs drawn as boxes
+int rcFontMissingGlyphs(uint16_t font, const char *text, int len, uint32_t *firstMissing);  // Count glyphs drawn as boxes, -1: no font; len<0 = strlen
 
 // Images and SVG
-RC_Image rcLoadImage(const char *path);                               // Load PNG, JPG, BMP, GIF or WebP
+RC_Image rcLoadImage(const char *path);                               // Load image file
 RC_Image rcLoadImageFromMemory(const void *bytes, size_t length);     // Same, from memory
 RC_ImagePixels rcLoadImagePixels(const char *path);                   // Decode to RGBA8 you own
 RC_ImagePixels rcLoadImagePixelsFromMemory(const void *bytes, size_t length);     // Decode from memory
@@ -317,7 +318,7 @@ void rcReleaseFile(const char *path);                                           
 ## module: network
 
 ```c
-// HTTP: start once, read each frame, as fetch()
+// HTTP, as fetch()
 RC_Fetch rcFetch(const char *url, ...);                                     // Start request
 const char *rcFetchCheck(const char *url, ...);                             // Check request, send nothing
 RC_FetchResult rcFetchResult(RC_Fetch fetch);                               // Request state
@@ -345,7 +346,7 @@ bool rcWebSocketClose(RC_WebSocket ws, int code, const char *reason);           
 void rcWebSocketFree(RC_WebSocket ws);                                          // Release socket
 
 // No window: your loop hosts the network
-void rcFetchAttach(...);             // Host it in your loop
+void rcFetchAttach(...);             // Start hosting
 void rcFetchDetach(void);            // Stop hosting
 int rcFetchUpdate(void);             // Apply what arrived
 int rcFetchWait(double maxSeconds);  // Wait for progress
@@ -400,7 +401,7 @@ RC_Json rcJsonGet(RC_Json v, const char *path);                               //
 int rcJsonCount(RC_Json v);                                                   // Count elements or members
 RC_Json rcJsonAt(RC_Json v, int i);                                           // Value at index
 RC_String rcJsonKey(RC_Json v, int i);                                        // Member name at index
-const char *rcJsonString(RC_Json v, const char *path, const char *fallback);  // String at path
+const char *rcJsonString(RC_Json v, const char *path, const char *fallback);  // String/number/bool text
 RC_String rcJsonText(RC_Json v, const char *path);                            // Text with its length
 double rcJsonNumber(RC_Json v, const char *path, double fallback);            // Number at path
 int64_t rcJsonInt64(RC_Json v, const char *path, int64_t fallback);           // Integer at path; 3.0 reads fallback
@@ -448,6 +449,7 @@ RC_String rcFormatInt(RC_Arena *arena, int64_t value, const char *separator);  /
 size_t rcFormatIntTo(char *buffer, size_t capacity, int64_t value, const char *separator);  // Group digits into buffer
 RC_String rcStringFromCStr(const char *cstr);                                  // Wrap C string, no copy
 void rcStrCopy(char *dst, const char *src, size_t dstsize);                    // Copy, always terminated
+int rcStrFind(const char *text, const char *needle, bool ignoreCase);          // indexOf: offset or -1
 RC_PRINTF_FMT(fmt_pos, args_pos)                                               // Check printf-style helper's format
 
 // Logs, time and crypto
@@ -508,7 +510,7 @@ RC_AppOptions            // width height title clearColor fontPath fontSizes fon
 RC_WindowOptions         // title width height minWidth minHeight placement x y topmost focusPolicy taskbar owner frame titlebar clearColor mirror renderMode renderWhileMinimized
                          // autoCursorsDisabled debugToggleKey scratchArenaBytes startLayoutElements maxLayoutElements zoom updateCallback layoutCallback frameEndCallback
                          // stateCallback userData
-RC_ZoomOptions           // disabled minZoom maxZoom ladder ladderCount step wheelStep bindZoomIn bindZoomOut bindZoomReset inDisabled outDisabled resetDisabled wheelDisabled mode pan bindPan
+RC_ZoomOptions           // disabled minZoom maxZoom ladder ladderCount step wheelStep bindZoomIn bindZoomOut bindZoomReset inDisabled outDisabled resetDisabled wheelDisabled mode pan bindPan start
 RC_TitlebarOptions       // className controlsLeft hideTitle hideMinimize hideMaximize height title minimize maximize close zoomWithContent allowControlsClip
 RC_TitlebarButtonIcons   // normal hover press
 RC_WindowControlOptions  // className
@@ -521,7 +523,7 @@ RC_ClipboardResult       // status text
 
 // Elements and text
 RC_ComponentOptions    // id focusable bg gap p pt pb pl pr px py align scroll overflow borderRadius disabled border noDrag captureWheel scrollStickToEnd captureTouch w h wType hType wMin
-                       // wMax hMin hMax aspectRatio gradient shadow floating image imageFit imageTint overlay tooltip className scrollOffset opacity transition
+                       // wMax hMin hMax aspectRatio gradient shadow floating image imageFit imageTint overlay tooltip className scrollOffset opacity transition scrollPt scrollPb
 RC_Border              // color width
 RC_Gradient            // from to dir
 RC_Shadow              // color x y blur spread
@@ -545,12 +547,12 @@ RC_MenuOptions                                       // disabled className popup
 RC_ContextMenuOptions                                // className
 RC_MenuItemOptions                                   // disabled className leadingIcon
 RC_ModalOptions                                      // className noBackdropDismiss modality placement offset exiting
-RC_TableColumn                                       // header wType align w id priority wMin
+RC_TableColumn                                       // header wType align w id priority wMin headerClassName
 RC_TableOptions                                      // className headerClassName cellPadding
 RC_TableRowOptions                                   // id className focusable
 RC_SplitOptions                                      // className minFraction maxFraction handleThickness
 RC_Series                                            // y x count kind color label thickness axis points colors
-RC_Axis                                              // min max label ticks grid hide ticksExact decimals unit labels format formatUserData readoutFormat
+RC_Axis                                              // min max label ticks grid hide ticksExact decimals unit labels format formatUserData readoutFormat; formats return snprintf's length
 RC_ChartOptions                                      // className x y y2 legend tooltip tooltipPlace tooltipAnchor tooltipOffsetX tooltipOffsetY tooltipClassName barWidth barRadius gridColor locale
 RC_SparklineOptions                                  // className kind color min max thickness
 
@@ -704,6 +706,7 @@ RC_VIOLET_* RC_PURPLE_* RC_FUCHSIA_* RC_PINK_* RC_ROSE_*
 
 ```text
 // NOTE: set a knob on library and code alike
+// RC_NO_*=0/OFF/FALSE/NO: #error, leave undefined
 RC_NO_UI_HELPERS RC_NO_STYLE RC_NO_COLOR_PALETTE             // Your code only: hide elements and widgets, theme, palette
 RC_NO_IMAGE RC_NO_WEBP RC_NO_SVG RC_NO_FILE_DIALOG           // Drop images, WebP, SVG, dialogs
 RC_NO_NET RC_NO_JSON RC_NO_UPDATE RC_NO_MEDIA                // Drop module, keep stubs
@@ -713,13 +716,13 @@ RC_NO_DEFAULT_APP_ICON RC_NO_LIVE_RESIZE                     // Drop app icon, r
 RC_SOUND                                                     // 0 compiles sounds out
 RC_DEBUG_TOOLS                                               // 1 adds layout inspector
 RC_PERF_COUNTERS                                             // 1 adds rcWindowPerfFrame
-RC_GFX_MSAA_SAMPLES                                          // Antialias samples: 1, 2 or 4 (default)
-RC_FONT_ATLAS_W RC_FONT_ATLAS_H                              // Glyph atlas px, power of two: 2048
+RC_GFX_MSAA_SAMPLES                                          // Antialias samples: 1, 2 or 4 (default); else #error
+RC_FONT_ATLAS_W RC_FONT_ATLAS_H RC_MAX_FONTS                 // Glyph atlas px, power of two: 2048; font slots: 16
 RC_GFX_BACKEND_GL RC_GFX_BACKEND_D3D11 RC_GFX_BACKEND_METAL  // Single header: pick renderer
 RAYCLAY_IMPLEMENTATION RAYCLAY_GLFW_IMPLEMENTATION           // Single header: one C11/.m file each
 RAYCLAY_NO_GUI                                               // Single header: base, JSON, network; no rcStringFromCStr, process, machine
 -DRC_WINDOW_BACKEND=GLFW|SDL3                                // CMake: desktop window host
 -DRC_GFX_BACKEND=gl|d3d11|metal                              // CMake: renderer
 -DRC_SIZE_OPT=ON                                             // CMake: smallest binary
--DRC_NO_NET=ON -DRC_NO_WEBP=ON -DRC_SOUND=OFF -DRC_GUI=OFF   // CMake: drop networking, WebP, sounds, GUI
+-DRC_NO_NET=ON -DRC_NO_WEBP=ON -DRC_SOUND=OFF -DRC_GUI=OFF   // CMake: drop each
 ```

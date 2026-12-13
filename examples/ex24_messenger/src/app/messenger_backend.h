@@ -1,6 +1,6 @@
 /*
     messenger_backend.h - the messenger's model: conversations, messages, reactions,
-    delivery ticks, the scripted people who keep it alive, and search.
+    delivery check marks, the scripted people who keep it alive, and search.
 
     Pure C, no RayClay dependency, no clock, no rand(), no I/O: it takes an injected
     `dt` and is reproducible frame for frame, so a scripted run and a window run the same
@@ -32,7 +32,7 @@
 typedef enum { MSG_KIND_TEXT = 0, MSG_KIND_PHOTO, MSG_KIND_STICKER, MSG_KIND_EVENT } MsgKind;
 typedef enum { MSG_DIR_INCOMING = 0, MSG_DIR_OUTGOING } MsgDir;
 
-/* The ticks of an outgoing message, in the order a send walks them. READ is 0, so a
+/* The check marks of an outgoing message, in the order a send walks them. READ is 0, so a
    memset store and an incoming message both read as settled. QUEUED is a line a live
    room has yet to send (live_room.h takes it from there), FAILED a line that did not go. */
 typedef enum {
@@ -105,7 +105,7 @@ typedef struct {
     int32_t         convCount;
     int32_t         openConv;              /* the chat on screen: no unread piles up there */
     int32_t         liveConv;              /* the channel a live socket owns; -1 = none   */
-    bool            readReceipts;          /* off: no read ticks either way               */
+    bool            readReceipts;          /* off: no read check marks either way         */
     uint32_t        nowClock;              /* now: seconds since midnight                 */
     int32_t         today;                 /* days since 1970-01-01: the demo's 0, Thursday */
     int64_t         shift;                 /* how far the corpus moved off the demo's now */
@@ -347,7 +347,7 @@ typedef struct {
     uint8_t     reactN;  /* how many gave it           */
     bool        mine;    /* you gave it too            */
     bool        star;
-    uint8_t     deliv;   /* your line's ticks          */
+    uint8_t     deliv;   /* your line's check marks    */
 } MsgSeedLine;
 
 /* R_ names match messenger_art.h's first six stickers. */
@@ -1035,8 +1035,8 @@ static void msg_start_typing(MsgConversation *c, int from, float seconds) {
     c->typingLeft = seconds;
 }
 
-/* The ticks of a send walk on the same injected clock as everything else, and the last
-   one, read, waits for someone who is online. */
+/* The check marks of a send walk on the same injected clock as everything else, and the
+   last one, read, waits for someone who is online. */
 static void msg_step_outbox(MsgStore *st, float dt) {
     for (int i = st->outCount - 1; i >= 0; i--) {
         MsgMessage *m = msg_find(st, st->outConv[i], st->outId[i]);
@@ -1191,7 +1191,8 @@ float msg_next_change(const MsgStore *st) {
             next = msg_sooner(next, c->replyIn);
         if (c->typingLeft > 0.0f)
             next = msg_sooner(next, c->typingLeft);
-        if (c->count && c->items[c->count - 1].age < MSG_ENTER_SECONDS)
+        /* A line opens up in the chat on screen only: elsewhere its row changed once. */
+        if (k == st->openConv && c->count && c->items[c->count - 1].age < MSG_ENTER_SECONDS)
             next = 0.0f;
     }
     return next == none ? -1.0f : next;
@@ -1287,12 +1288,14 @@ void msg_line_set_time(MsgStore *st, int convo, MsgMessage *m, uint32_t clock, u
 }
 
 /* "Now" from a wall clock: the user's date, in days since 1970-01-01, and the time of day.
-   The first call moves every line, and the corpus a channel is seeded from again, as far as
-   now moves, so each line keeps its age. After it a line stays at its time, a new date makes
-   it older, and the clock is the runner's alone: msg_store_step leaves it to these calls. */
+   The sample lines keep the times of day they were written at, so a "Morning" line reads in
+   the morning and yesterday's stay yesterday's. Only a clock earlier than the demo's noon
+   moves every line, and the corpus a channel is seeded from, back as far, so none is in the
+   future. After it a line stays at its time, a new date makes it older, and the clock is the
+   runner's alone: msg_store_step leaves it to these calls. */
 void msg_store_set_now(MsgStore *st, int32_t date, uint32_t clock) {
     const int64_t shift = st->wallClock ? -86400 * ((int64_t)date - st->today)
-                                        : (int64_t)clock - (int64_t)st->nowClock;
+                        : clock >= st->nowClock ? 0 : (int64_t)clock - (int64_t)st->nowClock;
     const bool moved = shift != 0 || date != st->today;   /* the list names weekdays too */
 
     st->wallClock = true;

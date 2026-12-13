@@ -43,7 +43,7 @@
     One source for the desktop, the web and the phones. Headless smoke: RAYCLAY_MAX_FRAMES=N
     draws N frames and exits 0.
 
-    Build: cmake --build build --target rayclay_ex24_messenger
+    Build target: rayclay_ex24_messenger
 */
 #define MESSENGER_WORKER_IMPLEMENTATION
 #include "app/live_room.h"
@@ -147,7 +147,7 @@ static void export_poll(RC_App *app, AppState *st) {
 
 /* The wall clock, as the user's own clock and calendar read it, is the app's now: a line you
    send carries the time you sent it, a live room's line the local time its server stamped,
-   and the sample chats keep their ages, so a line from two minutes ago still reads so. With
+   and the sample chats keep the times of day they were written at (msg_store_set_now). With
    no reading the app stays on its demo clock, noon on a Thursday. */
 static void set_real_now(AppState *st) {
     const double now = rcUnixTimeSeconds();
@@ -218,7 +218,7 @@ int main(void) {
 
     /* The one font size named here is the default face's, which the fields, menus and
        tooltips draw in: the rest are written where they are used, in messenger_app.c. */
-    static const float body_size[] = { 14.0f };
+    static const float sizes[] = { 14.0f };
 
     rcSetStyle(messenger_style(false));
 
@@ -227,7 +227,7 @@ int main(void) {
         .height              = 720,
         .title               = "RayClay Messenger",
         .clearColor          = rcGetStyle().background,
-        .fontSizes           = body_size,
+        .fontSizes           = sizes,
         .fontCount           = 1,
         /* Backs every rcFormat in the live room's log lines and URLs. */
         .scratchArenaBytes   = 256 * 1024,
@@ -236,8 +236,8 @@ int main(void) {
         .updateCallback      = demo_update,
         .layoutCallback      = demo_layout,
         .userData            = &runner,
-        .titlebar            = { .height = 40 },     /* the band IS the titlebar */
-        .renderMode          = RC_RENDER_ON_DEMAND,
+        .titlebar            = { .height = (int)MSG_BAR_WIDE },   /* the band IS the titlebar */
+        .minWidth            = 320,                               /* the narrowest window it fits */
     };
 
     return rcRunApp(&opts);

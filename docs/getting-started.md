@@ -73,8 +73,8 @@ int main(void) {
 - **Text and ids you pass are borrowed until the frame is drawn**, after your layout callback
   returns: give `rcText`, `rcTextC` and `.id` a literal, storage you own or `rcFormat` text, never
   a callback's local array. A `.tooltip` is copied when declared.
-- `rcFormat(rcAppArena(app), ...)` writes into the frame arena, valid until the next frame: 16 KiB,
-  or `.scratchArenaBytes`. A full arena returns `""`.
+- `rcFormat(rcAppArena(app), ...)` writes into the frame arena, valid until the next frame: from
+  16 KiB or `.scratchArenaBytes`, growing to 4 MiB.
 - Strings RayClay hands you stay RayClay's: a response body until `rcFetchFree`, dialog paths until
   the next `rcFileDialogOpen`. Copy what you keep.
 
@@ -110,8 +110,7 @@ static void quote_view(void) {
 - A token is never 0; work RayClay refuses still gets one, already answered with the reason.
 - A response of any status reads `DONE`; `ok` means 200-299. `FAILED` means no usable one.
 - `rcFileDialogPoll` returns each answer once (later polls read `NONE`): keep it.
-  `RC_FILE_DIALOG_OPENED_BY_OS` polls deep links and Open With ([mobile.md](mobile.md)).
-- The app holds at most 64 requests, 16 sockets and 16 media at once; past that a token reads
+- The app holds at most 64 requests, 16 sockets and 16 media; past that a token reads
   `UNAVAILABLE`, or `INVALID` for a request `rcFetchCheck` refuses. Six buffered requests run at
   once, beside up to 16 streams; the rest queue, their time limits running.
 - No request answers from an HTTP cache. A native one sends `User-Agent: RayClay/<MAJOR.MINOR>`
@@ -131,9 +130,10 @@ static void quote_view(void) {
 - Linux, Android and Windows speak HTTP/1.1, a connection per request in flight; macOS, iOS and
   the web negotiate HTTP/2 too.
 
-## Not in v1.1
+## Not in v1.2
 
-- Accessibility, ruby text, `rotate`, `scale`, `position: sticky` and scroll snapping: none.
+- Accessibility, right-to-left text, shaping, ruby text, `rotate`, `scale`, `position: sticky`,
+  scroll snapping: none.
 - Secure storage (Keychain, Keystore), notifications, purchases and platform sign-in: the
   system's API.
 

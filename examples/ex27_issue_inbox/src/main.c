@@ -151,7 +151,7 @@ static void app_classes(const Palette *p) {
 
 /* The live palette, set with the style between frames: in main() before the
    first, and in update() when the theme flips. */
-static Palette ui;
+static Palette pal;
 
 /* Geometry that is a choice. Below COMPACT_W a window gets the compact arm. A
    phone on its side can be wider (868 px usable on one), so is_compact() gives
@@ -430,7 +430,7 @@ static uint32_t nxt(uint32_t *s) {
     return (*s = *s * 1664525u + 1013904223u) >> 16;
 }
 
-/* THE BACKLOG IS A TIMELINE. The walk goes backwards from now a drawn gap at a
+/* THE BACKLOG IS A TIMELINE. The walk goes backward from now a drawn gap at a
    time, so age only ever grows along the array and newest-first costs no sort.
    Intake comes in waves around each release, which is what gives the Pulse chart
    a shape, and everything else follows from the age: a queue that is worked
@@ -738,12 +738,12 @@ static void compose_query(const Filter *f, char *out, int cap) {
 }
 
 /* Free text is ANDed word by word, and a word matches the title, the author or,
-   written as digits with or without the #, the issue number. */
-static bool word_matches(const Issue *it, const char *title, const char *w) {
+   written as digits with or without the #, the issue number. word_hits below
+   answers for the first two, this for the number, and words_match asks both. */
+static bool number_matches(const Issue *it, const char *w) {
     unsigned n = 0;
     int      i = w[0] == '#' ? 1 : 0;
 
-    if (has(title, w) || has(HANDLE[it->who], w)) return true;
     if (!w[i]) return false;
     /* Past nine digits a number is no issue's, and would wrap onto one's. */
     for (; w[i]; i++) {
@@ -751,6 +751,67 @@ static bool word_matches(const Issue *it, const char *title, const char *w) {
         n = n * 10u + (unsigned)(w[i] - '0');
     }
     return n == it->num;
+}
+
+/* The words a text holds, a bit each, and 0x80 to say the answer is known. */
+static unsigned words_in(const char *text, const char *const *word, int nw) {
+    unsigned bits = 0x80u;
+    int      k;
+
+    for (k = 0; k < nw; k++) if (has(text, word[k])) bits |= 1u << k;
+    return bits;
+}
+
+/* 100,000 seeded issues share a few thousand titles and 15 authors: title_into
+   composes a title from these few fields. So a search tests each title and each
+   handle once and remembers its words_in; 0 is not tested yet. An issue filed
+   this session has its own title, tested where it stands. */
+typedef struct {
+    uint8_t bug[SUBJECTS][PROBLEMS][CONTEXTS], slow[SUBJECTS][CONTEXTS];
+    uint8_t request[SUBJECTS][REQUESTS], docs[SUBJECTS], question[SUBJECTS];
+    uint8_t author[PEOPLE];
+} WordHits;
+typedef char WordsFitUnder0x80[WORDS < 8 ? 1 : -1];
+
+/* title_into's switch: a field it reads is a field the slot is keyed on. */
+static uint8_t *title_slot(WordHits *h, const Issue *it) {
+    const int s = it->subject;
+
+    switch (it->kind) {
+    case L_ENHANCEMENT: return &h->request[s][it->problem % REQUESTS];
+    case L_DOCS:        return &h->docs[s];
+    case L_QUESTION:    return &h->question[s];
+    case L_PERFORMANCE: return &h->slow[s][it->context];
+    default:            return &h->bug[s][it->problem % PROBLEMS][it->context];
+    }
+}
+
+static unsigned word_hits(const AppState *st, int i, WordHits *h, const char *const *word,
+                          int nw) {
+    const Issue *it   = &st->issue[i];
+    uint8_t     *slot = i < SPARE ? NULL : title_slot(h, it);
+    char         t[TITLE_CAP];
+    unsigned     bits;
+
+    if (!h->author[it->who]) h->author[it->who] = (uint8_t)words_in(HANDLE[it->who], word, nw);
+    if (slot && *slot) return *slot | h->author[it->who];
+    title_into(st, i, t, TITLE_CAP);
+    bits = words_in(t, word, nw);
+    if (slot) *slot = (uint8_t)bits;
+    return bits | h->author[it->who];
+}
+
+/* The whole word test for one issue: every word is in its title, in its author's
+   handle or is its number. */
+static bool words_match(const AppState *st, int i, WordHits *h, const char *const *word,
+                        int nw) {
+    const unsigned hit = word_hits(st, i, h, word, nw);
+    int            k;
+
+    for (k = 0; k < nw; k++) {
+        if (!(hit >> k & 1u) && !number_matches(&st->issue[i], word[k])) return false;
+    }
+    return true;
 }
 
 /* ---- the one O(issues) pass ------------------------------------------------ */
@@ -804,8 +865,12 @@ static void sort_rows(AppState *st) {
 static void tally(Counts *n, const Issue *it) {
     int l;
 
+    /* Only an open issue counts toward a label, so most issues, the closed ones, test it once
+       and skip the label loop. */
     n->openAll += it->open;
-    for (l = 0; l < LABELS; l++) if (it->open && it->labels >> l & 1u) n->labelOpen[l]++;
+    if (it->open) {
+        for (l = 0; l < LABELS; l++) if (it->labels >> l & 1u) n->labelOpen[l]++;
+    }
     if (it->milestone >= 0) {
         if (it->open) n->msOpen[it->milestone]++;
         else          n->msClosed[it->milestone]++;
@@ -838,9 +903,10 @@ static void issue_changed(AppState *st) {
    issue that just left the list; stayAt moves to the row that took its place. */
 static void rebuild(AppState *st) {
     static Counts zero;           /* static storage: all counts 0 */
+    WordHits      hits = { 0 };   /* every title and author untested */
     const Filter *f = &st->f;
     Counts       *n = &st->n;
-    char          words[QCAP], t[TITLE_CAP];
+    char          words[QCAP];
     const char   *word[WORDS];
     const int     was = st->selIssue;
     int           nw = 0, i, k;
@@ -861,11 +927,7 @@ static void rebuild(AppState *st) {
 
         tally(n, it);
         pass = filter_passes(f, it);
-        if (pass && nw) {
-            title_into(st, i, t, TITLE_CAP);
-            for (k = 0; k < nw && word_matches(it, t, word[k]); k++) ;
-            pass = k == nw;
-        }
+        if (pass && nw) pass = words_match(st, i, &hits, word, nw);
         if (pass) n->perState[it->open ? 0 : 1]++;
         listed = pass && (it->open != 0) != f->closed;
         if (listed) {
@@ -1068,6 +1130,20 @@ static bool two_panes(const AppState *st) {
     return st->split && st->page == PAGE_ISSUES && usable_width() >= (float)SPLIT_MIN;
 }
 
+/* The side safe bands, where the list spends them itself: alone on a compact page it
+   runs to the screen's side edges, as the bands above it do, so its header's band, the
+   cursor's tint and the rules between its rows pass under a phone's camera cutout, and
+   each pads its own content in. Beside the issue page, and on every other page, the
+   page's column keeps the side bands and these are zero. layout() reads it once a
+   frame, after the tabs, which may change the page, and before the rows, where a
+   click opens the issue page: a row drawn after that click keeps this frame's answer. */
+static RC_Insets list_sides(const AppState *st) {
+    const RC_Insets none  = { 0 };
+    const bool      alone = st->page == PAGE_ISSUES && !st->detailOpen && !two_panes(st);
+
+    return is_compact() && alone ? rcViewport().safe : none;
+}
+
 /* The list's rows, from the same numbers layout() places the pane with, so they
    are right on the frame the pane moves rather than one frame later. */
 static float rows_width(const AppState *st) {
@@ -1245,8 +1321,10 @@ static uint16_t weight(bool semibold, float size) {
     return semibold ? rcFontSemibold(size) : 0;
 }
 
-static void hrule(void) {
-    rcBox(.bg = ui.border, .w = "grow", .hType = RC_PX(1)) {}
+/* A border, not a 1 px fill: a border is one thickness wherever it lands, where a fill
+   covers two or three device pixels by its position on a phone. */
+static void hairline(void) {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
 
 /* "3 days ago", or "just now" inside the first hour. */
@@ -1270,9 +1348,9 @@ static void label_chip(int l) {
     const RC_Color tint = rcRgb((int)(c.r + (255.0f - c.r) * 0.45f),
                                 (int)(c.g + (255.0f - c.g) * 0.45f),
                                 (int)(c.b + (255.0f - c.b) * 0.45f));
-    const RC_Color ink  = ui.dark ? tint : luma > 140.0f ? rcRgb(31, 35, 40) : RC_WHITE;
+    const RC_Color ink  = pal.dark ? tint : luma > 140.0f ? rcRgb(31, 35, 40) : RC_WHITE;
 
-    rcBox(.bg = ui.dark ? rcWithAlpha(c, 0.18f) : c, .px = 8, .align = "cc",
+    rcBox(.bg = pal.dark ? rcWithAlpha(c, 0.18f) : c, .px = 8, .align = "cc",
           .borderRadius = "all-full", .hType = RC_PX(20)) {
         rcTextC(LABEL[l].name, .font = rcFontSemibold(12.0f), .color = ink, .wrap = "n",
                 .select = RC_SELECT_NONE);
@@ -1290,7 +1368,7 @@ static void label_chips(RC_Arena *m, uint32_t labels, int most) {
         else              more++;
     }
     if (more)
-        rcText(rcFormat(m, "+%d", more), .color = ui.muted, .size = 12, .wrap = "n",
+        rcText(rcFormat(m, "+%d", more), .color = pal.muted, .size = 12, .wrap = "n",
                .select = RC_SELECT_NONE);
 }
 
@@ -1315,8 +1393,8 @@ static void avatar(int who, float size) {
 /* A neutral outlined pill, for "Public" and "Author". */
 static void outline_badge(const char *text) {
     rcBox(.px = 8, .align = "cc", .borderRadius = "all-full",
-          .border = { .color = ui.border, .width = 1 }, .hType = RC_PX(20)) {
-        rcTextC(text, .color = ui.muted, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
+          .border = { .color = pal.border, .width = 1 }, .hType = RC_PX(20)) {
+        rcTextC(text, .color = pal.muted, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
     }
 }
 
@@ -1327,7 +1405,7 @@ static bool icon_button(const char *id, RC_IconCallback icon, const char *tip, b
     rcBox(.id = id, .align = "cc", .borderRadius = "all-md", .disabled = off,
           .wType = RC_PX(side), .hType = RC_PX(side), .tooltip = tip,
           .className = on ? "toggled" : "wash") {
-        icon(16.0f, on ? ui.fg : ui.muted);
+        icon(16.0f, on ? pal.fg : pal.muted);
     }
     return rcClicked(id);
 }
@@ -1349,8 +1427,8 @@ static const char *control_class(void) {
    text on the same left edge as the text above and below it. */
 static bool text_link(const char *id, RC_IconCallback icon, const char *text) {
     rcRow(.id = id, .gap = 8, .align = "cl", .hType = RC_PX(control_h())) {
-        if (icon) icon(16.0f, ui.accent);
-        rcTextC(text, .color = rcShowsHover(id) ? ui.fg : ui.accent, .wrap = "n",
+        if (icon) icon(16.0f, pal.accent);
+        rcTextC(text, .color = rcShowsHover(id) ? pal.fg : pal.accent, .wrap = "n",
                 .select = RC_SELECT_NONE);
     }
     return rcClicked(id);
@@ -1358,16 +1436,16 @@ static bool text_link(const char *id, RC_IconCallback icon, const char *text) {
 
 /* The state glyphs in their own colors, for .leadingIcon, whose callback paints
    in the label's color otherwise. */
-static void icon_close(float size, RC_Color c) { (void)c; rcIconCircleCheck(size, ui.closed); }
-static void icon_reopen(float size, RC_Color c) { (void)c; rcIconCircleDot(size, ui.open); }
-static void icon_starred(float size, RC_Color c) { (void)c; rcIconStarFilled(size, ui.star); }
+static void icon_close(float size, RC_Color c) { (void)c; rcIconCircleCheck(size, pal.closed); }
+static void icon_reopen(float size, RC_Color c) { (void)c; rcIconCircleDot(size, pal.open); }
+static void icon_starred(float size, RC_Color c) { (void)c; rcIconStarFilled(size, pal.star); }
 static void icon_me(float size, RC_Color c) { (void)c; (void)size; avatar(ME, 20.0f); }
 
 /* A key cap. */
 static void kbd(const char *key) {
-    rcBox(.bg = ui.subtle, .px = 6, .align = "cc", .borderRadius = "all-sm",
-          .border = { .color = ui.border, .width = 1 }, .hType = RC_PX(22), .wMin = RC_VAL(22)) {
-        rcTextC(key, .color = ui.fg, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
+    rcBox(.bg = pal.subtle, .px = 6, .align = "cc", .borderRadius = "all-sm",
+          .border = { .color = pal.border, .width = 1 }, .hType = RC_PX(22), .wMin = RC_VAL(22)) {
+        rcTextC(key, .color = pal.fg, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
     }
 }
 
@@ -1406,7 +1484,7 @@ static void user_menu(AppState *st) {
         if (rcMenuItem(st->watching ? "Stop watching this repository" : "Watch this repository"))
             st->watching = !st->watching;
         if (rcMenuItem("Keyboard shortcuts")) st->helpOpen = true;
-        if (rcMenuItem(ui.dark ? "Switch to light theme" : "Switch to dark theme"))
+        if (rcMenuItem(pal.dark ? "Switch to the light theme" : "Switch to the dark theme"))
             st->flipTheme = true;
         rcEndMenu();
     }
@@ -1430,27 +1508,26 @@ static void tab(RC_Arena *m, AppState *st, int page, bool compact) {
         for (i = 0; i < MILESTONES; i++) open += st->n.msOpen[i] > 0;
         counter = rcFormat(m, "%d", open).chars;
     }
-    /* At 320 px the four tabs fit by 6 px sides, so the strip has nothing to slide. */
-    rcColumn(.id = ID[page], .align = "bc", .h = "grow") {
+    /* At 320 px the four tabs fit by 6 px sides, so the strip has nothing to slide. A tab
+       is pressed, not read: its select-none reaches the name and the count. */
+    rcColumn(.id = ID[page], .align = "bc", .h = "grow", .className = "select-none") {
         rcBox(.align = "cc", .h = "grow") {
             /* The pill lights while the pointer is anywhere on the band-tall tab: the look
                of one box from another's state, which a class does not reach. */
-            rcRow(.bg = over ? ui.hover : RC_UNSET_COLOR, .gap = 8,
+            rcRow(.bg = over ? pal.hover : RC_UNSET_COLOR, .gap = 8,
                   .px = (float)(rcViewport().width < 360.0f ? 6 : 8), .align = "cc",
                   .borderRadius = "all-md", .hType = RC_PX(32)) {
-                if (!compact) ICON[page](16.0f, ui.muted);
-                rcTextC(NAME[page], .font = weight(on, 14.0f), .color = ui.fg,
-                        .wrap = "n", .select = RC_SELECT_NONE);
+                if (!compact) ICON[page](16.0f, pal.muted);
+                rcTextC(NAME[page], .font = weight(on, 14.0f), .color = pal.fg, .wrap = "n");
                 /* A narrow bar keeps the one count a reader looks for. */
                 if (counter && (page == PAGE_ISSUES || rcViewport().width >= 400.0f))
-                    rcBox(.bg = ui.navOn, .px = 6, .align = "cc", .borderRadius = "all-full",
+                    rcBox(.bg = pal.navOn, .px = 6, .align = "cc", .borderRadius = "all-full",
                           .hType = RC_PX(20)) {
-                        rcTextC(counter, .color = ui.fg, .size = 12, .wrap = "n",
-                                .select = RC_SELECT_NONE);
+                        rcTextC(counter, .color = pal.fg, .size = 12, .wrap = "n");
                     }
             }
         }
-        rcBox(.bg = on ? ui.tab : RC_UNSET_COLOR, .borderRadius = "all-full", .w = "grow",
+        rcBox(.bg = on ? pal.tab : RC_UNSET_COLOR, .borderRadius = "all-full", .w = "grow",
               .hType = RC_PX(2)) {}
     }
     if (rcClicked(ID[page])) go_page(st, page);
@@ -1474,17 +1551,17 @@ static void titlebar(RC_Arena *m, AppState *st, bool tabsInBand, float bandW) {
     const float     endPad = rcWindowControlsWidth() > 0.0f ? 0.0f : 16.0f;
 
     rcUnzoomed() {
-        rcRow(.id = RC_ID_WINDOW_DRAG, .bg = ui.subtle, .gap = 12, .pt = safe.top,
+        rcRow(.id = RC_ID_WINDOW_DRAG, .bg = pal.subtle, .gap = 12, .pt = safe.top,
               .pl = 16.0f + safe.left, .pr = endPad + safe.right, .align = "cl",
               .w = "grow", .hType = RC_PX((float)BAR_H + safe.top)) {
             /* The narrowest window gives the mark's width to its close button. */
-            if (bandW >= 360.0f) rcIconRayClayLogo(24.0f);
+            if (bandW >= 360.0f) rcIconRayClayLogo(32.0f);
             rcRow(.gap = 4, .align = "cl") {
                 if (!slim) {
-                    rcTextL("tessera", .color = ui.muted, .size = 16, .wrap = "n");
-                    rcTextL("/", .color = ui.muted, .size = 16, .wrap = "n");
+                    rcTextL("tessera", .color = pal.muted, .size = 16, .wrap = "n");
+                    rcTextL("/", .color = pal.muted, .size = 16, .wrap = "n");
                 }
-                rcTextL("editor", .font = rcFontSemibold(16.0f), .color = ui.fg, .wrap = "n");
+                rcTextL("editor", .font = rcFontSemibold(16.0f), .color = pal.fg, .wrap = "n");
             }
             if (!slim) outline_badge("Public");
             if (tabsInBand)
@@ -1510,9 +1587,9 @@ static void titlebar(RC_Arena *m, AppState *st, bool tabsInBand, float bandW) {
                                  .className = control_class(),
                                  .leadingIcon = st->starred ? icon_starred : rcIconStar))
                         st->starred = !st->starred;
-                    if (icon_button("theme", ui.dark ? rcIconSun : rcIconMoon,
-                                    ui.dark ? "Switch to the light theme"
-                                            : "Switch to the dark theme", false, false))
+                    if (icon_button("theme", pal.dark ? rcIconSun : rcIconMoon,
+                                    pal.dark ? "Switch to the light theme"
+                                             : "Switch to the dark theme", false, false))
                         st->flipTheme = true;
                 }
                 user_menu(st);
@@ -1550,7 +1627,7 @@ static RC_String slice(const char *s, int n) {
 /* One run of a word, in the style the scan is in. */
 static void md_run(RC_Arena *m, AppState *st, const char *s, int n, bool bold, RC_Color ink) {
     if (n > 0 && s[0] == '@') {
-        rcText(slice(s, n), .font = rcFontSemibold(14.0f), .color = ui.fg,
+        rcText(slice(s, n), .font = rcFontSemibold(14.0f), .color = pal.fg,
                .lineHeight = MD_LINE - MD_WORD_GAP, .wrap = "n");
     } else if (n > 1 && s[0] == '#' && s[1] >= '0' && s[1] <= '9') {
         const char *id = rcFormat(m, "md%d", st->mdLinks++).chars;
@@ -1561,7 +1638,7 @@ static void md_run(RC_Arena *m, AppState *st, const char *s, int n, bool bold, R
         for (d = 1; d < n && s[d] >= '0' && s[d] <= '9'; d++)
             num = num > 99999999u ? ~0u : num * 10u + (unsigned)(s[d] - '0');
         rcBox(.id = id) {
-            rcText(slice(s, d), .color = ui.accent, .lineHeight = MD_LINE - MD_WORD_GAP,
+            rcText(slice(s, d), .color = pal.accent, .lineHeight = MD_LINE - MD_WORD_GAP,
                    .wrap = "n", .select = RC_SELECT_NONE);
         }
         if (rcClicked(id)) open_number(st, num);
@@ -1605,7 +1682,7 @@ static void md_inline(RC_Arena *m, AppState *st, const char *s, int n, RC_Color 
                     }
                     if (s[at] == '`') {
                         for (run = at + 1; run < end && s[run] != '`'; run++) ;
-                        rcBox(.bg = ui.navOn, .px = 4, .align = "cc", .borderRadius = "all-sm") {
+                        rcBox(.bg = pal.navOn, .px = 4, .align = "cc", .borderRadius = "all-sm") {
                             rcText(slice(s + at + 1, run - at - 1), .color = ink, .size = 13,
                                    .lineHeight = MD_LINE - MD_WORD_GAP, .wrap = "n");
                         }
@@ -1661,44 +1738,44 @@ static void markdown(RC_Arena *m, AppState *st, const char *s) {
                     end = at;
                 }
                 if (s[at]) at += line_length(s + at) + (s[at + line_length(s + at)] ? 1 : 0);
-                rcBox(.bg = ui.subtle, .p = 12, .overflow = "hidden", .borderRadius = "all-md",
+                rcBox(.bg = pal.subtle, .p = 12, .overflow = "hidden", .borderRadius = "all-md",
                       .w = "grow") {
-                    rcText(slice(s + start, end - start - (end > start ? 1 : 0)), .color = ui.fg,
+                    rcText(slice(s + start, end - start - (end > start ? 1 : 0)), .color = pal.fg,
                            .size = 13, .lineHeight = 20, .wrap = "l");
                 }
             } else if (starts_with(l, n, "### ") || starts_with(l, n, "## ")) {
                 const int skip = l[2] == '#' ? 4 : 3;
-                rcText(slice(l + skip, n - skip), .font = rcFontSemibold(16.0f), .color = ui.fg);
+                rcText(slice(l + skip, n - skip), .font = rcFontSemibold(16.0f), .color = pal.fg);
             } else if (starts_with(l, n, "# ")) {
-                rcText(slice(l + 2, n - 2), .font = rcFontSemibold(20.0f), .color = ui.fg);
+                rcText(slice(l + 2, n - 2), .font = rcFontSemibold(20.0f), .color = pal.fg);
             } else if (starts_with(l, n, "- [ ] ") || starts_with(l, n, "- [x] ")) {
                 const bool done = l[3] == 'x';
                 rcRow(.gap = 8, .w = "grow") {
                     rcBox(.pt = 4) {
-                        rcBox(.bg = done ? ui.accent : ui.canvas, .align = "cc",
+                        rcBox(.bg = done ? pal.accent : pal.canvas, .align = "cc",
                               .borderRadius = "all-sm",
-                              .border = { .color = done ? ui.accent : ui.muted, .width = 1 },
+                              .border = { .color = done ? pal.accent : pal.muted, .width = 1 },
                               .w = "14px", .h = "14px") {
                             if (done) rcIconCheck(12.0f, RC_WHITE);
                         }
                     }
-                    rcBox(.w = "grow") { md_inline(m, st, l + 6, n - 6, ui.fg); }
+                    rcBox(.w = "grow") { md_inline(m, st, l + 6, n - 6, pal.fg); }
                 }
             } else if (starts_with(l, n, "- ")) {
                 rcRow(.gap = 8, .w = "grow") {
                     rcBox(.pt = 8, .pl = 6) {
-                        rcBox(.bg = ui.fg, .borderRadius = "all-full", .w = "5px", .h = "5px") {}
+                        rcBox(.bg = pal.fg, .borderRadius = "all-full", .w = "5px", .h = "5px") {}
                     }
-                    rcBox(.w = "grow") { md_inline(m, st, l + 2, n - 2, ui.fg); }
+                    rcBox(.w = "grow") { md_inline(m, st, l + 2, n - 2, pal.fg); }
                 }
             } else if (starts_with(l, n, "> ")) {
                 rcRow(.gap = 12, .w = "grow") {
-                    rcBox(.bg = ui.border, .borderRadius = "all-full", .h = "grow",
+                    rcBox(.bg = pal.border, .borderRadius = "all-full", .h = "grow",
                           .wType = RC_PX(3)) {}
-                    rcBox(.w = "grow") { md_inline(m, st, l + 2, n - 2, ui.muted); }
+                    rcBox(.w = "grow") { md_inline(m, st, l + 2, n - 2, pal.muted); }
                 }
             } else {
-                md_inline(m, st, l, n, ui.fg);
+                md_inline(m, st, l, n, pal.fg);
             }
         }
     }
@@ -1712,7 +1789,7 @@ static void markdown(RC_Arena *m, AppState *st, const char *s) {
 static void connector(float gutter) {
     rcRow(.w = "grow", .hType = RC_PX(16)) {
         rcBox(.wType = RC_PX(gutter + 20.0f)) {}
-        rcBox(.bg = ui.border, .h = "grow", .wType = RC_PX(2)) {}
+        rcBox(.bg = pal.border, .h = "grow", .wType = RC_PX(2)) {}
     }
 }
 
@@ -1728,17 +1805,17 @@ static void comment_box(RC_Arena *m, AppState *st, int who, RC_String when, cons
     rcRow(.gap = 16, .w = "grow") {
         if (gutter > 0.0f)
             rcBox(.align = "cc", .hType = RC_PX(HEAD_H + 2)) { avatar(who, 32.0f); }
-        rcColumn(.borderRadius = "all-md", .border = { .color = ui.border, .width = 1 },
+        rcColumn(.borderRadius = "all-md", .border = { .color = pal.border, .width = 1 },
                  .w = "grow") {
-            rcRow(.bg = ui.subtle, .gap = 8, .px = 16, .align = "cl", .borderRadius = "t-md",
+            rcRow(.bg = pal.subtle, .gap = 8, .px = 16, .align = "cl", .borderRadius = "t-md",
                   .w = "grow", .hType = RC_PX(HEAD_H)) {
                 if (gutter <= 0.0f) avatar(who, 20.0f);
-                rcTextC(HANDLE[who], .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
-                rcText(rcFormat(m, "commented %s", when.chars), .color = ui.muted, .wrap = "n");
+                rcTextC(HANDLE[who], .font = rcFontSemibold(14.0f), .color = pal.fg, .wrap = "n");
+                rcText(rcFormat(m, "commented %s", when.chars), .color = pal.muted, .wrap = "n");
                 rcSpacer() {}
                 if (byAuthor) outline_badge("Author");
             }
-            hrule();
+            hairline();
             rcBox(.p = 16, .w = "grow") { markdown(m, st, body); }
         }
     }
@@ -1751,16 +1828,16 @@ static void event_row(RC_Arena *m, float gutter, RC_IconCallback icon, RC_Color 
     const float left = gutter + 5.0f;
 
     rcRow(.gap = 8, .pl = left, .align = "cl", .w = "grow") {
-        rcBox(.bg = ui.subtle, .align = "cc", .borderRadius = "all-full",
-              .border = { .color = ui.border, .width = 1 }, .w = "32px", .h = "32px") {
+        rcBox(.bg = pal.subtle, .align = "cc", .borderRadius = "all-full",
+              .border = { .color = pal.border, .width = 1 }, .w = "32px", .h = "32px") {
             icon(16.0f, ink);
         }
         rcRow(.gap = 4, .align = "cl", .w = "grow", .className = "flex-wrap") {
             avatar(who, 20.0f);
-            rcTextC(HANDLE[who], .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
-            rcTextC(what, .color = ui.muted);
+            rcTextC(HANDLE[who], .font = rcFontSemibold(14.0f), .color = pal.fg, .wrap = "n");
+            rcTextC(what, .color = pal.muted);
             label_chips(m, labels, LABELS);
-            rcText(when, .color = ui.muted, .wrap = "n");
+            rcText(when, .color = pal.muted, .wrap = "n");
         }
     }
 }
@@ -1792,31 +1869,31 @@ static void session_events(RC_Arena *m, AppState *st, int i, float gutter, doubl
             comment_box(m, st, ME, when, st->talk + a->text, it->who == ME, gutter);
             break;
         case ACT_CLOSED:
-            event_row(m, gutter, rcIconCircleCheck, ui.closed, ME, "closed this", 0, when);
+            event_row(m, gutter, rcIconCircleCheck, pal.closed, ME, "closed this", 0, when);
             break;
         case ACT_REOPENED:
-            event_row(m, gutter, rcIconCircleDot, ui.open, ME, "reopened this", 0, when);
+            event_row(m, gutter, rcIconCircleDot, pal.open, ME, "reopened this", 0, when);
             break;
         case ACT_LABELED:
-            event_row(m, gutter, rcIconTag, ui.muted, ME, "added", 1u << a->arg, when);
+            event_row(m, gutter, rcIconTag, pal.muted, ME, "added", 1u << a->arg, when);
             break;
         case ACT_UNLABELED:
-            event_row(m, gutter, rcIconTag, ui.muted, ME, "removed", 1u << a->arg, when);
+            event_row(m, gutter, rcIconTag, pal.muted, ME, "removed", 1u << a->arg, when);
             break;
         case ACT_ASSIGNED:
-            event_row(m, gutter, rcIconUser, ui.muted, ME,
+            event_row(m, gutter, rcIconUser, pal.muted, ME,
                       rcFormat(m, "assigned %s", HANDLE[a->arg]).chars, 0, when);
             break;
         case ACT_UNASSIGNED:
-            event_row(m, gutter, rcIconUser, ui.muted, ME,
+            event_row(m, gutter, rcIconUser, pal.muted, ME,
                       rcFormat(m, "unassigned %s", HANDLE[a->arg]).chars, 0, when);
             break;
         case ACT_MILESTONED:
-            event_row(m, gutter, rcIconFlag, ui.muted, ME,
+            event_row(m, gutter, rcIconFlag, pal.muted, ME,
                       rcFormat(m, "added this to %s", MILESTONE[a->arg].name).chars, 0, when);
             break;
         default:
-            event_row(m, gutter, rcIconFlag, ui.muted, ME,
+            event_row(m, gutter, rcIconFlag, pal.muted, ME,
                       rcFormat(m, "removed this from %s", MILESTONE[a->arg].name).chars, 0, when);
             break;
         }
@@ -1834,9 +1911,9 @@ static void composer(RC_Arena *m, AppState *st, int i, float gutter, double now)
     rcRow(.gap = 16, .w = "grow") {
         if (gutter > 0.0f)
             rcBox(.align = "cc", .hType = RC_PX(headH + 2.0f)) { avatar(ME, 32.0f); }
-        rcColumn(.borderRadius = "all-md", .border = { .color = ui.border, .width = 1 },
+        rcColumn(.borderRadius = "all-md", .border = { .color = pal.border, .width = 1 },
                  .w = "grow") {
-            rcRow(.bg = ui.subtle, .gap = 4, .px = 8, .align = "cl", .borderRadius = "t-md",
+            rcRow(.bg = pal.subtle, .gap = 4, .px = 8, .align = "cl", .borderRadius = "t-md",
                   .w = "grow", .hType = RC_PX(headH)) {
                 if (rcButton("w_write", "Write", .className = by_pointer("h-7", "h-11"),
                              .variant = st->preview ? RC_BTN_GHOST : RC_BTN_DEFAULT))
@@ -1845,12 +1922,12 @@ static void composer(RC_Arena *m, AppState *st, int i, float gutter, double now)
                              .variant = st->preview ? RC_BTN_DEFAULT : RC_BTN_GHOST))
                     st->preview = true;
             }
-            hrule();
+            hairline();
             rcColumn(.gap = 12, .p = 12, .w = "grow") {
                 if (st->preview) {
                     rcColumn(.w = "grow", .hMin = RC_VAL(96)) {
                         if (text) markdown(m, st, st->reply);
-                        else rcTextL("Nothing to preview.", .color = ui.muted);
+                        else rcTextL("Nothing to preview.", .color = pal.muted);
                     }
                 } else {
                     rcTextArea("reply", st->reply, BODY_CAP,
@@ -1899,17 +1976,17 @@ static void timeline(RC_Arena *m, AppState *st, int i, float gutter, double now)
             const int      triager = 1 + (int)((it->num * 31u) % (unsigned)(PEOPLE - 1));
 
             connector(gutter);
-            event_row(m, gutter, rcIconTag, ui.muted, triager, "added", it->labels0,
+            event_row(m, gutter, rcIconTag, pal.muted, triager, "added", it->labels0,
                       ago(m, triage));
             if (it->assignee0 >= 0) {
                 connector(gutter);
-                event_row(m, gutter, rcIconUser, ui.muted, triager,
+                event_row(m, gutter, rcIconUser, pal.muted, triager,
                           rcFormat(m, "assigned %s", HANDLE[it->assignee0]).chars, 0,
                           ago(m, triage));
             }
             if (it->milestone0 >= 0) {
                 connector(gutter);
-                event_row(m, gutter, rcIconFlag, ui.muted, triager,
+                event_row(m, gutter, rcIconFlag, pal.muted, triager,
                           rcFormat(m, "added this to %s", MILESTONE[it->milestone0].name).chars,
                           0, ago(m, triage));
             }
@@ -1918,12 +1995,14 @@ static void timeline(RC_Arena *m, AppState *st, int i, float gutter, double now)
 
                 connector(gutter);
                 rcRow(.gap = 12, .align = "cl", .w = "grow") {
-                    rcBox(.bg = ui.divider, .w = "grow", .hType = RC_PX(1)) {}
+                    rcBox(.border = { .color = pal.divider }, .w = "grow", .hType = RC_PX(1),
+                          .className = "border-t") {}
                     if (rcButton(id, rcFormat(m, "Show %d earlier comment%s", first,
                                               first == 1 ? "" : "s").chars,
                                  .className = by_pointer("h-7", "h-11")))
                         st->expanded = i;
-                    rcBox(.bg = ui.divider, .w = "grow", .hType = RC_PX(1)) {}
+                    rcBox(.border = { .color = pal.divider }, .w = "grow", .hType = RC_PX(1),
+                          .className = "border-t") {}
                 }
             }
             for (k = first; k < total; k++) {
@@ -1934,7 +2013,7 @@ static void timeline(RC_Arena *m, AppState *st, int i, float gutter, double now)
             }
             if (it->flags & F_CLOSED0) {
                 connector(gutter);
-                event_row(m, gutter, rcIconCircleCheck, ui.closed, triager,
+                event_row(m, gutter, rcIconCircleCheck, pal.closed, triager,
                           "closed this as completed", 0, ago(m, fixture_closed_ago(it)));
             }
         }
@@ -1946,32 +2025,33 @@ static void timeline(RC_Arena *m, AppState *st, int i, float gutter, double now)
 
 /* A heading in the sidebar and the gear beside it that edits its value. */
 static void side_head(const char *text) {
-    rcTextC(text, .font = rcFontSemibold(12.0f), .color = ui.muted, .wrap = "n");
+    rcTextC(text, .font = rcFontSemibold(12.0f), .color = pal.muted, .wrap = "n");
     rcSpacer() {}
 }
 
 /* The label rows of a menu, shared by the filter bar, the sidebar and the bulk
    bar. They stay open, because a label is multi-select: pick several, then click
-   away. It returns the label clicked, or NONE. */
+   away. Menu rows are pressed, not read: the column's select-none reaches their
+   runs. It returns the label clicked, or NONE. */
 static int label_rows(RC_Arena *m, const char *prefix, uint32_t on, const int *counts) {
     const bool finger = rcPointerIsCoarse();
     int        l, hit = NONE;
 
-    rcColumn(.gap = 2, .wType = RC_PX(264)) {
+    rcColumn(.gap = 2, .wType = RC_PX(264), .className = "select-none") {
         for (l = 0; l < LABELS; l++) {
             const char *id = rcFormat(m, "%s%d", prefix, l).chars;
 
             rcRow(.id = id, .gap = 8, .px = 8, .align = "cl", .borderRadius = "all-md", .w = "grow",
                   .hType = RC_PX(finger ? (float)HIT_MIN : 30.0f), .className = "wash") {
                 rcBox(.align = "cc", .w = "16px") {
-                    if (on >> l & 1u) rcIconCheck(16.0f, ui.accent);
+                    if (on >> l & 1u) rcIconCheck(16.0f, pal.accent);
                 }
                 rcBox(.bg = LABEL[l].color, .borderRadius = "all-full", .w = "12px", .h = "12px") {}
-                rcTextC(LABEL[l].name, .color = ui.fg, .wrap = "n", .select = RC_SELECT_NONE);
+                rcTextC(LABEL[l].name, .color = pal.fg, .wrap = "n");
                 rcSpacer() {}
                 if (counts)
-                    rcText(rcFormatInt(m, counts[l], NULL), .color = ui.muted, .size = 12,
-                           .wrap = "n", .select = RC_SELECT_NONE);
+                    rcText(rcFormatInt(m, counts[l], NULL), .color = pal.muted, .size = 12,
+                           .wrap = "n");
             }
             if (rcClicked(id)) hit = l;
         }
@@ -2030,14 +2110,14 @@ static void sidebar(RC_Arena *m, AppState *st, int i, bool beside, double now) {
             if (it->assignee >= 0) {
                 rcRow(.gap = 8, .align = "cl") {
                     avatar(it->assignee, 20.0f);
-                    rcTextC(HANDLE[it->assignee], .color = ui.fg, .wrap = "n");
+                    rcTextC(HANDLE[it->assignee], .color = pal.fg, .wrap = "n");
                 }
             } else {
                 if (text_link("g_self", NULL, "No one, assign yourself"))
                     set_assignee(st, i, ME, now);
             }
         }
-        hrule();
+        hairline();
         rcColumn(.gap = 8, .w = "grow") {
             rcRow(.align = "cl", .w = "grow") {
                 side_head("Labels");
@@ -2053,10 +2133,10 @@ static void sidebar(RC_Arena *m, AppState *st, int i, bool beside, double now) {
                     label_chips(m, it->labels, LABELS);
                 }
             } else {
-                rcTextL("None yet", .color = ui.muted);
+                rcTextL("None yet", .color = pal.muted);
             }
         }
-        hrule();
+        hairline();
         rcColumn(.gap = 8, .w = "grow") {
             rcRow(.align = "cl", .w = "grow") {
                 side_head("Milestone");
@@ -2072,27 +2152,27 @@ static void sidebar(RC_Arena *m, AppState *st, int i, bool beside, double now) {
                 const int all  = done + st->n.msOpen[it->milestone];
 
                 rcRow(.gap = 8, .align = "cl", .w = "grow") {
-                    rcIconFlag(14.0f, ui.muted);
-                    rcTextC(MILESTONE[it->milestone].name, .color = ui.fg, .wrap = "n");
+                    rcIconFlag(14.0f, pal.muted);
+                    rcTextC(MILESTONE[it->milestone].name, .color = pal.fg, .wrap = "n");
                 }
                 rcProgress("g_prog", all ? (float)done / (float)all : 0.0f, .className = "go-bar");
             } else {
-                rcTextL("No milestone", .color = ui.muted);
+                rcTextL("No milestone", .color = pal.muted);
             }
         }
-        hrule();
+        hairline();
         rcColumn(.gap = 8, .w = "grow") {
             rcText(rcFormat(m, "%d participant%s", people, people == 1 ? "" : "s"),
-                   .font = rcFontSemibold(12.0f), .color = ui.muted);
+                   .font = rcFontSemibold(12.0f), .color = pal.muted);
             rcRow(.gap = 4, .w = "grow", .className = "flex-wrap") {
                 for (k = 0; k < PEOPLE; k++) if (seen[k]) avatar(k, 24.0f);
             }
         }
-        hrule();
+        hairline();
         rcColumn(.gap = 8, .w = "grow") {
             const bool on = (it->flags & F_SUBSCRIBED) != 0;
 
-            rcTextL("Notifications", .font = rcFontSemibold(12.0f), .color = ui.muted);
+            rcTextL("Notifications", .font = rcFontSemibold(12.0f), .color = pal.muted);
             if (rcButton("g_sub", on ? "Unsubscribe" : "Subscribe", .className = control_class(),
                          .leadingIcon = rcIconBell)) {
                 it->flags ^= F_SUBSCRIBED;
@@ -2101,7 +2181,7 @@ static void sidebar(RC_Arena *m, AppState *st, int i, bool beside, double now) {
             }
             rcTextC(on ? "You are receiving notifications from this thread."
                        : "You are not receiving notifications from this thread.",
-                    .color = ui.muted, .size = 12);
+                    .color = pal.muted, .size = 12);
         }
     }
 }
@@ -2116,7 +2196,7 @@ static void issue_page(RC_Arena *m, AppState *st, float width, bool onePane, dou
     const float thread  = beside ? inner - (float)SIDEBAR_W - 24.0f : inner;
     const float gutter  = thread >= 520.0f ? 48.0f : 0.0f;
 
-    rcColumn(.id = "detail", .bg = ui.canvas, .gap = 16, .pt = (float)(compact ? 8 : 16),
+    rcColumn(.id = "detail", .bg = pal.canvas, .gap = 16, .pt = (float)(compact ? 8 : 16),
              .pb = (float)(24.0f + page_foot()), .px = (float)(compact ? 16 : 24),
              .scroll = "v", .w = "grow", .h = "grow") {
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
@@ -2130,7 +2210,7 @@ static void issue_page(RC_Arena *m, AppState *st, float width, bool onePane, dou
             if (st->selRow >= 0)
                 rcText(rcFormat(m, "%s of %s", rcFormatInt(m, st->selRow + 1, NULL).chars,
                                 rcFormatInt(m, st->count, NULL).chars),
-                       .color = ui.muted, .size = 12, .wrap = "n");
+                       .color = pal.muted, .size = 12, .wrap = "n");
             if (icon_button("prev", rcIconChevronUp, "Previous issue (k)", false,
                             !st->count || st->selRow == 0))
                 move(st, -1);
@@ -2140,37 +2220,37 @@ static void issue_page(RC_Arena *m, AppState *st, float width, bool onePane, dou
         }
         if (st->selIssue < 0) {
             rcColumn(.gap = 8, .pt = 48, .align = "tc", .w = "grow") {
-                rcIconCircleDot(24.0f, ui.muted);
+                rcIconCircleDot(24.0f, pal.muted);
                 rcTextC(st->count ? "No issue selected" : "No issue to show",
-                        .font = rcFontSemibold(16.0f), .color = ui.fg);
+                        .font = rcFontSemibold(16.0f), .color = pal.fg);
                 rcTextC(st->count ? "Pick one from the list to read its thread."
                                   : "The list is empty, so there is no thread to read.",
-                        .color = ui.muted);
+                        .color = pal.muted);
             }
         } else {
             const int    i  = st->selIssue;
             const Issue *it = &st->issue[i];
 
             rcColumn(.gap = 8, .w = "grow") {
-                rcTextC(title_of(m, st, i), .font = rcFontSemibold(24.0f), .color = ui.fg);
+                rcTextC(title_of(m, st, i), .font = rcFontSemibold(24.0f), .color = pal.fg);
                 rcRow(.gap = 8, .align = "cl", .w = "grow", .className = "flex-wrap") {
                     /* The state badge: the color AND the word AND the glyph. */
-                    rcRow(.bg = it->open ? ui.go : ui.closed, .gap = 4, .px = 12, .align = "cc",
+                    rcRow(.bg = it->open ? pal.go : pal.closed, .gap = 4, .px = 12, .align = "cc",
                           .borderRadius = "all-full", .hType = RC_PX(32)) {
                         if (it->open) rcIconCircleDot(16.0f, RC_WHITE);
                         else          rcIconCircleCheck(16.0f, RC_WHITE);
                         rcTextC(it->open ? "Open" : "Closed", .font = rcFontSemibold(14.0f),
                                 .color = RC_WHITE, .wrap = "n", .select = RC_SELECT_NONE);
                     }
-                    rcTextC(HANDLE[it->who], .font = rcFontSemibold(14.0f), .color = ui.fg,
+                    rcTextC(HANDLE[it->who], .font = rcFontSemibold(14.0f), .color = pal.fg,
                             .wrap = "n");
                     rcText(rcFormat(m, "opened #%u %s, %d comment%s", it->num,
                                     ago(m, it->age).chars, thread_of(it),
                                     thread_of(it) == 1 ? "" : "s"),
-                           .color = ui.muted);
+                           .color = pal.muted);
                 }
             }
-            hrule();
+            hairline();
             if (beside) {
                 rcRow(.gap = 24, .w = "grow") {
                     timeline(m, st, i, gutter, now);
@@ -2178,7 +2258,7 @@ static void issue_page(RC_Arena *m, AppState *st, float width, bool onePane, dou
                 }
             } else {
                 timeline(m, st, i, gutter, now);
-                hrule();
+                hairline();
                 sidebar(m, st, i, false, now);
             }
         }
@@ -2188,15 +2268,16 @@ static void issue_page(RC_Arena *m, AppState *st, float width, bool onePane, dou
 /* ---- the list ------------------------------------------------------------------ */
 
 /* The assignee and the size of the thread, at a row's right end in every shape.
-   The count holds its width with no thread, so the avatars keep one column. */
+   The count holds its width with no thread, so the avatars keep one column. Its
+   run, as row_meta's, is unselectable by the row's select-none. */
 static void row_tail(RC_Arena *m, const Issue *it) {
     rcRow(.gap = 12, .align = "cl", .hType = RC_PX(20)) {
         if (it->assignee >= 0) avatar(it->assignee, 20.0f);
         rcRow(.gap = 4, .align = "cl", .wType = RC_PX(40)) {
             if (thread_of(it)) {
-                rcIconMessageSquare(14.0f, ui.muted);
-                rcText(rcFormat(m, "%d", thread_of(it)), .color = ui.muted, .size = 12, .wrap = "n",
-                       .select = RC_SELECT_NONE);
+                rcIconMessageSquare(14.0f, pal.muted);
+                rcText(rcFormat(m, "%d", thread_of(it)), .color = pal.muted, .size = 12,
+                       .wrap = "n");
             }
         }
     }
@@ -2209,13 +2290,12 @@ static void row_meta(RC_Arena *m, const Issue *it) {
                    ago(m, closed_ago(it)).chars);
 
     rcBox(.overflow = "hidden") {
-        rcText(meta, .color = ui.muted, .size = 12, .wrap = "e", .select = RC_SELECT_NONE);
+        rcText(meta, .color = pal.muted, .size = 12, .wrap = "e");
     }
     if (it->milestone >= 0) {
         rcRow(.gap = 4, .align = "cl") {
-            rcIconFlag(12.0f, ui.muted);
-            rcTextC(MILESTONE[it->milestone].name, .color = ui.muted, .size = 12, .wrap = "n",
-                    .select = RC_SELECT_NONE);
+            rcIconFlag(12.0f, pal.muted);
+            rcTextC(MILESTONE[it->milestone].name, .color = pal.muted, .size = 12, .wrap = "n");
         }
     }
 }
@@ -2223,9 +2303,10 @@ static void row_meta(RC_Arena *m, const Issue *it) {
 /* ONE ROW, in the order a row is read: the state, the title, the labels, who
    opened it and when, with the assignee and the size of the thread at the right.
    The checkbox is polled inside the row, so its click is its own (rcClicked's
-   NESTED CLICKABLES). Only the visible rows ever reach this function. */
+   NESTED CLICKABLES). A row is pressed, not read: its select-none reaches every
+   run in it. Only the visible rows ever reach this function. */
 static void issue_row(RC_Arena *m, AppState *st, const RC_VirtualRow *row, int shape, int pitch,
-                      bool showCursor, bool picks) {
+                      bool showCursor, bool picks, RC_Insets side) {
     const int    i     = st->sel[row->index];
     const Issue *it    = &st->issue[i];
     const char  *id    = rcFormat(m, "r%u", it->num).chars;
@@ -2236,11 +2317,13 @@ static void issue_row(RC_Arena *m, AppState *st, const RC_VirtualRow *row, int s
     const uint16_t line = (uint16_t)(shape == ROW_WIDE ? 22 : 20);
 
     rcColumn(.id = id, .w = "grow", .hType = RC_PX(pitch),
-             .className = here ? "highlight" : "wash") {
-        rcRow(.w = "grow", .h = "grow") {
+             .className = here ? "highlight select-none" : "wash select-none") {
+        /* The tint and the rule below run the row's whole width; what the row holds
+           keeps clear of the side bands (list_sides). */
+        rcRow(.pl = side.left, .pr = side.right, .w = "grow", .h = "grow") {
             /* The cursor gets a second channel: a tinted fill is a hue difference,
                which glare and grayscale lose; the 3 px rule is a position. */
-            rcBox(.bg = here ? ui.accent : RC_UNSET_COLOR, .h = "grow", .wType = RC_PX(3)) {}
+            rcBox(.bg = here ? pal.accent : RC_UNSET_COLOR, .h = "grow", .wType = RC_PX(3)) {}
             rcRow(.gap = 12, .pl = 9, .pr = 16, .align = "cl", .w = "grow", .h = "grow",
                   .className = "min-w-0") {
                 /* The block centers in the pitch, and inside it the glyph keeps to the
@@ -2252,8 +2335,8 @@ static void issue_row(RC_Arena *m, AppState *st, const RC_VirtualRow *row, int s
                             if (rcCheckbox(rcFormat(m, "c%u", it->num).chars, "", &v))
                                 toggle_pick(st, row->index);
                         }
-                        if (it->open) rcIconCircleDot(16.0f, ui.open);
-                        else          rcIconCircleCheck(16.0f, ui.closed);
+                        if (it->open) rcIconCircleDot(16.0f, pal.open);
+                        else          rcIconCircleCheck(16.0f, pal.closed);
                     }
                     /* min-w-0, as on the web: the column shrinks below its title's ellipsis. */
                     rcColumn(.gap = 4, .w = "grow", .className = "min-w-0") {
@@ -2262,9 +2345,8 @@ static void issue_row(RC_Arena *m, AppState *st, const RC_VirtualRow *row, int s
                             rcBox(.overflow = "hidden") {
                                 rcTextC(title_of(m, st, i),
                                         .font = rcFontSemibold(shape == ROW_WIDE ? 16.0f : 14.0f),
-                                        .color = over ? ui.accent : ui.fg, .lineHeight = line,
+                                        .color = over ? pal.accent : pal.fg, .lineHeight = line,
                                         .wrap = shape == ROW_NARROW ? NULL : "e",
-                                        .select = RC_SELECT_NONE,
                                         .lineClamp = (uint8_t)(shape == ROW_NARROW ? 2 : 0));
                             }
                             if (shape == ROW_WIDE) {
@@ -2289,7 +2371,8 @@ static void issue_row(RC_Arena *m, AppState *st, const RC_VirtualRow *row, int s
                 if (shape == ROW_WIDE) row_tail(m, it);
             }
         }
-        rcBox(.bg = ui.divider, .w = "grow", .hType = RC_PX(1)) {}
+        rcBox(.border = { .color = pal.divider }, .w = "grow", .hType = RC_PX(1),
+              .className = "border-t") {}
     }
     if (rcClicked(id)) open_row(st, row->index);
 }
@@ -2357,12 +2440,12 @@ static void clear_row(AppState *st, bool compact) {
 
     rcRow(.px = (float)(compact ? 12 : 0), .w = "grow") {
         rcRow(.id = "clear", .gap = 8, .align = "cl", .hType = RC_PX(24)) {
-            rcBox(.bg = over ? ui.accent : ui.muted, .align = "cc", .borderRadius = "all-sm",
+            rcBox(.bg = over ? pal.accent : pal.muted, .align = "cc", .borderRadius = "all-sm",
                   .w = "16px", .h = "16px") {
-                rcIconX(12.0f, ui.canvas);
+                rcIconX(12.0f, pal.canvas);
             }
             rcTextL("Clear current search query, filters, and sorts",
-                    .color = over ? ui.accent : ui.muted, .select = RC_SELECT_NONE);
+                    .color = over ? pal.accent : pal.muted, .select = RC_SELECT_NONE);
         }
         if (rcClicked("clear")) clear_filters(st);
     }
@@ -2374,16 +2457,15 @@ static void clear_row(AppState *st, bool compact) {
 static void state_tab(RC_Arena *m, AppState *st, bool closed) {
     const char *id = closed ? "closed" : "open";
     const bool  on = st->f.closed == closed;
-    const RC_Color c = on || rcShowsHover(id) ? ui.fg : ui.muted;
+    const RC_Color c = on || rcShowsHover(id) ? pal.fg : pal.muted;
 
-    rcRow(.id = id, .gap = 6, .align = "cl", .hType = RC_PX(control_h())) {
+    rcRow(.id = id, .gap = 6, .align = "cl", .hType = RC_PX(control_h()),
+          .className = "select-none") {
         if (closed) rcIconCheck(16.0f, c);
         else        rcIconCircleDot(16.0f, c);
         rcText(rcFormatInt(m, st->n.perState[closed ? 1 : 0], NULL),
-               .font = weight(on, 14.0f), .color = c, .wrap = "n",
-               .select = RC_SELECT_NONE);
-        rcTextC(closed ? "Closed" : "Open", .font = weight(on, 14.0f), .color = c,
-                .wrap = "n", .select = RC_SELECT_NONE);
+               .font = weight(on, 14.0f), .color = c, .wrap = "n");
+        rcTextC(closed ? "Closed" : "Open", .font = weight(on, 14.0f), .color = c, .wrap = "n");
     }
     if (rcClicked(id) && !on) {
         st->f.closed = closed;
@@ -2496,23 +2578,29 @@ static void compact_header(RC_Arena *m, AppState *st, bool shortWindow) {
             scope_menu(st);
             filter_menus(m, st);
         }
-    rcScrollbar(shortWindow ? "bar1" : "bar2");
+    /* Under a mouse the thumb stays out of sight until the pointer finds or holds it, as
+       the strip's cut-off last menu already says it slides; held, it stays drawn wherever
+       the pointer drifts. A finger keeps its fading indicator. */
+    rcScrollbar(shortWindow ? "bar1" : "bar2",
+                .className = by_pointer("bg-transparent accent-transparent "
+                                        "hover:accent-[#818b98] active:accent-[#818b98]", NULL));
 }
 
 /* The framed arm: the pick-all box where the rows have theirs, then Open and Closed or
    the count of picks, then the menus on the same line where they fit and on their own
    where they do not. The picks swap one line's contents and never its height, and the
-   bar holds the height it had before the first tick, so the rows stay under the pointer. */
+   bar holds the height it had before the first pick, so the rows stay under the pointer. */
 static void list_header(RC_Arena *m, AppState *st, bool compact, bool picks, bool shortWindow,
-                        double now) {
+                        RC_Insets side, double now) {
     const bool oneLine = rows_width(st) >= (float)BAR_LINE_W;
     bool       all     = st->count > 0 && st->picked == st->count;
 
     if (!st->picked) st->headH = rcGetElementBox("lhead").height;
     /* The one class among the radii: a .borderRadius is a literal, and this one
        comes and goes with the frame. */
-    rcColumn(.id = "lhead", .bg = ui.subtle, .gap = 4, .px = 12, .py = (float)(compact ? 4 : 8),
-             .w = "grow", .hMin = st->picked && !compact ? RC_VAL(st->headH) : RC_UNSET_VAL,
+    rcColumn(.id = "lhead", .bg = pal.subtle, .gap = 4, .pl = 12.0f + side.left,
+             .pr = 12.0f + side.right, .py = (float)(compact ? 4 : 8), .w = "grow",
+             .hMin = st->picked && !compact ? RC_VAL(st->headH) : RC_UNSET_VAL,
              .className = compact ? "" : "rounded-t-md") {
         if (compact) {
             compact_header(m, st, shortWindow);
@@ -2521,7 +2609,7 @@ static void list_header(RC_Arena *m, AppState *st, bool compact, bool picks, boo
                 if (picks && rcCheckbox("pick_all", "", &all)) pick_all(st, all);
                 if (st->picked) {
                     rcText(rcFormat(m, "%s selected", rcFormatInt(m, st->picked, NULL).chars),
-                           .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
+                           .font = rcFontSemibold(14.0f), .color = pal.fg, .wrap = "n");
                 } else {
                     /* The bar's 8 px gap and this 4 set Open's glyph 12 px after the
                        pick-all box, where the rows set theirs after their own boxes;
@@ -2546,46 +2634,48 @@ static void list_header(RC_Arena *m, AppState *st, bool compact, bool picks, boo
 
 /* THE BUBBLE: while j or k is held, where you are, in numbers, because the list is
    moving too fast to read. The cursor rides the end it is flying toward, so the
-   bubble takes the other end, and it floats over the rows, not in their scroll box. */
-static void fly_bubble(RC_Arena *m, const AppState *st) {
+   bubble takes the other end, and it floats over the rows, not in their scroll box,
+   centered on the width the side bands leave them (list_sides). */
+static void fly_bubble(RC_Arena *m, const AppState *st, RC_Insets side) {
     const Issue *it = st->selIssue >= 0 ? &st->issue[st->selIssue] : NULL;
     const bool   down = st->flyDir > 0;
 
     if (st->flying && it) {
-        rcRow(.bg = ui.bubble, .gap = 8, .px = 16, .align = "cc", .borderRadius = "all-full",
+        rcRow(.bg = pal.bubble, .gap = 8, .px = 16, .align = "cc", .borderRadius = "all-full",
               .hType = RC_PX(36),
               .floating = { .to = RC_ATTACH_PARENT,
                             .parent = down ? RC_ANCHOR_TOP_CENTER : RC_ANCHOR_BOTTOM_CENTER,
                             .element = down ? RC_ANCHOR_TOP_CENTER : RC_ANCHOR_BOTTOM_CENTER,
-                            .offset = { 0.0f, down ? 16.0f : -16.0f },
-                            .zIndex = 5, .capture = RC_CAPTURE_PASSTHROUGH }) {
+                            .offset = { (side.left - side.right) * 0.5f,
+                                        down ? 16.0f : -16.0f },
+                            .zIndex = 5, .capture = RC_CAPTURE_PASSTHROUGH },
+              .className = "select-none") {
             rcText(rcFormat(m, "%s / %s", rcFormatInt(m, st->selRow + 1, NULL).chars,
                             rcFormatInt(m, st->count, NULL).chars),
-                   .font = rcFontSemibold(14.0f), .color = RC_WHITE, .wrap = "n",
-                   .select = RC_SELECT_NONE);
-            rcText(ago(m, it->age), .color = rcRgb(200, 208, 216), .wrap = "n",
-                   .select = RC_SELECT_NONE);
+                   .font = rcFontSemibold(14.0f), .color = RC_WHITE, .wrap = "n");
+            rcText(ago(m, it->age), .color = rcRgb(200, 208, 216), .wrap = "n");
         }
     }
 }
 
-static void list_rows(RC_Arena *m, AppState *st, bool picks) {
+static void list_rows(RC_Arena *m, AppState *st, bool picks, RC_Insets side) {
     const int  shape  = row_shape(st);
     const int  pitch  = row_pitch(st);
     const bool cursor = two_panes(st) || st->cursorShown;
 
     rcColumn(.id = "list", .pb = (float)page_foot(), .scroll = "v", .w = "grow", .h = "grow") {
         if (!st->count)
-            rcColumn(.gap = 8, .p = 48, .align = "tc", .w = "grow") {
-                rcIconCircleDot(24.0f, ui.muted);
+            rcColumn(.gap = 8, .pl = 48.0f + side.left, .pr = 48.0f + side.right, .py = 48,
+                     .align = "tc", .w = "grow") {
+                rcIconCircleDot(24.0f, pal.muted);
                 rcTextL("No results matched your search.", .font = rcFontSemibold(20.0f),
-                        .color = ui.fg);
-                rcTextL("Clear the query to see every issue again.", .color = ui.muted);
+                        .color = pal.fg);
+                rcTextL("Clear the query to see every issue again.", .color = pal.muted);
             }
         /* The pitch is read once, outside the loop: rcVirtualList sizes its
            spacers from it, and every row must really be that tall. */
         rcVirtualList(row, "list", st->count, (float)pitch) {
-            issue_row(m, st, &row, shape, pitch, cursor, picks);
+            issue_row(m, st, &row, shape, pitch, cursor, picks, side);
         }
     }
 }
@@ -2593,34 +2683,37 @@ static void list_rows(RC_Arena *m, AppState *st, bool picks) {
 /* GitHub closes its list with a tip, and this one says the example's point. */
 static void pro_tip(RC_Arena *m, const AppState *st) {
     rcRow(.gap = 4, .align = "cc", .w = "grow", .hType = RC_PX(16)) {
-        rcTextL("ProTip!", .font = rcFontSemibold(12.0f), .color = ui.muted, .wrap = "n");
+        rcTextL("ProTip!", .font = rcFontSemibold(12.0f), .color = pal.muted, .wrap = "n");
         rcText(rcFormat(m, "Hold j to fly through all %s issues.",
                         rcFormatInt(m, SPARE + ISSUES - st->first, NULL).chars),
-               .color = ui.muted, .size = 12, .wrap = "n");
+               .color = pal.muted, .size = 12, .wrap = "n");
     }
 }
 
-static void list_pane(RC_Arena *m, AppState *st, double now) {
+static void list_pane(RC_Arena *m, AppState *st, RC_Insets side, double now) {
     const bool compact     = is_compact();
     const bool shortWindow = rcViewport().height < (float)SHORT_H;
     const bool picks       = rows_pick();
 
-    rcColumn(.bg = ui.canvas, .gap = 8, .pt = compact ? 8.0f : 16.0f,
+    rcColumn(.bg = pal.canvas, .gap = 8, .pt = compact ? 8.0f : 16.0f,
              .pb = compact ? 0.0f : 8.0f, .px = compact ? 0.0f : 16.0f, .w = "grow",
              .h = "grow") {
-        search_row(st, compact);
-        if (st->showClear) clear_row(st, compact);
+        /* The field keeps inside the side bands; the list under it runs to the edges. */
+        rcColumn(.gap = 8, .pl = side.left, .pr = side.right, .w = "grow") {
+            search_row(st, compact);
+            if (st->showClear) clear_row(st, compact);
+        }
         /* Framed on a wide window, edge to edge on a compact one: a border takes
            room, so a compact frame has none and the list reaches the window's edge. */
         rcColumn(.borderRadius = "all-md",
-                 .border = { .color = ui.border, .width = compact ? 0.0f : 1.0f },
+                 .border = { .color = pal.border, .width = compact ? 0.0f : 1.0f },
                  .w = "grow", .h = "grow") {
-            if (compact) hrule();
-            list_header(m, st, compact, picks, shortWindow, now);
-            hrule();
+            if (compact) hairline();
+            list_header(m, st, compact, picks, shortWindow, side, now);
+            hairline();
             rcColumn(.w = "grow", .h = "grow") {
-                list_rows(m, st, picks);
-                fly_bubble(m, st);
+                list_rows(m, st, picks, side);
+                fly_bubble(m, st, side);
             }
         }
         if (!compact && !shortWindow) pro_tip(m, st);
@@ -2638,15 +2731,15 @@ static void milestones_page(RC_Arena *m, AppState *st, bool compact) {
     int i, active = 0;
 
     for (i = 0; i < MILESTONES; i++) active += st->n.msOpen[i] > 0;
-    rcColumn(.id = "pagebody", .bg = ui.canvas, .pt = 16, .pb = (float)(24.0f + page_foot()),
+    rcColumn(.id = "pagebody", .bg = pal.canvas, .pt = 16, .pb = (float)(24.0f + page_foot()),
              .px = (float)(compact ? 12 : 24), .scroll = "v", .w = "grow", .h = "grow") {
-        rcColumn(.borderRadius = "all-md", .border = { .color = ui.border, .width = 1 },
+        rcColumn(.borderRadius = "all-md", .border = { .color = pal.border, .width = 1 },
                  .w = "grow") {
-            rcRow(.bg = ui.subtle, .gap = 8, .px = 16, .align = "cl", .borderRadius = "t-md",
+            rcRow(.bg = pal.subtle, .gap = 8, .px = 16, .align = "cl", .borderRadius = "t-md",
                   .w = "grow", .hType = RC_PX(48)) {
-                rcIconFlag(16.0f, ui.fg);
+                rcIconFlag(16.0f, pal.fg);
                 rcText(rcFormat(m, "%d Open, %d Closed", active, MILESTONES - active),
-                       .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
+                       .font = rcFontSemibold(14.0f), .color = pal.fg, .wrap = "n");
             }
             for (i = 0; i < MILESTONES; i++) {
                 const char *id    = rcFormat(m, "ms%d", i).chars;
@@ -2655,28 +2748,30 @@ static void milestones_page(RC_Arena *m, AppState *st, bool compact) {
                 const int   pct   = all ? done * 100 / all : 0;
                 const bool  over  = rcShowsHover(id);   /* the name's color */
 
-                hrule();
+                hairline();
                 rcRow(.id = id, .gap = 24, .p = 16, .align = "cl", .w = "grow",
                       .className = "wash flex-wrap") {
-                    rcColumn(.gap = 4, .w = "grow", .wMin = RC_VAL(240)) {
+                    /* A milestone's name and notes are pressed, not read: the column's
+                       select-none reaches them. The figures beside them stay selectable. */
+                    rcColumn(.gap = 4, .w = "grow", .wMin = RC_VAL(240),
+                             .className = "select-none") {
                         rcTextC(MILESTONE[i].name, .font = rcFontSemibold(20.0f),
-                                .color = over ? ui.accent : ui.fg, .select = RC_SELECT_NONE);
+                                .color = over ? pal.accent : pal.fg);
                         rcRow(.gap = 4, .align = "cl") {
-                            rcTextC(MILESTONE[i].due, .color = ui.muted, .size = 12, .wrap = "n",
-                                    .select = RC_SELECT_NONE);
+                            rcTextC(MILESTONE[i].due, .color = pal.muted, .size = 12, .wrap = "n");
                         }
-                        rcTextC(MILESTONE[i].about, .color = ui.fg, .select = RC_SELECT_NONE);
+                        rcTextC(MILESTONE[i].about, .color = pal.fg);
                     }
                     rcColumn(.gap = 8, .wType = RC_PX(320), .wMin = RC_VAL(240)) {
                         rcProgress(rcFormat(m, "mp%d", i).chars, (float)pct / 100.0f,
                                    .className = "go-bar");
                         rcRow(.gap = 16, .align = "cl", .w = "grow") {
                             rcText(rcFormat(m, "%d%% complete", pct),
-                                   .font = rcFontSemibold(12.0f), .color = ui.fg, .wrap = "n");
+                                   .font = rcFontSemibold(12.0f), .color = pal.fg, .wrap = "n");
                             rcText(rcFormat(m, "%s open", rcFormatInt(m, open, NULL).chars),
-                                   .color = ui.muted, .size = 12, .wrap = "n");
+                                   .color = pal.muted, .size = 12, .wrap = "n");
                             rcText(rcFormat(m, "%s closed", rcFormatInt(m, done, NULL).chars),
-                                   .color = ui.muted, .size = 12, .wrap = "n");
+                                   .color = pal.muted, .size = 12, .wrap = "n");
                         }
                     }
                 }
@@ -2694,7 +2789,7 @@ static void labels_page(RC_Arena *m, AppState *st, bool compact) {
     char needle[32];
     int  i, k, shown = 0;
 
-    rcColumn(.id = "pagebody", .bg = ui.canvas, .gap = 16, .pt = 16,
+    rcColumn(.id = "pagebody", .bg = pal.canvas, .gap = 16, .pt = 16,
              .pb = 24.0f + page_foot(), .px = compact ? 12.0f : 24.0f,
              .scroll = "v", .w = "grow", .h = "grow") {
         rcBox(.w = "grow", .wMax = RC_VAL(420)) {
@@ -2707,37 +2802,37 @@ static void labels_page(RC_Arena *m, AppState *st, bool compact) {
         for (k = 0; st->labelQuery[k] && k < 31; k++) needle[k] = lower(st->labelQuery[k]);
         needle[k] = '\0';
         for (i = 0; i < LABELS; i++) shown += has(LABEL[i].name, needle);
-        rcColumn(.borderRadius = "all-md", .border = { .color = ui.border, .width = 1 },
+        rcColumn(.borderRadius = "all-md", .border = { .color = pal.border, .width = 1 },
                  .w = "grow") {
-            rcRow(.bg = ui.subtle, .px = 16, .align = "cl", .borderRadius = "t-md", .w = "grow",
+            rcRow(.bg = pal.subtle, .px = 16, .align = "cl", .borderRadius = "t-md", .w = "grow",
                   .hType = RC_PX(48)) {
                 rcText(rcFormat(m, "%d label%s", shown, shown == 1 ? "" : "s"),
-                       .font = rcFontSemibold(14.0f), .color = ui.fg, .wrap = "n");
+                       .font = rcFontSemibold(14.0f), .color = pal.fg, .wrap = "n");
             }
             if (!shown) {
-                hrule();
+                hairline();
                 rcColumn(.gap = 8, .p = 32, .align = "tc", .w = "grow") {
-                    rcIconTag(24.0f, ui.muted);
+                    rcIconTag(24.0f, pal.muted);
                     rcTextL("No labels match your search.", .font = rcFontSemibold(16.0f),
-                            .color = ui.fg);
+                            .color = pal.fg);
                 }
             }
             for (i = 0; i < LABELS; i++) {
                 const char *id = rcFormat(m, "lb%d", i).chars;
 
                 if (!has(LABEL[i].name, needle)) continue;
-                hrule();
+                hairline();
                 rcRow(.id = id, .gap = 16, .px = 16, .py = 12, .align = "cl", .w = "grow",
-                      .className = "wash") {
+                      .className = "wash select-none") {
                     rcBox(.wType = RC_PX(compact ? 120.0f : 200.0f)) { label_chip(i); }
                     if (!compact)
                         rcBox(.w = "grow") {
-                            rcTextC(LABEL[i].about, .color = ui.muted, .select = RC_SELECT_NONE);
+                            rcTextC(LABEL[i].about, .color = pal.muted);
                         }
                     else
                         rcSpacer() {}
                     rcText(rcFormat(m, "%s open", rcFormatInt(m, st->n.labelOpen[i], NULL).chars),
-                           .color = ui.muted, .wrap = "n", .select = RC_SELECT_NONE);
+                           .color = pal.muted, .wrap = "n");
                 }
                 if (rcClicked(id)) {
                     clear_filters(st);
@@ -2752,8 +2847,8 @@ static void labels_page(RC_Arena *m, AppState *st, bool compact) {
 /* A number with its caption, on a panel. */
 static void stat_tile(RC_Arena *m, const char *caption, int value, RC_Color ink) {
     rcColumn(.gap = 4, .p = 16, .borderRadius = "all-md",
-             .border = { .color = ui.border, .width = 1 }, .w = "grow") {
-        rcTextC(caption, .color = ui.muted, .size = 12, .wrap = "n");
+             .border = { .color = pal.border, .width = 1 }, .w = "grow") {
+        rcTextC(caption, .color = pal.muted, .size = 12, .wrap = "n");
         rcText(rcFormatInt(m, value, NULL), .font = rcFontSemibold(24.0f), .color = ink,
                .wrap = "n");
     }
@@ -2765,9 +2860,9 @@ static void pulse_page(RC_Arena *m, AppState *st, bool compact) {
     int order[PEOPLE], i, j, top, opened = 0, closed = 0;
 
     series[0] = RC_LIT(RC_Series){ .y = st->chartOpened, .count = WEEKS, .kind = RC_SERIES_AREA,
-                                   .color = ui.go, .label = "Opened" };
+                                   .color = pal.go, .label = "Opened" };
     series[1] = RC_LIT(RC_Series){ .y = st->chartClosed, .count = WEEKS, .kind = RC_SERIES_LINE,
-                                   .color = ui.closed, .label = "Closed" };
+                                   .color = pal.closed, .label = "Closed" };
 
     for (i = 0; i < WEEKS; i++) { opened += n->weekOpened[i]; closed += n->weekClosed[i]; }
     /* A few rows of a small table: selection order, drawn straight from the count. */
@@ -2781,33 +2876,33 @@ static void pulse_page(RC_Arena *m, AppState *st, bool compact) {
             }
     top = n->reporter[order[0]] > 0 ? n->reporter[order[0]] : 1;
 
-    rcColumn(.id = "pagebody", .bg = ui.canvas, .gap = 16, .pt = 16,
+    rcColumn(.id = "pagebody", .bg = pal.canvas, .gap = 16, .pt = 16,
              .pb = (float)(24.0f + page_foot()), .px = (float)(compact ? 12 : 24),
              .scroll = "v", .w = "grow", .h = "grow") {
         rcColumn(.gap = 4, .w = "grow") {
-            rcTextL("Pulse", .font = rcFontSemibold(24.0f), .color = ui.fg);
-            rcTextL("Issue activity over the last 26 weeks", .color = ui.muted);
+            rcTextL("Pulse", .font = rcFontSemibold(24.0f), .color = pal.fg);
+            rcTextL("Issue activity over the last 26 weeks", .color = pal.muted);
         }
         /* The tiles hold no query: every count is the whole repository's. Four across,
            or two by two where four would not fit. */
         rcColumn(.gap = 12, .w = "grow") {
             rcRow(.gap = 12, .w = "grow") {
-                stat_tile(m, "Open now", n->openAll, ui.open);
-                stat_tile(m, "Opened, 26 weeks", opened, ui.fg);
+                stat_tile(m, "Open now", n->openAll, pal.open);
+                stat_tile(m, "Opened, 26 weeks", opened, pal.fg);
                 if (!compact) {
-                    stat_tile(m, "Closed, 26 weeks", closed, ui.closed);
-                    stat_tile(m, "Opened this week", n->weekOpened[0], ui.fg);
+                    stat_tile(m, "Closed, 26 weeks", closed, pal.closed);
+                    stat_tile(m, "Opened this week", n->weekOpened[0], pal.fg);
                 }
             }
             if (compact)
                 rcRow(.gap = 12, .w = "grow") {
-                    stat_tile(m, "Closed, 26 weeks", closed, ui.closed);
-                    stat_tile(m, "Opened this week", n->weekOpened[0], ui.fg);
+                    stat_tile(m, "Closed, 26 weeks", closed, pal.closed);
+                    stat_tile(m, "Opened this week", n->weekOpened[0], pal.fg);
                 }
         }
         rcColumn(.gap = 12, .p = 16, .borderRadius = "all-md",
-                 .border = { .color = ui.border, .width = 1 }, .w = "grow") {
-            rcTextL("Issues per week", .font = rcFontSemibold(14.0f), .color = ui.fg);
+                 .border = { .color = pal.border, .width = 1 }, .w = "grow") {
+            rcTextL("Issues per week", .font = rcFontSemibold(14.0f), .color = pal.fg);
             rcBox(.w = "grow", .hType = RC_PX(compact ? 220.0f : 300.0f)) {
                 rcChart("weeks", series, 2, .className = "text-[12px]",
                         .x = { .ticks = 7, .labels = st->weekLabel },
@@ -2815,20 +2910,20 @@ static void pulse_page(RC_Arena *m, AppState *st, bool compact) {
             }
         }
         rcColumn(.gap = 8, .p = 16, .borderRadius = "all-md",
-                 .border = { .color = ui.border, .width = 1 }, .w = "grow") {
-            rcTextL("Top reporters", .font = rcFontSemibold(14.0f), .color = ui.fg);
+                 .border = { .color = pal.border, .width = 1 }, .w = "grow") {
+            rcTextL("Top reporters", .font = rcFontSemibold(14.0f), .color = pal.fg);
             for (i = 0; i < 6; i++) {
                 const int who = order[i];
 
                 rcRow(.gap = 12, .align = "cl", .w = "grow") {
                     avatar(who, 24.0f);
                     rcBox(.wType = RC_PX(compact ? 104.0f : 140.0f)) {
-                        rcTextC(HANDLE[who], .color = ui.fg, .wrap = "n");
+                        rcTextC(HANDLE[who], .color = pal.fg, .wrap = "n");
                     }
                     rcProgress(rcFormat(m, "tp%d", i).chars,
                                (float)n->reporter[who] / (float)top, .className = "go-bar");
                     rcBox(.align = "cr", .wType = RC_PX(48)) {
-                        rcText(rcFormatInt(m, n->reporter[who], NULL), .color = ui.muted,
+                        rcText(rcFormatInt(m, n->reporter[who], NULL), .color = pal.muted,
                                .size = 12, .wrap = "n");
                     }
                 }
@@ -2851,7 +2946,7 @@ static float dialog_width(float most) {
 static void pick_field(const char *caption, const char *id, int *value, const char *const *items,
                        int count) {
     rcColumn(.gap = 4, .w = "grow", .wMin = RC_VAL(140)) {
-        rcTextC(caption, .font = rcFontSemibold(12.0f), .color = ui.fg);
+        rcTextC(caption, .font = rcFontSemibold(12.0f), .color = pal.fg);
         rcCombo(id, value, items, count, .className = control_class());
     }
 }
@@ -2865,11 +2960,11 @@ static void new_issue_dialog(RC_Arena *m, AppState *st) {
     if (rcBeginModal("compose", &st->composing)) {
         rcColumn(.gap = 12, .wType = RC_PX(dialog_width(640.0f))) {
             rcColumn(.gap = 2, .w = "grow") {
-                rcTextL("Create new issue", .font = rcFontSemibold(20.0f), .color = ui.fg);
-                rcTextL("in tessera/editor", .color = ui.muted, .size = 12);
+                rcTextL("Create new issue", .font = rcFontSemibold(20.0f), .color = pal.fg);
+                rcTextL("in tessera/editor", .color = pal.muted, .size = 12);
             }
             rcColumn(.gap = 4, .w = "grow") {
-                rcTextL("Add a title", .font = rcFontSemibold(12.0f), .color = ui.fg);
+                rcTextL("Add a title", .font = rcFontSemibold(12.0f), .color = pal.fg);
                 rcBox(.w = "grow") {
                     rcTextInput("ntitle", st->draftTitle, TITLE_CAP, .className = control_class(),
                                 .placeholder = "Title", .clearButton = true);
@@ -2881,7 +2976,7 @@ static void new_issue_dialog(RC_Arena *m, AppState *st) {
             }
             rcColumn(.gap = 4, .w = "grow") {
                 rcRow(.gap = 4, .align = "cl", .w = "grow") {
-                    rcTextL("Add a description", .font = rcFontSemibold(12.0f), .color = ui.fg);
+                    rcTextL("Add a description", .font = rcFontSemibold(12.0f), .color = pal.fg);
                     rcSpacer() {}
                     if (rcButton("d_write", "Write", .className = by_pointer("h-6", "h-11"),
                                  .variant = st->draftPreview ? RC_BTN_GHOST : RC_BTN_DEFAULT))
@@ -2892,10 +2987,10 @@ static void new_issue_dialog(RC_Arena *m, AppState *st) {
                 }
                 if (st->draftPreview) {
                     rcColumn(.p = 12, .borderRadius = "all-md",
-                             .border = { .color = ui.border, .width = 1 }, .w = "grow",
+                             .border = { .color = pal.border, .width = 1 }, .w = "grow",
                              .hMin = RC_VAL(132)) {
                         if (!blank(st->draftBody)) markdown(m, st, st->draftBody);
-                        else rcTextL("Nothing to preview.", .color = ui.muted);
+                        else rcTextL("Nothing to preview.", .color = pal.muted);
                     }
                 } else {
                     rcTextArea("nbody", st->draftBody, BODY_CAP,
@@ -2911,9 +3006,9 @@ static void new_issue_dialog(RC_Arena *m, AppState *st) {
                 pick_field("Milestone", "d_ms", &st->draftMilestone, st->milestoneItems,
                            MILESTONES + 1);
             }
-            hrule();
+            hairline();
             rcRow(.gap = 8, .align = "cl", .w = "grow", .className = "flex-wrap") {
-                if (full) rcTextL("This session has filed all it can.", .color = ui.muted);
+                if (full) rcTextL("This session has filed all it can.", .color = pal.muted);
                 else      rcCheckbox("d_more", "Create more", &st->createMore);
                 rcSpacer() {}
                 if (rcButton("d_cancel", "Cancel", .className = control_class()))
@@ -2931,16 +3026,16 @@ static void new_issue_dialog(RC_Arena *m, AppState *st) {
 static void help_row(const char *key, const char *what) {
     rcRow(.gap = 12, .align = "cl", .w = "grow") {
         rcBox(.wType = RC_PX(112)) { kbd(key); }
-        rcTextC(what, .color = ui.fg);
+        rcTextC(what, .color = pal.fg);
     }
 }
 
 /* Every key the app answers, and this dialog is the only list of them. */
-static void help_dialog(AppState *st) {
+static void help_dialog(RC_Arena *m, AppState *st) {
     if (rcBeginModal("help", &st->helpOpen)) {
         rcColumn(.gap = 8, .wType = RC_PX(dialog_width(420.0f))) {
-            rcTextL("Keyboard shortcuts", .font = rcFontSemibold(20.0f), .color = ui.fg);
-            hrule();
+            rcTextL("Keyboard shortcuts", .font = rcFontSemibold(20.0f), .color = pal.fg);
+            hairline();
             help_row("j or Down", "Next issue; hold to fly");
             help_row("k or Up", "Previous issue; hold to fly");
             help_row("PgUp, PgDn", "A screenful of the list");
@@ -2951,7 +3046,9 @@ static void help_dialog(AppState *st) {
             help_row("x", "Select the issue");
             help_row("e", "Close or reopen the issue");
             help_row("r", "Reply to the issue");
-            help_row("Cmd/Ctrl+Enter", "Send the comment or file the issue");
+            /* The modifier as this system's users know it: Apple's symbol, else Ctrl. */
+            help_row(rcFormat(m, "%s+Enter", rcModLabel(RC_MOD_PRIMARY)).chars,
+                     "Send the comment or file the issue");
             help_row("c", "Create an issue");
             help_row("/", "Search");
             help_row("p", "Show or hide the issue pane");
@@ -3062,10 +3159,10 @@ static void update(RC_App *app, void *userData) {
     if (st->flipTheme) {
         st->dark      = !st->dark;
         st->flipTheme = false;
-        ui = app_palette(st->dark);
+        pal = app_palette(st->dark);
         rcSetStyle(app_style(st->dark));
-        app_classes(&ui);
-        rcWindowSetClearColor(rcAppMainWindow(app), ui.canvas);
+        app_classes(&pal);
+        rcWindowSetClearColor(rcAppMainWindow(app), pal.canvas);
     }
     /* Cmd+Enter submits, on the web and on Windows as Ctrl+Enter: a text area keeps
        that chord free for exactly this. */
@@ -3107,26 +3204,33 @@ static void layout(RC_App *app, void *userData) {
        picked, and the other pages, declare none, and a mark left set would freeze the clear row. */
     st->labelsOpen = false;
     /* The bands run to the screen's edges and pad their own content by the safe
-       insets; the pages keep the side insets in a column of their own. */
-    rcColumn(.id = "root", .bg = ui.canvas, .pb = (float)(compact ? 0.0f : view.safe.bottom),
+       insets; the pages keep the side insets in a column of their own, less what a
+       compact list spends itself (list_sides). */
+    rcColumn(.id = "root", .bg = pal.canvas, .pb = (float)(compact ? 0.0f : view.safe.bottom),
              .w = "grow", .h = "grow") {
         titlebar(m, st, tabsBand, bandW);
         if (!tabsBand) {
-            rcRow(.id = "tabs", .bg = ui.subtle, .gap = 4,
+            rcRow(.id = "tabs", .bg = pal.subtle, .gap = 4,
                   .pl = (float)(compact ? 8 : 16) + view.safe.left,
                   .pr = (float)(compact ? 8 : 16) + view.safe.right,
                   .align = "cl", .scroll = "h", .w = "grow", .hType = RC_PX(TABS_H)) {
                 tabs(m, st, compact);
                 rcSpacer() {}
-                if (st->page == PAGE_ISSUES && !compact && width >= (float)SPLIT_MIN &&
-                    icon_button("split", rcIconPanelRight, "Show or hide the issue pane (p)",
-                                st->split, false))
-                    toggle_split(st);
+                /* The tabs center in the room above their 2 px underline, and so does this; a
+                   finger's target is as tall as the strip and fills it. */
+                if (st->page == PAGE_ISSUES && !compact && width >= (float)SPLIT_MIN)
+                    rcBox(.pb = rcPointerIsCoarse() ? 0.0f : 2.0f) {
+                        if (icon_button("split", rcIconPanelRight,
+                                        "Show or hide the issue pane (p)", st->split, false))
+                            toggle_split(st);
+                    }
             }
             rcScrollbar("tabs");   /* a strip wider than a phone shows that it slides */
         }
-        hrule();
-        rcColumn(.pl = view.safe.left, .pr = view.safe.right, .w = "grow", .h = "grow") {
+        hairline();
+        const RC_Insets side = list_sides(st);
+        rcColumn(.pl = view.safe.left - side.left, .pr = view.safe.right - side.right,
+                 .w = "grow", .h = "grow") {
             if (!st->seeded) {
                 rcBox(.w = "grow", .h = "grow") {}
             } else if (st->page == PAGE_MILESTONES) {
@@ -3140,7 +3244,7 @@ static void layout(RC_App *app, void *userData) {
                 /* The list keeps the room its rows need, and the page takes the rest. */
                 if (rcBeginSplitPane("panes", RC_SPLIT_ROW, &st->splitAt, .minFraction = 0.34f,
                                      .maxFraction = 0.66f, .handleThickness = 2.0f)) {
-                    list_pane(m, st, now);
+                    list_pane(m, st, side, now);
                     rcSplitHandle();
                     issue_page(m, st, width * (1.0f - st->splitAt) - 2.0f, false, now);
                     rcEndSplitPane();
@@ -3150,12 +3254,12 @@ static void layout(RC_App *app, void *userData) {
                 issue_page(m, st, width, true, now);
             } else {
                 showList = true;
-                list_pane(m, st, now);
+                list_pane(m, st, side, now);
             }
         }
     }
     new_issue_dialog(m, st);
-    help_dialog(st);
+    help_dialog(m, st);
 
     /* A scroll container gets no bar unless you ask for one. Declared outside the
        root so they float over it, and each carries the condition its pane carries:
@@ -3166,8 +3270,9 @@ static void layout(RC_App *app, void *userData) {
     if (showIssue) rcScrollbar("detail");
 
     /* update() runs before layout(), so a control changed here is serviced on the
-       NEXT frame, and this app is RC_RENDER_ON_DEMAND, so ask for it. One request
-       at the end covers every site, the issues' first frame among them. */
+       NEXT frame, and the app draws on demand (RC_RENDER_ON_DEMAND, the default: it
+       parks between keystrokes), so ask for it. One request at the end covers every
+       site, the issues' first frame among them. */
     st->shown = true;
     if (!st->seeded || st->dirty || (st->reveal && showList) || st->flipTheme ||
         (!st->labelsOpen && st->showClear != !filter_is_default(&st->f)))
@@ -3176,7 +3281,7 @@ static void layout(RC_App *app, void *userData) {
 
 int main(void) {
     /* Slot 0 is the size every library control draws its label in: 14, Primer's. */
-    static const float BODY_SIZE[1] = { 14.0f };
+    static const float sizes[] = { 14.0f };
     static AppState state;
     int i;
 
@@ -3198,19 +3303,19 @@ int main(void) {
     }
     state.weekLabel[WEEKS - 1] = "This week";
     clear_filters(&state);
-    ui = app_palette(false);
+    pal = app_palette(false);
     rcSetStyle(app_style(false));
-    app_classes(&ui);
+    app_classes(&pal);
 
     RC_AppOptions opts = {
         .width = 1280, .height = 820, .title = "RayClay Issue Inbox",
-        .clearColor = ui.canvas,
-        .fontSizes = BODY_SIZE, .fontCount = 1,
+        .clearColor = pal.canvas,
+        .fontSizes = sizes, .fontCount = 1,
         .scratchArenaBytes = 512 * 1024,     /* backs every rcFormat in a frame  */
         .frame = RC_WINDOW_FRAME_NONE,
         .updateCallback = update, .layoutCallback = layout, .userData = &state,
         .titlebar = { .height = BAR_H },     /* the band above IS the titlebar   */
-        .renderMode = RC_RENDER_ON_DEMAND,   /* parks between keystrokes         */
+        .minWidth = 384,                     /* the narrowest window it fits     */
     };
     return rcRunApp(&opts);
 }

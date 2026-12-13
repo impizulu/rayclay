@@ -90,7 +90,7 @@ static inline NotesPalette notes_palette(bool dark) {
    defined here for each theme, and notes_install_theme redefines them when the theme
    changes. A color the palette shares with RC_Style needs no name, because a role token
    (bg-surface, text-primary) follows the installed style (notes_style). */
-static inline void notes_define_classes(bool dark) {
+static inline void notes_classes(bool dark) {
     /* inkSoft, for the glyph of an icon button and the label of a ghost one. */
     rcDefineClass("ink-soft", dark ? "text-[#c6c1b9]" : "text-[#57534c]");
     /* A row of the graphite column under the pointer (sidebarHover), and selected. */

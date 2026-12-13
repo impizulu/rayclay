@@ -69,6 +69,8 @@ typedef struct {
     float   col[PG_LAYERS][PG_MAX_EDGE];  /* per-column ridge tops: a scene's silhouettes */
     float   discX[40], discY[40], discR[40];
     PgColor discC[40];
+    unsigned char active[40];    /* PG_BOKEH: the discs the current row crosses, in order */
+    int     activeCount;
     unsigned char *out;
 } PgJob;
 
@@ -772,11 +774,21 @@ static PgColor pg_flower(const PgJob *j, int x, float u, float v) {
 
 /* ---- PG_BOKEH ---- */
 
+/* A disc whose center lies r or more above or below the row can never pass the
+   d2 < r * r test below, and most discs miss most rows: each row lists the ones it crosses. */
+static void pg_bokeh_row(PgJob *j, float v) {
+    j->activeCount = 0;
+    for (int i = 0; i < 40; i++)
+        if (pg_abs(v - j->discY[i]) < j->discR[i])
+            j->active[j->activeCount++] = (unsigned char)i;
+}
+
 static PgColor pg_bokeh(const PgJob *j, int x, float u, float v) {
     (void)x;
     float xx = u * j->asp;
     PgColor c = pg_mix(j->zenith, j->horizon, pg_smooth(0.1f, 1.0f, v));
-    for (int i = 0; i < 40; i++) {
+    for (int n = 0; n < j->activeCount; n++) {
+        int   i = j->active[n];
         float dx = xx - j->discX[i] * j->asp, dy = v - j->discY[i], r = j->discR[i];
         float d2 = dx * dx + dy * dy;
         if (d2 < r * r) {
@@ -945,7 +957,7 @@ static PgColor pg_pixel(const PgJob *j, int x, float u, float v) {
     }
 }
 
-/* Renders up to @p rows more rows; true once the picture is whole. Every picture ends the
+/* Renders up to `rows` more rows; true once the picture is whole. Every picture ends the
    same way a camera does: a lens's vignette, a tone curve, a little grain. */
 static bool pg_step(PgJob *j, int rows) {
     const float gain = j->shot.gain, warm = j->shot.warm;
@@ -953,6 +965,8 @@ static bool pg_step(PgJob *j, int rows) {
     for (int y = j->y; y < end; y++) {
         float v = ((float)y + 0.5f) / (float)j->h;
         unsigned char *o = j->out + (size_t)y * (size_t)j->w * 4u;
+        if (j->shot.scene == PG_BOKEH)
+            pg_bokeh_row(j, v);
         for (int x = 0; x < j->w; x++, o += 4) {
             /* A flipped shot reads the scene's columns from the far side. */
             const int sx = j->shot.flip ? j->w - 1 - x : x;

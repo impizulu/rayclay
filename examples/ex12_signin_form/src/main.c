@@ -2,7 +2,7 @@
     main.c - RayClay Sign-in: a sign-in form to copy into your own app
 
     The page an account-based app opens on: Continue with Google, Continue with
-    Apple where the system offers it, an "or", email and password, a forgotten
+    Apple where the system offers it, an "OR", email and password, a forgotten
     password, Sign in, and the way to a new account. The form is one call,
     signin_form() in src/app/signin.h, that returns what the user sent this frame,
     and signin_switch() sets the link between its pages wherever the app wants it.
@@ -46,7 +46,6 @@
 typedef struct {
     SigninForm  form;
     Mascot      mascot;
-    double      lastFrame;
     double      readUntil;                /* the mascot reads the field till then */
     int         typedChars;               /* how many characters the fields hold */
     double      answerAt;                 /* when the pretend server answers    */
@@ -281,9 +280,9 @@ static void account_summary(RC_App *app, AppState *st) {
             rcBox(.bg = s.primary, .align = "cc", .borderRadius = "all-full",
                   .w = "40", .h = "40") {
                 rcTextC(st->initial, .font = rcFontSemibold(16.0f),
-                        .color = signin_ink_on(s.primary), .select = RC_SELECT_NONE);
+                        .color = signin_ink_on(s.primary));
             }
-            rcColumn(.gap = 4, .w = "grow") {
+            rcColumn(.gap = 4, .w = "grow", .className = "select-text") {
                 rcTextC(st->who, .font = rcFontSemibold(TEXT_LABEL),
                         .color = s.text, .wordBreak = "b");
                 rcTextC(st->signedInVia, .color = s.textMuted, .size = TEXT_NOTE);
@@ -358,7 +357,7 @@ static void demo_tip(AppState *st) {
             }
         }
     }
-    rcRow(.gap = 4, .align = "cc", .w = "grow", .className = "flex-wrap") {
+    rcRow(.gap = 4, .align = "cc", .w = "grow", .className = "flex-wrap select-text") {
         rcTextC(code ? "Demo code: " DEMO_CODE "."
                      : "Demo: any address, password \"" DEMO_PASSWORD "\".",
                 .color = s.textMuted, .size = TEXT_LABEL, .textAlign = "c");
@@ -387,14 +386,15 @@ static void on_app_event(RC_AppEvent event, void *userData) {
 }
 
 /* The corner button: the page's own choice of theme, until the system next changes. It
-   stands 24 px in from the right: under a mouse the page's scrollbar lies over that edge,
-   in a 12 px lane, and the button keeps 12 px of air from it, as it does from the top. */
+   stands 24 px in from the top and from the right, an even corner. Under a mouse the page's
+   scrollbar lies over the right edge, in a 12 px lane, and the button keeps 12 px of air
+   from it. */
 static void theme_button(AppState *st, RC_Viewport vp) {
     rcBox(.floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_TOP_RIGHT,
                         .element = RC_ANCHOR_TOP_RIGHT,
-                        .offset = { -(vp.safe.right + 24.0f), vp.safe.top + 12.0f } },
-          .tooltip = st->dark ? "Switch to light theme" : "Switch to dark theme") {
-        if (rcButton("theme", "", .className = "control",
+                        .offset = { -(vp.safe.right + 24.0f), vp.safe.top + 24.0f } },
+          .tooltip = st->dark ? "Switch to the light theme" : "Switch to the dark theme") {
+        if (rcButton("theme", "", .className = "control", .variant = RC_BTN_GHOST,
                      .leadingIcon = st->dark ? rcIconSun : rcIconMoon))
             st->dark = !st->dark;
     }
@@ -408,8 +408,8 @@ static void layout(RC_App *app, void *userData) {
     RC_Shadow   noShadow = { .color = RC_UNSET_COLOR };
     RC_Gradient noWash = { .from = RC_UNSET_COLOR, .to = RC_UNSET_COLOR, .dir = "" };
     double      now = rcAppTime(app);
-    bool        card;
-    float       side, bottom;
+    bool        card, sideways;
+    float       side, bottom, air;
     int         shake;
 
     /* Asked on the first frame, not in main: an SDL3 build learns the
@@ -424,6 +424,9 @@ static void layout(RC_App *app, void *userData) {
     pal  = app_palette(st->dark);
     card = vp.width >= (float)CARD_MIN_VW && vp.height >= (float)CARD_MIN_VH;
     side = card ? (float)PAGE_AIR : (float)PAGE_SIDE;
+    /* A phone on its side tightens the page's air and the gaps, so Sign in clears the fold. */
+    sideways = vp.width >= (float)CARD_MIN_VW && vp.height < (float)CARD_MIN_VH;
+    air  = sideways ? (float)PAGE_AIR / 2.0f : (float)PAGE_AIR;
     /* THE PAGE SPENDS THE SAFE AREA, and the bottom is whichever covers more,
        the home indicator or the keyboard: a focused field scrolls into what is
        left, as the scroll root's own end. */
@@ -435,21 +438,19 @@ static void layout(RC_App *app, void *userData) {
     else if (st->form.busy != SIGNIN_NONE && now >= st->answerAt)
         answer_request(app, st);
     note_typing(app, st, now);
-    if (mascot_ease(&st->mascot, mascot_pose(st, now), (float)(now - st->lastFrame)))
+    if (mascot_ease(&st->mascot, mascot_pose(st, now), rcWindowFrameTime(rcAppMainWindow(app))))
         rcWindowRequestFrame(rcAppMainWindow(app));
-    st->lastFrame = now;
     shake = shake_offset(app, st);
 
     /* "Cc" centers the column in the page while it fits, and lets it scroll from
        its top once it does not: CSS's safe center. The two side paddings trade the
        shake between them, so the page never changes width. */
     rcColumn(.id = "page", .bg = card ? s.background : s.surface,
-             .pt = (float)(vp.safe.top + (float)PAGE_AIR),
-             .pb = (float)(bottom + (float)PAGE_AIR),
+             .pt = vp.safe.top + air, .pb = bottom + air,
              .pl = (float)(vp.safe.left + side + (float)shake),
              .pr = (float)(vp.safe.right + side - (float)shake),
              .align = "Cc", .scroll = "v", .w = "grow", .h = "grow",
-             .gradient = card ? pal.pageWash : noWash) {
+             .gradient = card ? pal.pageWash : noWash, .className = "select-none") {
         rcColumn(.gap = 16, .w = "grow", .wMax = RC_VAL(CARD_W), .className = "items-stretch") {
             /* THE CARD IS ALWAYS DECLARED and only its colors and padding change:
                on the narrow arm the form is the screen. */
@@ -459,7 +460,8 @@ static void layout(RC_App *app, void *userData) {
                                  .width = 1 },
                      .w = "grow", .shadow = card ? pal.cardShadow : noShadow,
                      .className = "items-stretch") {
-                rcColumn(.gap = SECTION_GAP, .p = (float)(card ? CARD_PAD : 0), .w = "grow",
+                rcColumn(.gap = (float)(sideways ? FIELD_GAP : SECTION_GAP),
+                         .p = (float)(card ? CARD_PAD : 0), .w = "grow",
                          .className = "items-stretch") {
                     if (st->signedInVia) {
                         if (st->isNewAccount)
@@ -474,7 +476,8 @@ static void layout(RC_App *app, void *userData) {
                 }
                 if (!st->signedInVia) {
                     if (card)
-                        rcBox(.bg = rcWithAlpha(s.border, 0.6f), .w = "grow", .h = "1") {}
+                        rcBox(.border = { .color = rcWithAlpha(s.border, 0.6f) }, .w = "grow",
+                              .hType = RC_PX(1), .className = "border-t") {}
                     rcRow(.bg = card ? rcWithAlpha(s.primary, 0.05f) : RC_UNSET_COLOR,
                           .py = (float)(card ? 16 : 0), .align = "cc",
                           .borderRadius = "b-xl", .w = "grow") {
@@ -506,7 +509,7 @@ int main(void) {
     static AppState state;
 
     rcSetStyle(app_style(false));
-    app_define_classes();
+    app_classes();
     server_init(&state.server);
     rcSetAppEventHandler(on_app_event, &state);   /* COLOR_SCHEME_CHANGED */
 
@@ -514,7 +517,6 @@ int main(void) {
         .width = 1040, .height = 820, .title = "RayClay Sign-in",
         .clearColor = rcGetStyle().background,
         .layoutCallback = layout, .userData = &state,
-        .renderMode = RC_RENDER_ON_DEMAND,   /* parks between keystrokes    */
     };
     return rcRunApp(&opts);
 }

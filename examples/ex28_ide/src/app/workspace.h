@@ -32,7 +32,7 @@ static inline const char *file_status_text(RC_FileStatus s) {
 }
 
 static inline char *names_copy(Workspace *ws, const char *a, const char *b) {
-    int   na = str_len(a), nb = b ? str_len(b) : 0, sep = b && na ? 1 : 0;
+    int   na = text_len(a), nb = b ? text_len(b) : 0, sep = b && na ? 1 : 0;
     char *out = (char *)rcArenaAlloc(&ws->names, (size_t)(na + sep + nb + 1));
 
     if (!out)
@@ -46,8 +46,8 @@ static inline char *names_copy(Workspace *ws, const char *a, const char *b) {
     return out;
 }
 
-static inline bool collect_entry(const char *name, bool isDirectory, void *user) {
-    Workspace *ws = (Workspace *)user;
+static inline bool collect_entry(const char *name, bool isDirectory, void *userData) {
+    Workspace *ws = (Workspace *)userData;
     char      *copy;
 
     if (name[0] == '.' || ws->stackTop == MAX_NODES)    /* dot files stay out of the tree */
@@ -396,21 +396,26 @@ static inline int find_in_line(const char *s, int n, const char *q, int qn, bool
     return -1;
 }
 
-/* One file's worth of results, a heading and then a row per match. */
+/* Full once a file's first match, which takes two rows (its heading and itself), may not fit. */
+static inline bool search_full(const Search *s) {
+    return s->n >= MAX_RESULTS - 1;
+}
+
+/* One file's worth of results, a heading and then a row per match, until the list is full. */
 static inline void search_file(AppState *st, int node) {
     Search     *s  = &st->search;
     Node       *n  = &st->ws.node[node];
-    int         qn = str_len(s->query), at = 0, ln = 0, head = -1;
+    int         qn = text_len(s->query), at = 0, ln = 0, head = -1;
 
     if (n->dir || !node_read(&st->ws, n) || looks_binary(n->bytes, n->size))
         return;
-    while (at < n->size && s->n < MAX_RESULTS) {
+    while (at < n->size && !search_full(s)) {
         int end = at, col;
 
         while (end < n->size && n->bytes[end] != '\n')
             end++;
         col = find_in_line(n->bytes + at, end - at, s->query, qn, s->matchCase, 0);
-        while (col >= 0 && s->n < MAX_RESULTS - 1) {
+        while (col >= 0 && !search_full(s)) {
             if (head < 0) {
                 head = s->n;
                 s->results[s->n++] = RC_LIT(Result){ .node = node, .head = true };
@@ -434,15 +439,16 @@ static inline void search_step(AppState *st) {
 
     if (!s->running)
         return;
-    while (s->next < st->ws.count && budget-- > 0)
+    /* A full list ends the run: the files left are neither read nor searched. */
+    while (s->next < st->ws.count && !search_full(s) && budget-- > 0)
         search_file(st, s->next++);
-    if (s->next >= st->ws.count) {
+    if (s->next >= st->ws.count || search_full(s)) {
         s->running = false;
         out_log(st, SEV_INFO, rcFormat(st->arena, "Search for \"%s\": %d matches in %d files",
                                        s->query, s->matches, s->filesHit).chars);
-        if (s->n >= MAX_RESULTS - 1)
+        if (search_full(s))
             out_log(st, SEV_WARNING, rcFormat(st->arena, "The search stopped at %d results",
-                                              MAX_RESULTS).chars);
+                                              s->matches).chars);
     }
     rcWindowRequestFrame(rcAppMainWindow(st->app));
 }

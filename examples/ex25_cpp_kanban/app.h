@@ -86,10 +86,11 @@ struct AppState {
     int  composerList = 0;                      /* the list whose "Add a card" is open */
     char composer[256] = "";
     bool addingList = false;
-    int  revealFrames = 0;                      /* frames left to bring that form in view */
-    size_t listsShown = 0;
+    bool revealForm = false;                    /* that form just opened: bring it in view */
+    size_t listsShown = 0;                      /* the lists the board last drew beside it */
     char newList[64] = "";
     int  renamingList = 0;
+    bool renameFocused = false;                 /* the rename field has held the focus */
     char rename[64] = "";
 
     /* The card dialog works on buffers, committed on Enter, on blur and on close. */
@@ -386,14 +387,14 @@ static inline char lower(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c + 'a' - 'A') : c;
 }
 
-static inline bool contains_text(const std::string &text, const char *query) {
-    if (!query[0])
+static inline bool contains(const std::string &text, const char *needle) {
+    if (!needle[0])
         return true;
     for (size_t i = 0; i < text.size(); i++) {
         size_t k = 0;
-        while (query[k] && i + k < text.size() && lower(text[i + k]) == lower(query[k]))
+        while (needle[k] && i + k < text.size() && lower(text[i + k]) == lower(needle[k]))
             k++;
-        if (!query[k])
+        if (!needle[k])
             return true;
     }
     return false;
@@ -404,7 +405,7 @@ static inline bool filter_on(const Filter &f) {
 }
 
 static inline bool card_matches(const Filter &f, const Card &c, int today) {
-    if (!contains_text(c.title, f.query))
+    if (!contains(c.title, f.query))
         return false;
     if (f.labels && !(c.labels & f.labels))
         return false;

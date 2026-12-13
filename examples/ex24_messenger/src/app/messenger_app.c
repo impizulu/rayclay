@@ -2,9 +2,9 @@
     messenger_app.c - the messenger's UI.
 
     A chat client laid out the way the world's most familiar messenger is: a rail, a chat
-    list with search and filter chips, a bubble thread on a wallpaper with ticks and tails,
-    reply quotes, reactions and an anchored composer. Group rooms take the shape people know
-    from a team chat: a Channels group in the list, and flat rows in the room.
+    list with search and filter chips, a bubble thread on a wallpaper with check marks and
+    tails, reply quotes, reactions and an anchored composer. Group rooms take the shape people
+    know from a team chat: a Channels group in the list, and flat rows in the room.
 
     What to read here:
       - One state, many shapes: every branch reads the space the layout has, never the
@@ -16,7 +16,7 @@
 
     Pure RC_ API, RayClay types only. Sockets are not here: see main.c and live_room.h.
 
-    Build: cmake --build build --target rayclay_ex24_messenger
+    Build target: rayclay_ex24_messenger
 */
 #define MESSENGER_BACKEND_IMPLEMENTATION
 #include "messenger_app.h"
@@ -79,8 +79,6 @@
 #define MSG_RAIL_W        60.0f
 #define MSG_LIST_W       380.0f
 #define MSG_DRAWER_PANE_W 340.0f
-#define MSG_BAR_WIDE      40.0f
-#define MSG_BAR_NARROW    56.0f
 #define MSG_HEAD_H        60.0f
 #define MSG_TAB_H         56.0f
 
@@ -311,7 +309,7 @@ static const char *fmt_id(AppState *st, const char *prefix, uint32_t n) {
 }
 
 /* A round icon button, the shape every header action takes, washed in its ink under the
-   pointer: @p wash is the palette's class for that ink. Polling rcClicked marks the box
+   pointer: `wash` is the palette's class for that ink. Polling rcClicked marks the box
    clickable, and the pointer cursor comes with that; .focusable makes it a Tab stop that Enter
    and Space click, as the menu buttons beside it are. */
 static bool icon_button(const char *id, RC_IconCallback icon, RC_Color ink, const char *wash,
@@ -409,9 +407,9 @@ static bool me_avatar(const char *id, float size, const AppState *st, RC_Color r
     return rcClicked(id);
 }
 
-/* The delivery mark of your own line: a clock on its way, one tick sent, two delivered, two
-   in the read color once read, a red alert if it failed. The double tick is wider than the
-   others, so it draws at 16 px where they draw at 14. */
+/* The delivery mark of your own line: a clock on its way, one check mark sent, two delivered,
+   two in the read color once read, a red alert if it failed. The double check mark is wider
+   than the others, so it draws at 16 px where they draw at 14. */
 static void delivery_mark(uint8_t deliv, bool receipts, RC_Color gray, const MsgPalette *pal) {
     if (deliv == MSG_DELIV_SENDING || deliv == MSG_DELIV_QUEUED)
         rcIconClock(14.0f, gray);
@@ -672,7 +670,7 @@ static void live_chip(AppState *st, RC_Color ink, const MsgPalette *pal) {
     }
     rcRow(.gap = 6, .px = 12, .align = "cl", .overflow = "hidden") {
         rcBox(.bg = dot, .borderRadius = "all-full", .w = "8px", .h = "8px") {}
-        rcTextC(word, .color = ink, .size = 12, .wrap = "n");
+        rcTextC(word, .color = ink, .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
     }
 }
 
@@ -786,16 +784,18 @@ static void msg_bar(AppState *st, bool onePane, bool listShown, bool infoSheet, 
         if (!onePane) {
             rcRow(.id = RC_ID_WINDOW_DRAG, .gap = 8, .align = "cl", .w = "grow", .h = "grow") {
                 rcIconMessageCircleSolid(20.0f, pal->accent);
-                rcTextL("RayClay Messenger", .font = rcFontSemibold(13), .color = pal->barInk);
+                rcTextL("RayClay Messenger", .font = rcFontSemibold(13), .color = pal->barInk,
+                        .select = RC_SELECT_NONE);
             }
             live_chip(st, pal->barMuted, pal);
         } else if (listShown) {
             /* min-w-0 and a clip, as on the web: the title gives way to the buttons and the
-               window controls, ending in an ellipsis. */
-            rcRow(.id = RC_ID_WINDOW_DRAG, .pl = 12, .align = "cl", .w = "grow", .h = "grow",
+               window controls, ending in an ellipsis. The bar's 4 px and this row's 16 start
+               it on the 20 px the list's headings start on. */
+            rcRow(.id = RC_ID_WINDOW_DRAG, .pl = 16, .align = "cl", .w = "grow", .h = "grow",
                   .className = "min-w-0 overflow-hidden") {
                 rcTextC(NAV_TITLES[st->nav], .font = rcFontSemibold(22), .color = pal->barInk,
-                        .wrap = "e");
+                        .wrap = "e", .select = RC_SELECT_NONE);
             }
             /* No search button: the list's search field is right under this bar. */
             if (st->nav == NAV_CHATS
@@ -809,7 +809,8 @@ static void msg_bar(AppState *st, bool onePane, bool listShown, bool infoSheet, 
                   .className = "min-w-0 overflow-hidden") {
                 rcTextC(c->kind == MSG_CONV_DIRECT ? "Contact info"
                         : (c->kind == MSG_CONV_GROUP ? "Group info" : "Channel details"),
-                        .font = rcFontSemibold(18), .color = pal->barInk, .wrap = "e");
+                        .font = rcFontSemibold(18), .color = pal->barInk, .wrap = "e",
+                        .select = RC_SELECT_NONE);
             }
         } else {
             chat_header(st, c, true, barW >= MSG_BAR_ROOMY_W, pal->barInk, pal->barMuted, pal);
@@ -831,13 +832,16 @@ static bool nav_item(const char *id, RC_IconCallback icon, const char *label, co
             rcBox(.bg = on ? pal->chipOn : RC_UNSET_COLOR, .align = "cc",
                   .borderRadius = "all-full", .w = "56px", .h = "30px") {
                 icon(22.0f, on ? pal->chipOnInk : pal->icon);
+                /* The 18 px badge is centered 5 px under the pill's top, which is 5 px under
+                   the bar's: its top stays inside the bar, clear of the rule above it. */
                 if (badge && badge[0])
                     rcBox(.bg = pal->badge, .px = 5, .align = "cc", .borderRadius = "all-full",
                           .h = "18px", .wMin = RC_VAL(18.0f),
                           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_RIGHT,
                                         .element = RC_ANCHOR_CENTER,
-                                        .offset = { -8.0f, 3.0f } }) {
-                        rcTextC(badge, .color = pal->badgeInk, .size = 11);
+                                        .offset = { -8.0f, 5.0f } }) {
+                        rcTextC(badge, .color = pal->badgeInk, .size = 11,
+                                .select = RC_SELECT_NONE);
                     }
             }
             rcTextC(label, .color = on ? rcGetStyle().text : pal->icon, .size = 12,
@@ -896,7 +900,10 @@ static void msg_rail(AppState *st, const MsgPalette *pal) {
 
 /* The phone's bottom tabs: the rail's destinations, under a thumb. */
 static void msg_tabs(AppState *st, const MsgPalette *pal) {
-    rcBox(.bg = pal->divider, .w = "grow", .h = "1px") {}
+    /* A rule is a border, never a 1 px fill: a border is one thickness on every screen, where
+       a fill lands on two or three device pixels of a phone by its position. */
+    rcBox(.border = { .color = pal->divider }, .w = "grow", .hType = RC_PX(1),
+          .className = "border-t") {}
     rcRow(.bg = pal->header, .align = "cc", .w = "grow", .hType = RC_PX(MSG_TAB_H)) {
         if (nav_item("tab_chats", rcIconMessageCircleSolid, "Chats", msg_unread_badge(&st->store),
                      st->nav == NAV_CHATS, true, pal))
@@ -956,29 +963,24 @@ static void conv_row(AppState *st, int i, bool onePane, const MsgPalette *pal) {
                 rcRow(.gap = 6, .align = "cl", .w = "grow") {
                     rcBox(.overflow = "hidden", .w = "grow", .className = "min-w-0") {
                         rcTextC(c->name, .font = unread ? rcFontSemibold(15) : (uint16_t)0,
-                                .color = s.text, .size = 15, .wrap = "e",
-                                .select = RC_SELECT_NONE);
+                                .color = s.text, .size = 15, .wrap = "e");
                     }
                     rcTextC(c->lastTime, .color = unread && !c->muted ? pal->accent : s.textMuted,
-                            .size = 12, .select = RC_SELECT_NONE);
+                            .size = 12);
                 }
                 rcRow(.gap = 4, .align = "cl", .w = "grow", .h = "20px") {
                     if (mine && !hasDraft)
                         delivery_mark(last->deliv, st->store.readReceipts, s.textMuted, pal);
                     rcBox(.overflow = "hidden", .w = "grow", .className = "min-w-0") {
                         if (c->typing[0]) {
-                            rcTextC(c->typing, .color = pal->accent, .size = 13, .wrap = "e",
-                                    .select = RC_SELECT_NONE);
+                            rcTextC(c->typing, .color = pal->accent, .size = 13, .wrap = "e");
                         } else if (hasDraft) {
                             rcRow(.gap = 4, .align = "cl") {
-                                rcTextL("Draft:", .font = rcFontSemibold(13),
-                                        .color = pal->accent);
-                                rcTextC(draft, .color = s.textMuted, .size = 13, .wrap = "e",
-                                        .select = RC_SELECT_NONE);
+                                rcTextL("Draft:", .font = rcFontSemibold(13), .color = pal->accent);
+                                rcTextC(draft, .color = s.textMuted, .size = 13, .wrap = "e");
                             }
                         } else {
-                            rcTextC(preview, .color = s.textMuted, .size = 13, .wrap = "e",
-                                    .select = RC_SELECT_NONE);
+                            rcTextC(preview, .color = s.textMuted, .size = 13, .wrap = "e");
                         }
                     }
                     if (c->muted)
@@ -989,12 +991,14 @@ static void conv_row(AppState *st, int i, bool onePane, const MsgPalette *pal) {
                         rcBox(.bg = c->muted ? s.textMuted : pal->badge, .px = 6, .align = "cc",
                               .borderRadius = "all-full", .h = "20px", .wMin = RC_VAL(20.0f)) {
                             rcTextC(c->badge, .color = c->muted ? RC_WHITE : pal->badgeInk,
-                                    .size = 12, .select = RC_SELECT_NONE);
+                                    .size = 12);
                         }
                     }
                 }
             }
-            rcBox(.bg = active ? RC_UNSET_COLOR : pal->divider, .w = "grow", .h = "1px") {}
+            /* The open chat's row keeps the rule's 1 px and shows none: a transparent edge. */
+            rcBox(.border = { .color = active ? RC_TRANSPARENT : pal->divider }, .w = "grow",
+                  .hType = RC_PX(1), .className = "border-t") {}
         }
     }
     if (rcClicked(id))
@@ -1022,14 +1026,14 @@ static void channel_row(AppState *st, int i, bool onePane, const MsgPalette *pal
         rcIconHash(15.0f, ink);
         rcBox(.overflow = "hidden", .w = "grow") {
             rcTextC(c->name, .font = unread ? rcFontSemibold(14) : (uint16_t)0, .color = ink,
-                    .size = 14, .wrap = "e", .select = RC_SELECT_NONE);
+                    .size = 14, .wrap = "e");
         }
         if (c->muted)
             rcIconVolumeX(14.0f, s.textMuted);
         if (c->badge[0] && !c->muted)
             rcBox(.bg = pal->badge, .px = 6, .align = "cc", .borderRadius = "all-full",
                   .h = "18px", .wMin = RC_VAL(18.0f)) {
-                rcTextC(c->badge, .color = pal->badgeInk, .size = 11, .select = RC_SELECT_NONE);
+                rcTextC(c->badge, .color = pal->badgeInk, .size = 11);
             }
     }
     if (rcClicked(id))
@@ -1043,7 +1047,7 @@ static void channel_row(AppState *st, int i, bool onePane, const MsgPalette *pal
 /* The small heading over a part of the list. */
 static void list_heading(const char *text, RC_Color ink) {
     rcBox(.pt = 12, .pb = 6, .px = 20, .w = "grow") {
-        rcTextC(text, .font = rcFontSemibold(13), .color = ink, .select = RC_SELECT_NONE);
+        rcTextC(text, .font = rcFontSemibold(13), .color = ink);
     }
 }
 
@@ -1061,8 +1065,7 @@ static int channels_section(AppState *st, bool onePane, const MsgPalette *pal) {
     if (!rows)
         return 0;
     rcRow(.id = id, .gap = 6, .pt = 12, .pb = 6, .pl = 20, .pr = 14, .align = "cl", .w = "grow") {
-        rcTextL("Channels", .font = rcFontSemibold(13), .color = s.textMuted,
-                .select = RC_SELECT_NONE);
+        rcTextL("Channels", .font = rcFontSemibold(13), .color = s.textMuted);
         if (st->channelsCollapsed)
             rcIconChevronRight(15.0f, s.textMuted);
         else
@@ -1070,8 +1073,7 @@ static int channels_section(AppState *st, bool onePane, const MsgPalette *pal) {
         rcSpacer() {}
         rcBox(.bg = link_dot(st->live.link, s.textMuted, pal), .borderRadius = "all-full",
               .w = "6px", .h = "6px") {}
-        rcTextC(link_word(st->live.link), .color = s.textMuted, .size = 11,
-                .select = RC_SELECT_NONE);
+        rcTextC(link_word(st->live.link), .color = s.textMuted, .size = 11);
     }
     if (rcClicked(id))
         st->channelsCollapsed = !st->channelsCollapsed;
@@ -1099,14 +1101,12 @@ static void found_row(AppState *st, int conv, const MsgMessage *m, bool onePane,
         rcColumn(.gap = 2, .overflow = "hidden", .w = "grow") {
             rcRow(.gap = 6, .align = "cl", .w = "grow") {
                 rcBox(.overflow = "hidden", .w = "grow") {
-                    rcTextC(c->name, .font = rcFontSemibold(13), .color = s.text, .wrap = "e",
-                            .select = RC_SELECT_NONE);
+                    rcTextC(c->name, .font = rcFontSemibold(13), .color = s.text, .wrap = "e");
                 }
                 rcTextC(m->day ? msg_day_word(&st->store, m->day) : m->ts, .color = s.textMuted,
-                        .size = 12, .select = RC_SELECT_NONE);
+                        .size = 12);
             }
-            rcTextC(msg_snippet(m), .color = s.textMuted, .size = 13, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(msg_snippet(m), .color = s.textMuted, .size = 13, .wrap = "e");
         }
     }
     if (rcClicked(id)) {
@@ -1115,7 +1115,7 @@ static void found_row(AppState *st, int conv, const MsgMessage *m, bool onePane,
     }
 }
 
-/* One contact, from the search or the New chat list. True on a click. */
+/* One contact, from the search or the New chat list, both select-none boxes. True on a click. */
 static bool contact_row(AppState *st, const char *prefix, int person, const MsgPalette *pal) {
     RC_Style s = rcGetStyle();
     const MsgPerson *who = msg_person(person);
@@ -1127,9 +1127,8 @@ static bool contact_row(AppState *st, const char *prefix, int person, const MsgP
           .className = pal->row) {
         avatar_disc(who->tintA, who->tintB, rcFormat(&st->frame, "%s", initials).chars, 40.0f);
         rcColumn(.gap = 1, .overflow = "hidden", .w = "grow") {
-            rcTextC(who->name, .color = s.text, .size = 15, .select = RC_SELECT_NONE);
-            rcTextC(who->about, .color = s.textMuted, .size = 13, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(who->name, .color = s.text, .size = 15);
+            rcTextC(who->about, .color = s.textMuted, .size = 13, .wrap = "e");
         }
     }
     return rcClicked(id);
@@ -1159,6 +1158,7 @@ static bool has_chat(const MsgStore *ms, int person) {
 /* What the list shows when you have typed in the search: the chats by name, the contacts you
    have no chat with, then the lines that say it. Each heading comes with its first row. */
 static int search_results(AppState *st, bool onePane, const MsgPalette *pal) {
+    enum { SEARCH_ROWS = 40 };    /* the lines that say it stop once the list holds this many */
     RC_Style s = rcGetStyle();
     int shown = 0;
     int chats = 0, contacts = 0, lines = 0;
@@ -1183,14 +1183,14 @@ static int search_results(AppState *st, bool onePane, const MsgPalette *pal) {
             pick = p;
         shown++;
     }
-    for (int k = 0; k < st->store.convCount; k++) {
+    for (int k = 0; k < st->store.convCount && shown < SEARCH_ROWS; k++) {
         const MsgConversation *c = &st->store.conv[k];
 
-        for (int i = c->count - 1; i >= 0 && !c->hidden; i--) {
+        for (int i = c->count - 1; i >= 0 && !c->hidden && shown < SEARCH_ROWS; i--) {
             const MsgMessage *m = &c->items[i];
 
             if (m->textLen && !m->deleted && m->kind != MSG_KIND_EVENT
-                && msg_text_matches(m->text, st->search) && shown < 40) {
+                && msg_text_matches(m->text, st->search)) {
                 if (!lines++)
                     list_heading("Messages", s.textMuted);
                 found_row(st, k, m, onePane, pal);
@@ -1228,9 +1228,8 @@ static void list_empty(const char *title, const char *hint, RC_IconCallback icon
     rcColumn(.gap = 8, .pt = 64, .px = 32, .align = "tc", .w = "grow") {
         icon(40.0f, s.textMuted);
         rcBox(.h = "4px") {}
-        rcTextC(title, .font = rcFontSemibold(15), .color = s.text, .select = RC_SELECT_NONE);
-        rcTextC(hint, .color = s.textMuted, .size = 13, .textAlign = "c",
-                .select = RC_SELECT_NONE);
+        rcTextC(title, .font = rcFontSemibold(15), .color = s.text);
+        rcTextC(hint, .color = s.textMuted, .size = 13, .textAlign = "c");
     }
 }
 
@@ -1266,11 +1265,10 @@ static void list_chips(AppState *st, const MsgPalette *pal) {
                   .align = "cc", .borderRadius = "all-full", .h = "30px",
                   .className = pal->chip) {
                 rcTextC(FILTER_LABELS[k], .font = on ? rcFontSemibold(13) : (uint16_t)0,
-                        .color = on ? pal->chipOnInk : s.textMuted, .size = 13,
-                        .select = RC_SELECT_NONE);
+                        .color = on ? pal->chipOnInk : s.textMuted, .size = 13);
                 if (k == FILTER_UNREAD && total[0])
                     rcTextC(total, .font = rcFontSemibold(13),
-                            .color = on ? pal->chipOnInk : pal->accent, .select = RC_SELECT_NONE);
+                            .color = on ? pal->chipOnInk : pal->accent);
             }
             if (rcClicked(id))
                 st->listFilter = (MsgFilter)k;
@@ -1278,7 +1276,8 @@ static void list_chips(AppState *st, const MsgPalette *pal) {
     }
 }
 
-/* The list pane: whichever destination the rail chose. Alone on the screen it grows. */
+/* The list pane: whichever destination the rail chose. Alone on the screen it grows. Its rows
+   are click targets and their words are labels, under the root's select-none. */
 static void msg_list(AppState *st, bool onePane, bool shortView, const MsgPalette *pal) {
     RC_Style s = rcGetStyle();
 
@@ -1320,10 +1319,13 @@ static void msg_list(AppState *st, bool onePane, bool shortView, const MsgPalett
         /* Under a mouse rcScrollbar takes its own 12 px of this column while the rows overflow,
            so no time or badge sits under the bar. A finger's bar takes no track, so a phone's
            rows keep the whole width. */
-        rcColumn(.id = "SideScroll", .scroll = "v",
-                 .w = "grow", .h = "grow") {
+        rcColumn(.id = "side_scroll", .scroll = "v", .w = "grow", .h = "grow") {
             int shown = 0;
 
+            /* A short window has no height to pin the chips, so they lead the rows and scroll
+               away with them: a filter chosen in a taller window can still be seen and undone. */
+            if (shortView && st->nav == NAV_CHATS && !st->search[0])
+                list_chips(st, pal);
             if (st->nav == NAV_STARRED) {
                 shown = starred_results(st, onePane, pal);
                 if (!shown)
@@ -1523,13 +1525,23 @@ static void reaction_bar(AppState *st, MsgMessage *m, bool mineSide, const MsgPa
     }
 }
 
-/* Time and ticks, the small print inside a bubble. */
+/* Time and check marks, the small print inside a bubble. The time's line rests on the row's
+   bottom whether or not a taller delivery mark stands beside it, so your bubbles and theirs
+   put the time on one baseline. A star is centered on the time's line, so a starred message
+   pairs the two in a row of their own; most messages have no star and declare no such row.
+   `inChip` is a sticker's pill, which has no text line to share: there the time and the mark
+   are centered on each other, and so in the pill. */
 static void bubble_meta(const AppState *st, const MsgMessage *m, RC_Color ink,
-                        const MsgPalette *pal) {
-    rcRow(.gap = 3, .align = "cl") {
-        if (m->starred)
-            rcIconStarFilled(11.0f, ink);
-        rcTextC(m->ts, .color = ink, .size = 11, .select = RC_SELECT_NONE);
+                        const MsgPalette *pal, bool inChip) {
+    rcRow(.gap = 3, .align = inChip ? "cl" : "bl") {
+        if (m->starred) {
+            rcRow(.gap = 3, .align = "cl") {
+                rcIconStarFilled(11.0f, ink);
+                rcTextC(m->ts, .color = ink, .size = 11, .select = RC_SELECT_NONE);
+            }
+        } else {
+            rcTextC(m->ts, .color = ink, .size = 11, .select = RC_SELECT_NONE);
+        }
         if (m->dir == MSG_DIR_OUTGOING && m->deliv != MSG_DELIV_FAILED && !m->deleted)
             delivery_mark(m->deliv, st->store.readReceipts, ink, pal);
     }
@@ -1637,7 +1649,7 @@ static void bubble(AppState *st, int conv, MsgMessage *m, bool first, float maxW
                         rcIconBan(14.0f, s.textMuted);
                         rcTextL("You deleted this message", .color = s.textMuted, .size = 13,
                                 .select = RC_SELECT_NONE);
-                        bubble_meta(st, m, pal->meta, pal);
+                        bubble_meta(st, m, pal->meta, pal, false);
                     }
                 } else if (stickerOnly) {
                     /* A sticker has no bubble, so its time rides its corner in a chip. */
@@ -1647,7 +1659,7 @@ static void bubble(AppState *st, int conv, MsgMessage *m, bool first, float maxW
                               .floating = { .to = RC_ATTACH_PARENT,
                                             .parent = RC_ANCHOR_BOTTOM_RIGHT,
                                             .element = RC_ANCHOR_BOTTOM_RIGHT }) {
-                            bubble_meta(st, m, pal->meta, pal);
+                            bubble_meta(st, m, pal->meta, pal, true);
                         }
                     }
                 } else {
@@ -1668,12 +1680,14 @@ static void bubble(AppState *st, int conv, MsgMessage *m, bool first, float maxW
                     if (sameLine) {
                         rcRow(.gap = 10, .align = "bl", .w = "grow") {
                             rcBox(.w = "grow") { rcTextC(m->text, .color = s.text); }
-                            bubble_meta(st, m, pal->meta, pal);
+                            bubble_meta(st, m, pal->meta, pal, false);
                         }
                     } else {
                         if (m->textLen)
                             rcTextC(m->text, .color = s.text);
-                        rcRow(.align = "cr", .w = "grow") { bubble_meta(st, m, pal->meta, pal); }
+                        rcRow(.align = "cr", .w = "grow") {
+                            bubble_meta(st, m, pal->meta, pal, false);
+                        }
                     }
                 }
                 if (hasReactions)
@@ -2136,14 +2150,12 @@ static void msg_thread(AppState *st, bool onePane, float paneW, float paneH, flo
     if (rcClicked("btn_send") || (st->enterSends && rcKeyPressedOn(field, RC_KEY_ENTER)))
         if (canWrite)
             send_draft(st);
-    /* A jump waits until the thread has been laid out with the line in it. */
-    if (st->scrollTo && info.found) {
-        const char *target = fmt_id(st, "m", st->scrollTo);
-
-        if (rcGetElementBox(target).found) {
-            rcScrollIntoView(listId, target, RC_SCROLL_CENTER);
-            st->scrollTo = 0;
-        }
+    /* A jump is asked for once, on the frame that declares the thread, a chat just opened
+       too: rcScrollIntoView moves the thread when that frame's layout ends, and wins over the
+       place the thread opens at (.scrollOffset). */
+    if (st->scrollTo) {
+        rcScrollIntoView(listId, fmt_id(st, "m", st->scrollTo), RC_SCROLL_CENTER);
+        st->scrollTo = 0;
     }
     rcColumn(.bg = channel ? pal->sheet : RC_UNSET_COLOR, .overflow = "hidden", .w = "grow",
              .h = "grow") {
@@ -2165,10 +2177,12 @@ static void msg_thread(AppState *st, bool onePane, float paneW, float paneH, flo
             channel_strip(st, c, pal);
         rcBox(.overflow = "hidden", .w = "grow", .h = "grow") {
             /* A short chat sits at the bottom, by the composer: a capital B is CSS's safe end,
-               so it packs low until it fills the pane and then scrolls as usual. */
+               so it packs low until it fills the pane and then scrolls as usual. The messages
+               are what a reader copies, so they say select-text under the root's select-none. */
             rcColumn(.id = listId, .gap = 2, .pt = 8, .pb = 12, .pl = padX, .pr = padX,
                      .align = "Bl", .scroll = "v", .scrollStickToEnd = true, .w = "grow",
-                     .h = "grow", .scrollOffset = { 0.0f, MSG_THREAD_END }) {
+                     .h = "grow", .className = "select-text",
+                     .scrollOffset = { 0.0f, MSG_THREAD_END }) {
                 thread_top(st, c, pal);
                 thread_lines(st, c, bubbleMax, pal);
             }
@@ -2401,7 +2415,8 @@ static void msg_info_pane(AppState *st, bool sheet, bool header, const MsgPalett
                         .font = rcFontSemibold(15), .color = s.text, .select = RC_SELECT_NONE);
             }
         }
-        rcColumn(.id = "InfoScroll", .gap = 10, .scroll = "v", .w = "grow", .h = "grow") {
+        rcColumn(.id = "info_scroll", .gap = 10, .scroll = "v", .w = "grow", .h = "grow",
+                 .className = "select-text") {
             rcColumn(.bg = pal->list, .gap = 6, .pt = 28, .pb = 22, .px = 16, .align = "tc",
                      .w = "grow") {
                 avatar(c, 112.0f, pal);
@@ -2487,7 +2502,8 @@ static void settings_modal(AppState *st, float bodyAvail, const MsgPalette *pal)
                 setting_label("Status", NULL);
                 rcBox(.w = "180px") { rcCombo("cb_status", &st->statusCombo, statuses, 3); }
             }
-            rcBox(.bg = pal->divider, .w = "grow", .h = "1px") {}
+            rcBox(.border = { .color = pal->divider }, .w = "grow", .hType = RC_PX(1),
+                  .className = "border-t") {}
             rcRow(.gap = 12, .align = "cl", .w = "grow") {
                 setting_label("Dark theme", NULL);
                 rcToggle("tg_theme", "", &st->darkMode);
@@ -2510,13 +2526,15 @@ static void settings_modal(AppState *st, float bodyAvail, const MsgPalette *pal)
                         st->wallpaper = k;
                 }
             }
-            rcBox(.bg = pal->divider, .w = "grow", .h = "1px") {}
+            rcBox(.border = { .color = pal->divider }, .w = "grow", .hType = RC_PX(1),
+                  .className = "border-t") {}
             rcRow(.gap = 12, .align = "cl", .w = "grow") {
                 setting_label("Enter sends", "Otherwise only the send button does");
                 rcToggle("tg_enter", "", &st->enterSends);
             }
             rcRow(.gap = 12, .align = "cl", .w = "grow") {
-                setting_label("Read receipts", "Colored ticks once a message has been read");
+                setting_label("Read receipts",
+                              "Colored check marks once a message has been read");
                 rcToggle("tg_receipts", "", &st->store.readReceipts);
             }
             rcRow(.gap = 12, .align = "cl", .w = "grow") {
@@ -2596,15 +2614,16 @@ static void new_chat_modal(AppState *st, float bodyAvail, float viewH, bool oneP
                         .placeholder = "Search contacts", .leadingIcon = rcIconSearch,
                         .clearButton = true);
             /* The panel's own title, field and padding take about 140 px of a short window. */
-            rcColumn(.id = "NewScroll", .scroll = "v", .w = "grow",
-                     .hMax = RC_VAL(viewH - 180.0f < 360.0f ? viewH - 180.0f : 360.0f)) {
+            rcColumn(.id = "new_scroll", .scroll = "v", .w = "grow",
+                     .hMax = RC_VAL(viewH - 180.0f < 360.0f ? viewH - 180.0f : 360.0f),
+                     .className = "select-none") {
                 for (int p = MSG_CONTACT_FIRST; p <= MSG_CONTACT_LAST; p++) {
                     if (msg_text_matches(msg_person(p)->name, st->newChatQuery)
                         && contact_row(st, "contact", p, pal))
                         pick = p;
                 }
             }
-            rcScrollbar("NewScroll");
+            rcScrollbar("new_scroll");
             if (pick >= 0)
                 start_chat(st, pick, onePane);
         }
@@ -2694,7 +2713,7 @@ static void call_modal(AppState *st, float bodyAvail, const MsgPalette *pal) {
 }
 
 /* The banner: a line landed in another chat, or the answer to the last action. It opens its
-   chat on a click. It stands in the top right of the pane on screen (@p pane), under its
+   chat on a click. It stands in the top right of the pane on screen (`pane`), under its
    headers, as a desktop's notifications do: the newest lines and the composer, what the user
    is acting on, are at the bottom. A dialog has the user's attention, so one closes it, and
    none comes up behind one. Its z sits under the popups the user opens (20): the quick
@@ -2854,20 +2873,46 @@ void messenger_update(AppState *st, const AppCtx *ctx) {
     }
 }
 
+/* Each wait below is the next frame whose picture differs: a frame between two of them would
+   draw the same picture again. */
 float messenger_wake_in(const AppState *st) {
-    const MsgConversation *open = &st->store.conv[st->openConv];
-    float next = msg_next_change(&st->store);
+    const float none = 1.0e9f;
+    const float change = msg_next_change(&st->store);
+    float next = change < 0.0f ? none : change;
 
     if (st->asideConv >= 0 || st->sendKind)
         return 0.0f;
-    /* Dots dance while someone types on screen; the rest of the motion is short. */
-    if (open->typing[0] || st->flashLeft > 0.0f)
-        return 1.0f / 30.0f;
-    if (st->modalCall)
-        return 0.25f;
-    if (st->toastLeft > 0.0f && (next < 0.0f || st->toastLeft < next))
-        next = st->toastLeft;
-    return next;
+    /* The chat on screen; the one-pane list screen has none (messenger_layout). */
+    if (st->store.openConv >= 0) {
+        const MsgConversation *c = &st->store.conv[st->store.openConv];
+
+        if (c->typing[0]) {
+            /* The dots move 30 times a second from a cycle's start until its last dot lands,
+               0.82 of the way (art_draw_typing: dots 0.16 apart, each up and down in half a
+               cycle), then all three rest until the next cycle, 1 / 0.85 s long. */
+            const float cycle = st->typingPhase - (float)(int)st->typingPhase;
+
+            if (cycle < 0.82f)
+                return 1.0f / 30.0f;
+            next = msg_sooner(next, (1.0f - cycle) / 0.85f);
+        } else if (c->kind == MSG_CONV_DIRECT && c->presence == MSG_PRESENCE_AWAY) {
+            /* The header's "last seen ... at 12:34" (last_seen) moves on with each minute. */
+            next = msg_sooner(next, (float)(60u - st->store.nowClock % 60u));
+        }
+    }
+    /* A found line's glow is one flat color, so its end is the one change it makes. */
+    if (st->flashLeft > 0.0f)
+        next = msg_sooner(next, st->flashLeft);
+    /* The call shows "Calling..." for 3 s, then its length in whole seconds (call_modal). */
+    if (st->modalCall) {
+        const double rang = st->callTime;
+
+        next = msg_sooner(next, (float)(rang < 3.0 ? 3.0 - rang
+                                                   : 1.0 - (rang - (double)(int64_t)rang)));
+    }
+    if (st->toastLeft > 0.0f)
+        next = msg_sooner(next, st->toastLeft);
+    return next >= none ? -1.0f : next;
 }
 
 void messenger_notice(AppState *st, const char *words) {
@@ -2948,55 +2993,66 @@ void messenger_layout(AppState *st, const AppCtx *ctx) {
     else
         st->store.openConv = st->openConv;
 
-    /* The top and bottom insets (and the strip behind a soft keyboard) take the bar's color, so
-       a phone's status and home bands continue the header and the tabs or composer. They are
-       boxes of their own, not Root's ground: a ground behind the panes would hide the thread's
-       wallpaper, which floats under them at z -1 (msg_thread). */
-    rcColumn(.id = "Root", .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
-        if (safe.top > 0.0f)
-            rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(safe.top)) {}
-        rcUnzoomed() {
-            msg_bar(st, onePane, listShown, infoSheet && chatShown, barH, rootW * ctx->zoom, &pal);
-        }
-        rcRow(.id = "Body", .w = "grow", .h = "grow") {
-            if (!onePane)
-                msg_rail(st, &pal);
-            if (listShown)
-                msg_list(st, onePane, shortView, &pal);
-            if (listShown && chatShown)
-                rcBox(.bg = pal.divider, .w = "1px", .h = "grow") {}
-            if (chatShown) {
-                if (infoSheet)
-                    msg_info_pane(st, true, !onePane, &pal);
-                else
-                    msg_thread(st, onePane, paneW, viewH, bubbleMax, &pal);
+    /* The insets on all four sides (and the strip behind a soft keyboard) take the bar's
+       color, so a phone's status and home bands continue the header and the tabs or composer,
+       and the band beside a phone on its side continues the rail. They are boxes of their own,
+       not Root's ground: a ground behind the panes would hide the thread's wallpaper, which
+       floats under them at z -1 (msg_thread). Root takes min-w-0 so it is exactly the width
+       between the side bands: a row's child is otherwise as wide as its content needs, and
+       would push past the window's edge in a window too narrow for its panes. */
+    rcRow(.w = "grow", .h = "grow") {
+        if (safe.left > 0.0f)
+            rcBox(.bg = pal.bar, .h = "grow", .wType = RC_PX(safe.left)) {}
+        rcColumn(.id = "root", .w = "grow", .h = "grow", .className = "min-w-0 select-none") {
+            if (safe.top > 0.0f)
+                rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(safe.top)) {}
+            rcUnzoomed() {
+                msg_bar(st, onePane, listShown, infoSheet && chatShown, barH, rootW * ctx->zoom,
+                        &pal);
             }
-            if (drawer)
-                msg_info_pane(st, false, true, &pal);
+            rcRow(.id = "body", .w = "grow", .h = "grow") {
+                if (!onePane)
+                    msg_rail(st, &pal);
+                if (listShown)
+                    msg_list(st, onePane, shortView, &pal);
+                if (listShown && chatShown)
+                    rcBox(.border = { .color = pal.divider }, .h = "grow", .wType = RC_PX(1),
+                          .className = "border-l") {}
+                if (chatShown) {
+                    if (infoSheet)
+                        msg_info_pane(st, true, !onePane, &pal);
+                    else
+                        msg_thread(st, onePane, paneW, viewH, bubbleMax, &pal);
+                }
+                if (drawer)
+                    msg_info_pane(st, false, true, &pal);
+            }
+            if (onePane && listShown)
+                msg_tabs(st, &pal);
+            if (bottom > 0.0f)
+                rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(bottom)) {}
         }
-        if (onePane && listShown)
-            msg_tabs(st, &pal);
-        if (bottom > 0.0f)
-            rcBox(.bg = pal.bar, .w = "grow", .hType = RC_PX(bottom)) {}
+        if (safe.right > 0.0f)
+            rcBox(.bg = pal.bar, .h = "grow", .wType = RC_PX(safe.right)) {}
     }
     settings_modal(st, modalAvail, &pal);
     attach_modal(st, modalAvail, &pal);
     new_chat_modal(st, modalAvail, viewH, onePane, &pal);
     photo_modal(st, modalAvail, viewH);
     call_modal(st, modalAvail, &pal);
-    const char *toastPane = !chatShown ? "SideScroll"
-                          : (infoSheet ? "InfoScroll" : thread_id(st, st->threadDrawn));
+    const char *toastPane = !chatShown ? "side_scroll"
+                          : (infoSheet ? "info_scroll" : thread_id(st, st->threadDrawn));
 
     msg_toast(st, toastPane, paneW - 32.0f, onePane, &pal);
 
     /* Each bar carries the condition its pane carries: rcScrollbar draws a bar for a container
        this frame built, and warns for one it did not. */
     if (listShown)
-        rcScrollbar("SideScroll");
+        rcScrollbar("side_scroll");
     if (chatShown && !infoSheet)
         rcScrollbar(thread_id(st, st->threadDrawn));
     if ((chatShown && infoSheet) || drawer)
-        rcScrollbar("InfoScroll");
+        rcScrollbar("info_scroll");
 }
 
 void messenger_bench_step(AppState *st, const AppInputSink *in, int frame) {

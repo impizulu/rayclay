@@ -35,7 +35,7 @@ enum { CODE_PAD = 8, TAB_COLUMNS = 4, MINI_CELL = 1, SIDE_BAR_H = 12 };
 enum { MARK_NONE, MARK_WORD, MARK_BRACKET, MARK_SELECTION, MARK_MATCH, MARK_CURRENT };
 
 static inline RC_Color mark_color(int mark) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     switch (mark) {
     case MARK_WORD:      return t->word;
@@ -185,7 +185,7 @@ static inline void edit_block(Doc *d, int how) {
     int         first = doc_line_of(d, sel_start(d));
     int         last  = doc_line_of(d, sel_end(d));
     const char *mark  = comment_mark(d);
-    int         mn    = mark ? str_len(mark) : 0;
+    int         mn    = mark ? text_len(mark) : 0;
     int         start, end, out = 0, ln, indent = 1 << 30;
     bool        allMarked = mn > 0;
     bool        hadSel    = has_sel(d), edited;
@@ -402,7 +402,7 @@ static inline void insert_close_brace(Doc *d) {
 /* Move what the field received into the document, and empty the field. */
 static inline void take_typed(AppState *st, Doc *d) {
     const char *s = st->sink;
-    int         n = str_len(s);
+    int         n = text_len(s);
 
     st->chordK = false;
     if (st->swallowFrames && (s[0] == 'z' || s[0] == 'Z')) {    /* the chord's own letter */
@@ -692,7 +692,7 @@ static inline void update_brackets(AppState *st, const Doc *d) {
 
 static inline void find_refresh(AppState *st, const Doc *d) {
     Find *f  = &st->find;
-    int   qn = str_len(f->query), i;
+    int   qn = text_len(f->query), i;
 
     if (same_text(f->seen, f->query) && f->seenCase == f->matchCase && f->seenWord == f->wholeWord
         && f->seenRev == d->rev && f->seenDoc == st->active)
@@ -728,7 +728,7 @@ static inline void find_select(AppState *st, Doc *d) {
     if (f->current < 0 || f->current >= f->nHits)
         return;
     d->anchor = f->hits[f->current];
-    set_caret(st, d, f->hits[f->current] + str_len(f->query), true);
+    set_caret(st, d, f->hits[f->current] + text_len(f->query), true);
     st->reveal = REVEAL_CENTER;
 }
 
@@ -744,13 +744,13 @@ static inline void find_step(AppState *st, Doc *d, int dir) {
 
 static inline void replace_current(AppState *st, Doc *d) {
     Find *f = &st->find;
-    int   qn = str_len(f->query);
+    int   qn = text_len(f->query);
 
     find_refresh(st, d);
     if (f->current < 0)
         return;
     d->anchor = d->caret = f->hits[f->current];
-    doc_edit(d, f->hits[f->current], qn, f->with, str_len(f->with), EDIT_OTHER);
+    doc_edit(d, f->hits[f->current], qn, f->with, text_len(f->with), EDIT_OTHER);
     find_refresh(st, d);
     find_select(st, d);
 }
@@ -758,7 +758,7 @@ static inline void replace_current(AppState *st, Doc *d) {
 /* One buffer rebuilt, so Replace All is one undo however many hits it had. */
 static inline void replace_all(AppState *st, Doc *d) {
     Find    *f = &st->find;
-    int      qn = str_len(f->query), wn = str_len(f->with), i, at = 0, out = 0, count;
+    int      qn = text_len(f->query), wn = text_len(f->with), i, at = 0, out = 0, count;
     RC_Arena tmp;
     char    *o;
     bool     replaced;
@@ -807,14 +807,14 @@ static inline void code_text(const AppState *st, const char *s, int n, RC_Color 
             RC_String run = { .isStaticallyAllocated = false, .length = j - i, .chars = s + i };
 
             rcText(run, .font = st->mono, .color = color, .size = SZ_CODE, .lineHeight = LINE_H,
-                   .wrap = "n", .select = RC_SELECT_NONE);
+                   .wrap = "n");
         }
         if (j < n) {
             RC_String run = { .isStaticallyAllocated = true, .length = TAB_COLUMNS,
                               .chars = SPACES };
 
             rcText(run, .font = st->mono, .color = color, .size = SZ_CODE, .lineHeight = LINE_H,
-                   .wrap = "n", .select = RC_SELECT_NONE);
+                   .wrap = "n");
             j++;
         }
         i = j;
@@ -868,7 +868,7 @@ static inline void fill_marks(AppState *st, const Doc *d, int start, int n) {
         for (i = a > start ? a - start : 0; i < n && start + i < b; i++)
             st->marks[i] = MARK_SELECTION;
     if (f->open && f->nHits) {
-        int qn = str_len(f->query), lo = 0, hi = f->nHits;
+        int qn = text_len(f->query), lo = 0, hi = f->nHits;
 
         while (lo < hi) {
             int mid = (lo + hi) / 2;
@@ -911,10 +911,12 @@ static inline int guide_levels(const Doc *d, int ln) {
     return indent > 0 ? indent / TAB_COLUMNS : 0;
 }
 
-/* Indent guides are in-flow boxes, each as wide as one level of the run it stands in for. */
+/* Indent guides are in-flow boxes, each as wide as one level of the run it stands in for. The
+   line is a 1 px border, one thickness at every level on a phone's fractional scale. */
 static inline void guide_box(const AppState *st, RC_Color bg) {
     rcRow(.bg = bg, .wType = RC_PX((float)TAB_COLUMNS * st->cell), .hType = RC_PX(LINE_H)) {
-        rcBox(.bg = theme()->guide, .h = "grow", .wType = RC_PX(1)) {}
+        rcBox(.border = { .color = theme.guide }, .h = "grow", .wType = RC_PX(1),
+              .className = "border-l") {}
     }
 }
 
@@ -929,7 +931,7 @@ static inline bool marks_uniform(const uint8_t *marks, int n) {
 
 /* A problem underlines its place in the code, floating on the row's bottom edge. */
 static inline void squiggles(const AppState *st, const Doc *d, int ln) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     int            i;
 
     for (i = 0; i < d->nProb; i++) {
@@ -950,7 +952,7 @@ static inline void squiggles(const AppState *st, const Doc *d, int ln) {
 }
 
 static inline void code_row(AppState *st, const Doc *d, int ln, float width) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     bool           cur = ln < d->lines && !has_sel(d) && ln == doc_line_of(d, d->caret);
 
     rcRow(.bg = cur ? t->curLine : RC_UNSET_COLOR, .pl = CODE_PAD, .align = "cl", .w = "grow",
@@ -1007,7 +1009,7 @@ static inline float gutter_width(const AppState *st, const Doc *d) {
 }
 
 static inline RC_Color line_problem_color(const Doc *d, int ln, RC_Color normal) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     int            i;
 
     for (i = 0; i < d->nProb; i++) {
@@ -1020,7 +1022,7 @@ static inline RC_Color line_problem_color(const Doc *d, int ln, RC_Color normal)
 }
 
 static inline void gutter_view(AppState *st, const Doc *d, float w, float offsetY) {
-    const Palette *t       = theme();
+    const Palette *t       = &theme;
     int            caretLn = doc_line_of(d, d->caret);
     int            first   = (int)(offsetY / (float)LINE_H), i;
     int            count   = view_lines(d) + 2;
@@ -1038,8 +1040,7 @@ static inline void gutter_view(AppState *st, const Doc *d, float w, float offset
                 rcRow(.bg = i == caretLn && !has_sel(d) ? t->curLine : RC_UNSET_COLOR, .pr = 12,
                       .align = "cr", .wType = RC_PX(w), .hType = RC_PX(LINE_H)) {
                     rcText(rcFormat(st->arena, "%d", i + 1), .font = st->mono, .color = c,
-                           .size = SZ_CODE, .lineHeight = LINE_H, .wrap = "n",
-                           .select = RC_SELECT_NONE);
+                           .size = SZ_CODE, .lineHeight = LINE_H, .wrap = "n");
                 }
             }
         }
@@ -1093,7 +1094,7 @@ static inline void apply_reveal(AppState *st, Doc *d) {
 /* The minimap: each line a row of tiny colored bars, one per token. Short tokens merge into
    the bar before them, so a dense line stays a few boxes. A press or a drag scrolls there. */
 static inline void minimap_row(const Doc *d, int ln) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     rcRow(.align = "tl", .wType = RC_PX(MINIMAP_W), .hType = RC_PX(MINI_LINE)) {
         const char *s = d->text + d->line[ln];
@@ -1122,7 +1123,7 @@ static inline void minimap_row(const Doc *d, int ln) {
 }
 
 static inline void minimap_view(AppState *st, Doc *d, float offsetY, float maxOffset) {
-    const Palette *t      = theme();
+    const Palette *t      = &theme;
     RC_Box         own    = rcGetElementBox("minimap");
     float          height = own.found ? own.height : 600.0f;
     int            rows   = (int)(height / (float)MINI_LINE);
@@ -1171,21 +1172,20 @@ static inline const char *control_h(const AppState *st, const char *desk) {
 /* ---- The find bar. ---- */
 
 static inline bool toggle_chip(const char *id, const char *label, bool on, const char *tip) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     rcBox(.id = id, .bg = on ? rcWithAlpha(t->accent, 0.353f) : RC_UNSET_COLOR, .align = "cc",
           .borderRadius = "all-sm",
           .border = { .color = on ? t->accent : RC_UNSET_COLOR, .width = 1 },
           .wType = RC_PX(24), .hType = RC_PX(22), .tooltip = tip,
           .className = "hover:bg-surface-alt") {
-        rcTextC(label, .color = on ? t->bright : t->text, .size = SZ_SMALL, .wrap = "n",
-                .select = RC_SELECT_NONE);
+        rcTextC(label, .color = on ? t->bright : t->text, .size = SZ_SMALL, .wrap = "n");
     }
     return rcClicked(id);
 }
 
 static inline bool icon_chip(const char *id, RC_IconCallback icon, bool disabled, const char *tip) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     /* A disabled box is in no other state, so its class shows no hover. */
     rcBox(.id = id, .align = "cc", .borderRadius = "all-sm", .disabled = disabled,

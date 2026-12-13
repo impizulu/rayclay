@@ -13,7 +13,7 @@
 #include "messenger_backend.h" /* MsgStore, embedded by value in AppState  */
 
 /* The scripted scenario's version. Bump when its rendered output changes. */
-#define MESSENGER_BENCH_VERSION 23
+#define MESSENGER_BENCH_VERSION 24
 
 enum {
     LIVE_SERVER_CAP = 200, LIVE_URL_CAP = 320, LIVE_NOTE_CAP = 240, LIVE_PROTO_CAP = 64,
@@ -161,6 +161,12 @@ float messenger_wake_in(const AppState *st);
 /* A banner with words of the runner's own, up as long as any of the app's: main.c's export
    says how it went through this. */
 void messenger_notice(AppState *st, const char *words);
+
+/* The top band's two heights, before the content zoom: a slim titlebar in a wide window, an
+   app bar in a narrow one. A desktop window opens wide, so MSG_BAR_WIDE is also the height
+   main.c gives RC_AppOptions.titlebar. */
+#define MSG_BAR_WIDE   40.0f
+#define MSG_BAR_NARROW 56.0f
 
 /* The band's height at this size, before the content zoom. The window's drag strip must match
    what the layout draws, so main.c passes it, unzoomed, to rcWindowSetTitlebarHeight. */

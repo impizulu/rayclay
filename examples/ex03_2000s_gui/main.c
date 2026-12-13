@@ -13,9 +13,10 @@
     table that drops columns rather than scroll sideways, on-demand frames on a real
     clock, and safe-area insets.
 
-    There are no audio files here, so the clock, not a decoder, moves the song.
+    There are no audio files here, so the clock, not a decoder, moves the song. The web
+    preset builds it as gui2000s.html.
 
-    Build target: rayclay_ex03_2000s_gui  (web preset -> gui2000s.html)
+    Build target: rayclay_ex03_2000s_gui
 */
 
 #include "rayclay.h"
@@ -32,11 +33,12 @@
 #include "icons/rc_icons_volume_2.h"
 
 enum { ART = 256, METAL_W = 640, METAL_H = 96, PIN_H = 1024, SIDEBAR_W = 196, SPEAKER_W = 22 };
-/* CELL_PAD pads every cell of the song table, its head's too, so the two line up. */
-enum { COL_NAME, COL_TIME, COL_ARTIST, COL_ALBUM, COL_GENRE, COL_COUNT, CELL_PAD = 4 };
+/* CELL_PAD pads every cell of the song table, its head's too, so the two line up. BAR_H
+   is the title strip's height: the window's options and the strip drawn must agree on it. */
+enum { COL_NAME, COL_TIME, COL_ARTIST, COL_ALBUM, COL_GENRE, COL_COUNT, CELL_PAD = 4, BAR_H = 24 };
 enum { SRC_MUSIC, SRC_RECENT, SRC_TOP, SRC_ROAD, SRC_NIGHT, SOURCE_COUNT };
-/* NEW to NIGHT are the playlists a song is in, one bit each. */
-enum { T_BROWSE, T_FLOW, TOGGLE_COUNT, NEW = 1, TOP = 2, ROAD = 4, NIGHT = 8 };
+/* L_NEW to L_NIGHT are the playlists a song is in, one bit each of Track.lists. */
+enum { T_BROWSE, T_FLOW, TOGGLE_COUNT, L_NEW = 1, L_TOP = 2, L_ROAD = 4, L_NIGHT = 8 };
 /* The era's colors that more than one place draws in, as 0xRRGGBB: the ink on a gel, on
    the LCD and on a list's head, the metal under its texture, and Aqua's deep blue. A
    head's sheen and the pale-blue alternate row are classes, "head" and "stripe". */
@@ -60,17 +62,17 @@ static const Album ALBUMS[] = {
     { "Clear Plastic Summer", "The Translucents",     "Pop",         2003, 0x115e59, 0x99f6e4 }, };
 /* In album order, as a library is: the flow walks albums in the order songs list them. */
 static const Track TRACKS[] = {
-    { "Ember Tide", 214, 0, ROAD | NEW }, { "Paper Lanterns", 251, 0, ROAD | TOP | NEW },
-    { "Salt Road", 198, 0, ROAD | NEW }, { "Aqua Interlude", 178, 1, NIGHT },
-    { "Glass Reflections", 304, 1, TOP | NIGHT }, { "Undertow", 241, 1, 0 },
-    { "Shallows", 189, 1, NIGHT }, { "Afterglow", 256, 2, ROAD | TOP | NEW },
-    { "Coil Whine", 171, 2, NIGHT | NEW }, { "Pinstripe Sunrise", 217, 3, NIGHT },
-    { "Frutiger Aero", 269, 3, TOP | NIGHT }, { "Spotted Moon", 402, 3, NIGHT },
-    { "Velvet Rope", 244, 3, 0 }, { "Brass Ashtray", 233, 4, NIGHT },
-    { "Ballad in F", 389, 4, TOP | NIGHT }, { "Candybar Skyline", 164, 5, ROAD | TOP },
-    { "Sugar Glass", 201, 5, ROAD | NEW }, { "Red Delicious", 183, 5, ROAD | NEW },
-    { "Gumdrop Freeway", 176, 5, ROAD | NEW }, { "Sour Cherry", 195, 5, NEW },
-    { "Bondi Blue", 252, 6, ROAD | TOP }, { "Tangerine Tuesday", 197, 6, ROAD }, };
+    { "Ember Tide", 214, 0, L_ROAD | L_NEW }, { "Paper Lanterns", 251, 0, L_ROAD | L_TOP | L_NEW },
+    { "Salt Road", 198, 0, L_ROAD | L_NEW }, { "Aqua Interlude", 178, 1, L_NIGHT },
+    { "Glass Reflections", 304, 1, L_TOP | L_NIGHT }, { "Undertow", 241, 1, 0 },
+    { "Shallows", 189, 1, L_NIGHT }, { "Afterglow", 256, 2, L_ROAD | L_TOP | L_NEW },
+    { "Coil Whine", 171, 2, L_NIGHT | L_NEW }, { "Pinstripe Sunrise", 217, 3, L_NIGHT },
+    { "Frutiger Aero", 269, 3, L_TOP | L_NIGHT }, { "Spotted Moon", 402, 3, L_NIGHT },
+    { "Velvet Rope", 244, 3, 0 }, { "Brass Ashtray", 233, 4, L_NIGHT },
+    { "Ballad in F", 389, 4, L_TOP | L_NIGHT }, { "Candybar Skyline", 164, 5, L_ROAD | L_TOP },
+    { "Sugar Glass", 201, 5, L_ROAD | L_NEW }, { "Red Delicious", 183, 5, L_ROAD | L_NEW },
+    { "Gumdrop Freeway", 176, 5, L_ROAD | L_NEW }, { "Sour Cherry", 195, 5, L_NEW },
+    { "Bondi Blue", 252, 6, L_ROAD | L_TOP }, { "Tangerine Tuesday", 197, 6, L_ROAD }, };
 enum { ALBUM_N = sizeof ALBUMS / sizeof *ALBUMS, TRACK_N = sizeof TRACKS / sizeof *TRACKS };
 
 static const char *const SOURCES[] = { "Music", "Recently Added", "Top 25 Most Played",
@@ -101,7 +103,7 @@ typedef struct {
 /* What the window has room for. panes: how many of Browse and Cover Flow fit over the
    list; up: which of the two show, an on pane that fits; rowH and pickH: a song's row and
    a browser pick's, a finger's 44 px under a coarse pointer. */
-typedef struct { bool compact, slim, coarse, up[TOGGLE_COUNT]; int panes; float rowH, pickH; } Fit;
+typedef struct { bool compact, slim, finger, up[TOGGLE_COUNT]; int panes; float rowH, pickH; } Fit;
 
 static RC_Image g_metal, g_pin, g_flow, g_now;
 static Px       g_coverPx[ALBUM_N][ART * ART];
@@ -130,7 +132,8 @@ static uint8_t mix(uint32_t a, uint32_t b, int shift, float t) {
 /* A cover is flat, as printed sleeve art is: the flow's floor and its dimming give the depth.
    The metal is a random walk per row, so its streaks run along the grain and a wide
    window only lengthens them. The pinstripes are a sidebar wide and fit by COVER,
-   which draws them at one to one, so the stripes stay even at any height. */
+   which draws them at one to one (a little larger where the sidebar runs under a phone's
+   inset), so the stripes stay even at any height. */
 static void bake_textures(void) {
     static Px metal[METAL_H * METAL_W], pin[PIN_H * SIDEBAR_W];
     uint32_t  seed = 7;
@@ -161,10 +164,9 @@ static void bake_textures(void) {
     rcImageUpdate(&g_pin, pin, SIDEBAR_W, PIN_H, 0, RC_PIXEL_RGBA8);
 }
 
-/* A label on chrome or in a cell: one line, cut with an ellipsis where a box clips
-   it, and not selectable, as a desktop list's text is not. */
+/* A label on chrome or in a cell: one line, cut with an ellipsis where a box clips it. */
 static void label(const char *s, uint16_t size, uint32_t color) {
-    rcTextC(s, .color = rcHex(color), .size = size, .wrap = "e", .select = RC_SELECT_NONE);
+    rcTextC(s, .color = rcHex(color), .size = size, .wrap = "e");
 }
 
 /* Where a cover sits, d places from the center: the two neighbors swing out past
@@ -194,7 +196,7 @@ static void draw_cover(Px *fb, int fw, int fh, const Px *art, float d, float sid
             /* A cover's top and bottom edges are both blended by coverage, so neither steps. */
             float fy = (float)y, v = (fy + 0.5f - top) / (2.0f * half);
             float a = v < 1.0f ? clampf(fy + 1.0f - top, 0.0f, 1.0f) * clampf(bot - fy, 0.0f, 1.0f)
-                    : fy < bot + gap ? 0.0f : 0.25f * (1.0f - (v - 1.0f) / REFLECTION);
+                    : fy < bot + gap ? 0.0f : 0.4f * clampf(1.0f - (v - 1.0f) / REFLECTION, 0, 1);
             int ty = (int)clampf((v < 1.0f ? v : 2.0f - v) * (float)ART, 0.0f, ART - 1);
             Px src = art[ty * ART + tx], *dst = &fb[y * fw + x];
             dst->r = (uint8_t)((float)src.r * dim * a + (float)dst->r * (1.0f - a));
@@ -218,21 +220,31 @@ static RC_ImageFit render_flow(RC_App *app, const AppState *st, RC_Box box) {
     static Px fb[FLOW_H * FLOW_W];
     static struct { float at; int w, h, sw, sh; unsigned mask; double t; } drawn = { .at = -1.0f };
     float s = rcWindowContentScale(rcAppCurrentWindow(app)) * rcWindowZoom(rcAppMainWindow(app));
-    float f = clampf((float)FLOW_W / (box.width * s), 0.0f, 1.0f);   /* a 0 box: inf, so 1 */
+    /* A box 0 wide or 0 high sets no limit from that side: no ratio is taken of it. */
+    float f = box.width > 0.0f ? clampf((float)FLOW_W / (box.width * s), 0.0f, 1.0f) : 1.0f;
 
-    s *= clampf((float)FLOW_H / (box.height * s), 0.0f, f);
+    s *= box.height > 0.0f ? clampf((float)FLOW_H / (box.height * s), 0.0f, f) : f;
     int w = (int)(box.width * s), h = (int)(box.height * s);
-    if (w != drawn.sw || h != drawn.sh) drawn.sw = w, drawn.sh = h, drawn.t = rcAppTime(app);
+    if (w != drawn.sw || h != drawn.sh) drawn.t = rcAppTime(app);
+    drawn.sw = w;
+    drawn.sh = h;
     /* A tenth of a second: longer than the gap between two steps of a drag, shorter
        than a soft picture is noticed. The timer brings the frame that repaints; a
        turn in the meantime repaints at once, at the last painted size. */
     float wait = 0.1f - (float)(rcAppTime(app) - drawn.t);
     RC_ImageFit fit = !drawn.w || (w == drawn.w && h == drawn.h) || wait <= 0.0f ? RC_IMAGE_FILL
                     : w * drawn.h < h * drawn.w ? RC_IMAGE_COVER : RC_IMAGE_CONTAIN;
-    if (fit) rcWindowRequestFrameAfter(rcAppMainWindow(app), wait), w = drawn.w, h = drawn.h;
+    if (fit) {
+        rcWindowRequestFrameAfter(rcAppMainWindow(app), wait);
+        w = drawn.w;
+        h = drawn.h;
+    }
     if (w < 1 || h < 1 || (drawn.at == st->flowAt && drawn.w == w && drawn.h == h
                            && drawn.mask == st->flowMask)) return fit;
-    drawn.at = st->flowAt, drawn.w = w, drawn.h = h, drawn.mask = st->flowMask;
+    drawn.at = st->flowAt;
+    drawn.w = w;
+    drawn.h = h;
+    drawn.mask = st->flowMask;
     for (int i = 0; i < w * h; i++) fb[i] = RC_LIT(Px){ 0, 0, 0, 255 };
     /* Painter's order: the two ends first, the center cover last. */
     for (int lo = 0, hi = st->flowCount - 1; lo <= hi;) {
@@ -245,11 +257,11 @@ static RC_ImageFit render_flow(RC_App *app, const AppState *st, RC_Box box) {
     return fit;
 }
 
-/* Whether s is in hay, ignoring the case of ASCII letters, as a search field does. */
-static bool contains(const char *hay, const char *s) {
-    for (size_t k = 0;; hay++, k = 0) {
-        while (s[k] && hay[k] && lower(hay[k]) == lower(s[k])) k++;
-        if (!s[k] || !*hay) return !s[k];
+/* Whether `needle` is in `text`, ignoring the case of ASCII letters, as a search field does. */
+static bool contains(const char *text, const char *needle) {
+    for (size_t k = 0;; text++, k = 0) {
+        while (needle[k] && text[k] && lower(text[k]) == lower(needle[k])) k++;
+        if (!needle[k] || !*text) return !needle[k];
     }
 }
 
@@ -280,7 +292,8 @@ static int song_cmp(const AppState *st, int a, int b) {
 /* The source and the search choose what every pane may show; the browser's picks
    then narrow the table, and the flow shows the albums the table holds. */
 static void filter_songs(AppState *st) {
-    st->shownCount = st->secs = st->flowCount = st->flowTo = 0, st->avail = st->flowMask = 0;
+    st->shownCount = st->secs = st->flowCount = st->flowTo = 0;
+    st->avail = st->flowMask = 0;
     for (int i = 0; i < TRACK_N; i++) {
         const Track *t = &TRACKS[i];
         const Album *a = &ALBUMS[t->album];
@@ -304,7 +317,9 @@ static void filter_songs(AppState *st) {
 }
 
 static void play_track(AppState *st, int i) {
-    st->track = st->sel = i, st->pos = 0.0f, st->playing = true;
+    st->track = st->sel = i;
+    st->pos = 0.0f;
+    st->playing = true;
 }
 
 /* The song dir places from `from` in the list on screen, wrapping: Next, Previous,
@@ -354,7 +369,9 @@ static void lcd(RC_App *app, AppState *st) {
     rcColumn(.px = 14, .py = 4, .align = "tc", .borderRadius = "8", .w = "grow",
              .wMax = RC_VAL(560), .gradient = grad(0xd9dec8, 0xf4f5e4),
              .className = "border border-[#6f7468]") {
-        rcTextC(t->title, .font = rcFontSemibold(13), .color = rcHex(LCD_INK), .wrap = "n");
+        /* The song's title is text a person copies: it stays selectable inside the root. */
+        rcTextC(t->title, .font = rcFontSemibold(13), .color = rcHex(LCD_INK), .wrap = "n",
+                .select = RC_SELECT_TEXT);
         label(rcFormat(mem, "%s - %s", song_field(st->track, COL_ARTIST),
                        song_field(st->track, COL_ALBUM)).chars, 12, 0x4b5145);
         rcRow(.gap = 8, .align = "cc", .w = "grow") {
@@ -371,21 +388,22 @@ static void lcd(RC_App *app, AppState *st) {
 }
 
 /* The unified toolbar: one sheet of metal under the title strip and the controls,
-   painted up under a phone's status bar (the content is padded in). Wide, equal
-   side clusters keep the LCD dead center. Compact, the source list, which has no
-   room, becomes a menu beside the transport, and the LCD takes a row of its own
-   under the controls; slim, a phone upright, each of the three gets a row. */
+   painted up under a phone's status bar and out under its side cutout (the content
+   is padded in). Wide, equal side clusters keep the LCD dead center. Compact, the
+   source list, which has no room, becomes a menu beside the transport, and the LCD
+   takes a row of its own under the controls; slim, a phone upright, each of the
+   three gets a row. */
 static void toolbar(RC_App *app, AppState *st, const Fit *fit, RC_Insets safe) {
-    float d = fit->coarse ? 52.0f : 38.0f;   /* Play's size; its neighbors are 8 smaller */
+    float d = fit->finger ? 52.0f : 38.0f;   /* Play's size; its neighbors are 8 smaller */
 
-    rcColumn(.bg = rcHex(METAL), .pt = safe.top, .w = "grow", .image = &g_metal,
-             .className = "border-b border-[#6f6f6f]") {
+    rcColumn(.bg = rcHex(METAL), .pt = safe.top, .pl = safe.left, .pr = safe.right, .w = "grow",
+             .image = &g_metal, .className = "border-b border-[#6f6f6f]") {
         /* Chrome, not content: RC_TitlebarOptions.height freezes the OS drag strip
            in unzoomed px, so a band that grew with the zoom would stop matching it. */
         rcUnzoomed() {
             /* The bundled window controls, band-tall and flush in the corner so the OS
                rounds the close slab with the window; a phone or a browser tab draws none. */
-            rcRow(.id = RC_ID_WINDOW_DRAG, .align = "cr", .w = "grow", .h = "24px") {
+            rcRow(.id = RC_ID_WINDOW_DRAG, .align = "cr", .w = "grow", .hType = RC_PX(BAR_H)) {
                 rcBox(.floating = CENTERED) { label("RayClay Player", 13, 0x2a2a2a); }
                 rcWindowControls();
             }
@@ -400,10 +418,9 @@ static void toolbar(RC_App *app, AppState *st, const Fit *fit, RC_Insets safe) {
                 if (gel("t_next", rcIconSkipForward, NULL, false, d - 8, d - 8))
                     play_track(st, neighbor(st, st->track, 1));
                 rcSpacer() {}
-                if (fit->compact)
-                    rcBox(.w = "180px") {
-                        rcCombo("source", &st->source, SOURCES, SOURCE_COUNT, .className = "popup");
-                    }
+                if (fit->compact) rcBox(.w = "180px") {
+                    rcCombo("source", &st->source, SOURCES, SOURCE_COUNT, .className = "popup");
+                }
             }
             if (!fit->compact || fit->slim) rcBox(.align = "cc", .w = "grow") { lcd(app, st); }
             rcRow(.align = "cr", .w = fit->slim ? "grow" : "240px") {
@@ -437,13 +454,14 @@ static bool pick_row(const char *id, const char *text, RC_IconCallback icon, boo
 /* The list's foot shows the playing song's cover, as iTunes' artwork pane did, where
    the window is tall enough to hold it under the sources. Where a window is too short
    for the sources themselves, a phone on its side, the list scrolls: its rows are no
-   floor for the window's middle, so they never push the status bar off its foot. */
-static void source_list(AppState *st, const Fit *fit) {
+   floor for the window's middle, so they never push the status bar off its foot. Beside a
+   phone's safe inset the panel runs on to the screen's edge and only its rows keep clear. */
+static void source_list(AppState *st, const Fit *fit, float inset) {
     static int cur = -1;   /* the album g_now holds */
     int        album = TRACKS[st->track].album;
     if (cur != album) rcImageUpdate(&g_now, g_coverPx[cur = album], ART, ART, 0, RC_PIXEL_RGBA8);
-    rcColumn(.id = "sources", .bg = rcHex(0xd9e0ea), .gap = 1, .pt = 8, .scroll = "v",
-             .h = "grow", .wType = RC_PX(SIDEBAR_W), .image = &g_pin,
+    rcColumn(.id = "sources", .bg = rcHex(0xd9e0ea), .gap = 1, .pt = 8, .pl = inset, .scroll = "v",
+             .h = "grow", .wType = RC_PX(SIDEBAR_W + inset), .image = &g_pin,
              .imageFit = RC_IMAGE_COVER, .className = "border-r border-[#8f99a6]") {
         for (int i = 0; i < SOURCE_COUNT; i++) {
             if (i == SRC_MUSIC || i == SRC_RECENT)
@@ -502,7 +520,9 @@ static void flow_pane(RC_App *app, AppState *st, float h, int *pick) {
     RC_ImageFit fit = render_flow(app, st, box);
     rcColumn(.bg = RC_BLACK, .pb = 8, .align = "tc", .w = "grow", .hType = RC_PX(h)) {
         rcBox(.id = "flowimg", .w = "grow", .h = "grow", .image = &g_flow, .imageFit = fit) {}
-        rcTextC(a->name, .font = rcFontSemibold(14), .color = RC_WHITE, .wrap = "n");
+        /* The album's name is copied too: it stays selectable, as the LCD's title does. */
+        rcTextC(a->name, .font = rcFontSemibold(14), .color = RC_WHITE, .wrap = "n",
+                .select = RC_SELECT_TEXT);
         label(rcFormat(rcAppArena(app), "%s - %d", a->artist, a->year).chars, 12, 0xa8a8ae);
     }
     if (rcClicked("flowimg")) {
@@ -527,15 +547,16 @@ static void song_row(RC_App *app, AppState *st, const Fit *fit, int i, int strip
                                                           : "bg-white hover:bg-[#d5e2f8]");
     rcBox(.align = "cc", .w = "grow", .hType = h)
         if (i == st->track) rcIconVolume2(13.0f, sel ? RC_WHITE : rcHex(AQUA));
-    /* Every column takes a cell, so rows line up: a hidden one's shows nothing. */
+    /* Every song column takes a cell, so rows line up: a hidden one's shows nothing. */
     for (int c = 0; c < COL_COUNT; c++) {
         rcTableNext();
         rcBox(.align = c == COL_TIME ? "cr" : "cl", .w = "grow", .hType = h)
             label(c == COL_TIME ? dur : song_field(i, c), 13, sel ? 0xffffff : 0x141414);
     }
+    if (fit->finger) rcTableNext();   /* the finger's empty last column: see song_table */
     /* A click selects, a double click plays, as iTunes does, and a finger's tap plays. */
     if (rcClicked(id)) {
-        if (fit->coarse || rcClickCount() == 2) play_track(st, i);
+        if (fit->finger || rcClickCount() == 2) play_track(st, i);
         st->sel = i;
     }
 }
@@ -546,18 +567,22 @@ static void song_table(RC_App *app, AppState *st, const Fit *fit) {
     int fill = (int)(rcGetElementBox("songs").height / fit->rowH);
     /* The table never scrolls sideways: Name keeps 180 px and the others hide by .priority,
        Genre first, and its head says how many hid. Under a mouse the scrollbar takes its own
-       12 px past the last column, in the head too. */
-    RC_TableColumn cols[COL_COUNT + 1] = {
+       12 px past the last column, in the head too. Under a finger no bar does, so the table
+       takes one more column, empty and as wide as the speaker's: Time keeps clear of the
+       screen's edge, and a row's stripe still runs to it. */
+    RC_TableColumn cols[COL_COUNT + 2] = {
         { .wType = RC_PX(SPEAKER_W) },
         { .header = "Name", .align = "cl", .id = "h_name", .wMin = RC_VAL(180) },
         { .header = "Time", .align = "cr", .w = "56px", .id = "h_time", .priority = 1 },
         { .header = "Artist", .align = "cl", .w = "170px", .id = "h_artist", .priority = 2 },
         { .header = "Album", .align = "cl", .w = "190px", .id = "h_album", .priority = 3 },
-        { .header = "Genre", .align = "cl", .w = "110px", .id = "h_genre", .priority = 4 }, };
+        { .header = "Genre", .align = "cl", .w = "110px", .id = "h_genre", .priority = 4 },
+        { .wType = RC_PX(SPEAKER_W) }, };
+    int colCount = COL_COUNT + (fit->finger ? 2 : 1);
 
-    if (rcBeginTable("songs", cols, COL_COUNT + 1, .className = fill % 2 ? "stripe" : "bg-white",
-                     .headerClassName = "head select-none divide-x divide-[#b4b4b4] text-[12px]"
-                                        " text-[#303030]", .cellPadding = RC_VAL(CELL_PAD))) {
+    if (rcBeginTable("songs", cols, colCount, .className = fill % 2 ? "stripe" : "bg-white",
+                     .headerClassName = "head divide-x divide-[#b4b4b4] text-[12px] text-[#303030]",
+                     .cellPadding = RC_VAL(CELL_PAD))) {
         /* The list lays out as many rows as its pane held on the frame before, and .overscan
            more past each edge. On the frame the pane grows - Browse or Cover Flow closing,
            the window drawn taller - the room it gains past a row or two would stand bare for
@@ -576,7 +601,10 @@ static void song_table(RC_App *app, AppState *st, const Fit *fit) {
     /* A header sorts by its column, a second click the other way, as iTunes' do; the sorted
        one shows which way. The library's order returns with a relaunch. */
     for (int c = 1; c <= COL_COUNT; c++)   /* cols[0] is the speaker's */
-        if (rcClicked(cols[c].id)) st->sortDown = st->sort == c && !st->sortDown, st->sort = c;
+        if (rcClicked(cols[c].id)) {
+            st->sortDown = st->sort == c && !st->sortDown;
+            st->sort = c;
+        }
     /* The arrow stands on the far side of a right-aligned heading, clear of its text, and
        passes the pointer on: a click on it sorts, as on the rest of the header. */
     RC_Anchor side = st->sort == COL_TIME + 1 ? RC_ANCHOR_CENTER_LEFT : RC_ANCHOR_CENTER_RIGHT;
@@ -588,14 +616,16 @@ static void song_table(RC_App *app, AppState *st, const Fit *fit) {
             (st->sortDown ? rcIconChevronDown : rcIconChevronUp)(10.0f, rcHex(0x303030));
     int n = 0;
     for (uint64_t hid = hidden; hid; hid >>= 1) n += (int)(hid & 1);
-    /* A hidden column stays sortable: the tip names it under its header's id, and a tap sorts. */
-    if (n) rcRow(.gap = 6, .pr = st->sort == 1 ? 22.0f : 7.0f,   /* clear of Name's arrow */
+    /* A hidden column stays sortable: the tip names it under its header's id, and a tap sorts.
+       Each name takes the gap before it and a cell's padding, so a finger has the head's
+       height to land on and no dead strip between two names. */
+    if (n) rcRow(.pr = st->sort == 1 ? 22.0f : 7.0f, .align = "cl",   /* clear of Name's arrow */
                  .floating = { .to = RC_ATTACH_ELEMENT, .toId = "h_name",
                                .parent = RC_ANCHOR_CENTER_RIGHT,
                                .element = RC_ANCHOR_CENTER_RIGHT }) {
         label(rcFormat(rcAppArena(app), "+%d column%s:", n, n == 1 ? "" : "s").chars, 11, 0x2c4a78);
-        for (int c = 2; c <= COL_COUNT; c++)
-            if (hidden >> c & 1) rcRow(.id = cols[c].id, .gap = 2, .align = "cc") {
+        for (int c = 2; c <= COL_COUNT; c++) if (hidden >> c & 1)
+            rcRow(.id = cols[c].id, .gap = 2, .pl = 6, .py = CELL_PAD, .align = "cc") {
                 label(cols[c].header, 11, st->sort == c ? 0x141414 : 0x2c4a78);
                 if (st->sort == c)
                     (st->sortDown ? rcIconChevronDown : rcIconChevronUp)(9.0f, rcHex(0x141414));
@@ -604,32 +634,38 @@ static void song_table(RC_App *app, AppState *st, const Fit *fit) {
     rcScrollbar("songs");
 }
 
-/* Brings the selected row into view by the least move. The list declares only the rows
-   on screen, so a row out of view has no box for rcScrollIntoView to find: rcScrollToRow
-   places it by its index in the list instead. */
-static void reveal_selection(const AppState *st) {
-    for (int i = 0; i < st->shownCount; i++)
-        if (st->shown[i] == st->sel) rcScrollToRow("songs", i, RC_SCROLL_NEAREST);
+/* Brings the selected row into view, by the least move or to the list's top. The list
+   declares only the rows on screen, so a row out of view has no box for rcScrollIntoView
+   to find: rcScrollToRow places it by its index in the list instead. */
+static void reveal_selection(const AppState *st, bool top) {
+    for (int i = 0; i < st->shownCount; i++) if (st->shown[i] == st->sel)
+        rcScrollToRow("songs", i, top ? RC_SCROLL_START : RC_SCROLL_NEAREST);
 }
 
 /* The view toggles and the iTunes count: "1 song, 3.6 minutes, 3.4 MB", or the library's
    "22 songs, 1.4 hours, 82.0 MB". */
-static void status_bar(RC_App *app, AppState *st, const Fit *fit, float safeBottom) {
+static void status_bar(RC_App *app, AppState *st, const Fit *fit, RC_Insets safe) {
     bool     hours = st->secs >= 3600, brief = rcViewport().width < 360.0f;   /* the count alone */
-    /* The count sits centered under the LCD, as in iTunes: the middle of the bar above its
-       safe area. Slim, it stays in the row, at the right, clear of the toggles. */
+    /* The count sits centered under the LCD, as in iTunes: the middle of the bar's safe
+       area. The bar's metal runs on under a side cutout and the home indicator, so the
+       float moves by half of what the sides and the foot pad in, and by half of the 1 px
+       border-t, the top's inset: the count then centers in the box the toggles center in.
+       Slim, it stays in the row, at the right, clear of the toggles. */
     RC_Float at    = CENTERED;
 
-    at.offset.y = -0.5f * safeBottom;
+    at.offset = RC_LIT(RC_Vec2){ 0.5f * (safe.left - safe.right), 0.5f * (1.0f - safe.bottom) };
     if (fit->slim) at = RC_LIT(RC_Float){ .to = RC_ATTACH_NONE };
 
-    rcRow(.bg = rcHex(METAL), .gap = 6, .pb = (float)safeBottom, .px = 10, .align = "cl",
-          .w = "grow", .hType = RC_PX(32.0f + safeBottom), .image = &g_metal,
+    /* The bar is its toggles and 10 px more. A toggle is as tall as a song's row, 22 px
+       or a finger's 44; a bar that draws none, a phone on its side, keeps the 22. */
+    rcRow(.bg = rcHex(METAL), .gap = 6, .pb = safe.bottom, .pl = 10.0f + safe.left,
+          .pr = 10.0f + safe.right, .align = "cl", .w = "grow",
+          .hType = RC_PX((fit->panes ? fit->rowH : 22.0f) + 10.0f + safe.bottom), .image = &g_metal,
           .className = "border-t border-[#7d7d7d]") {
         /* In a short or slim window the two panes take turns: turning one on turns the other off.
            Where neither fits, a gel would switch nothing, so none is drawn. */
         for (int i = 0; i < TOGGLE_COUNT && fit->panes; i++)
-            if (gel(TOGGLES[i], NULL, TOGGLES[i], fit->up[i], i ? 84.0f : 64.0f, 22.0f)) {
+            if (gel(TOGGLES[i], NULL, TOGGLES[i], fit->up[i], i ? 84.0f : 64.0f, fit->rowH)) {
                 st->on[i] = !fit->up[i];
                 if (st->on[i] && fit->panes == 1) st->on[!i] = false;
             }
@@ -670,22 +706,23 @@ static void layout(RC_App *app, void *userData) {
 
     AppState    was  = *st;
     RC_Viewport vp   = rcViewport();
-    /* rcViewport().safe is already in layout units; spend each side once: top in the
-       toolbar, bottom in the status bar, the sides on the root. The root is the window's
-       metal, so a phone's side cutout shows a strip of the chrome, not a bare white one. */
+    /* rcViewport().safe is already in layout units; spend each side once. The toolbar
+       takes the top and the status bar the bottom, and both take the sides: their metal
+       runs to the screen's edges, under a phone's side cutout, with their content padded
+       in. The row between them pads its own sides, and there the root's flat metal shows. */
     float       room = vp.width - vp.safe.left - vp.safe.right;
     /* Compact is a phone's width, or a desktop window zoomed as narrow: the source list
        becomes a menu. Slim is a phone upright, too narrow for Search beside that menu. A
        short window, or a slim one, has room for one pane over the list, not both, so the
        songs keep most of it, and a compact or finger-driven one that is shorter still, a
        phone on its side, for the list alone. */
-    bool        compact = room < 853.0f, coarse = rcPointerIsCoarse();
-    int         panes = (compact || coarse) && vp.height < 450.0f ? 0
+    bool        compact = room < 853.0f, finger = rcPointerIsCoarse();
+    int         panes = (compact || finger) && vp.height < 450.0f ? 0
                       : vp.height < 680.0f || room < 640.0f ? 1 : 2;
-    Fit         fit  = { .compact = compact, .slim = room < 640.0f, .coarse = coarse,
+    Fit         fit  = { .compact = compact, .slim = room < 640.0f, .finger = finger,
                          .up = { panes && st->on[T_BROWSE] && !(panes == 1 && st->on[T_FLOW]),
                                  panes && st->on[T_FLOW] }, .panes = panes,
-                         .rowH = coarse ? 44.0f : 22.0f, .pickH = coarse ? 44.0f : 20.0f };
+                         .rowH = finger ? 44.0f : 22.0f, .pickH = finger ? 44.0f : 20.0f };
     /* A key's or a cover's pick becomes the selection after the song table is declared: the
        table keeps the old row lit this frame, and the next shows the new one lit and in view,
        as rcScrollToRow moves the list on the frame after its call. */
@@ -699,37 +736,42 @@ static void layout(RC_App *app, void *userData) {
         if (rcKeyPressed(RC_KEY_DOWN) || rcKeyPressed(RC_KEY_UP))
             picked = neighbor(st, st->sel, rcKeyPressed(RC_KEY_DOWN) ? 1 : -1);
     }
-    rcColumn(.bg = rcHex(METAL), .pl = vp.safe.left, .pr = vp.safe.right,
-             .w = "grow", .h = "grow") {
+    /* A player's labels are not text to select: select-none on the root covers every run
+       inside, as CSS's user-select reaches a subtree. Two runs say otherwise: the LCD's
+       title and the flow's album name. */
+    rcColumn(.bg = rcHex(METAL), .w = "grow", .h = "grow", .className = "select-none") {
         toolbar(app, st, &fit, vp.safe);
         /* Read after the toolbar, so a keystroke in Search filters this frame. */
         filter_songs(st);
         /* flowAt counts places in the albums shown, so another set of albums would start
            the turn from an unrelated cover: a new set opens on its target instead. */
         if (st->flowMask != was.flowMask) st->flowAt = (float)st->flowTo;
-        rcRow(.w = "grow", .h = "grow") {
-            if (!fit.compact) source_list(st, &fit);
+        rcRow(.pl = fit.compact ? vp.safe.left : 0, .pr = vp.safe.right, .w = "grow", .h = "grow") {
+            if (!fit.compact) source_list(st, &fit, vp.safe.left);
             /* min-w-0: the song table's columns are no floor for the pane, so the table fits
                the width beside the source list and drops columns rather than run past it. */
             rcColumn(.w = "grow", .h = "grow", .className = "min-w-0") {
                 /* A head, five whole rows (three of a finger's) and the rule under them. */
                 if (fit.up[T_BROWSE])
-                    rcRow(.w = "grow", .hType = RC_PX(21.0f + (coarse ? 3.0f : 5.0f) * fit.pickH),
+                    rcRow(.w = "grow", .hType = RC_PX(21.0f + (finger ? 3.0f : 5.0f) * fit.pickH),
                           .className = "border-b border-[#9a9a9a]") {
                         for (int c = 0; c < 3; c++) browser_column(app, st, &fit, c);
                     }
+                /* The flow leads with 38% of the window's height; on a phone upright, whose
+                   toolbar is three rows deep, with 24%, so the songs keep most of the rest. */
                 if (fit.up[T_FLOW] && st->flowCount)
-                    flow_pane(app, st, clampf(vp.height * 0.38f, 150.0f, 360.0f), &picked);
+                    flow_pane(app, st, clampf(vp.height * (fit.slim && finger ? 0.24f : 0.38f),
+                                              150.0f, 360.0f), &picked);
                 song_table(app, st, &fit);
                 if (picked >= 0) st->sel = picked;
             }
         }
-        status_bar(app, st, &fit, vp.safe.bottom);
+        status_bar(app, st, &fit, vp.safe);
     }
     /* A new selection brings its row into view; filter_songs turns the flow to it. So does
-       the first frame, so the app opens on the playing song's row wherever fewer rows fit
-       than its place in the list. */
-    if (was.sel != st->sel || then == 0.0) reveal_selection(st);
+       the first frame, and a phone, whose few rows would cut the first one, opens with the
+       playing song's row as the list's first. */
+    if (was.sel != st->sel || then == 0.0) reveal_selection(st, then == 0.0 && finger);
     /* The flow asks for frames while it is short of its target. Asked here, after
        filter_songs set this frame's target, so a new selection never leaves it unturned. */
     if (st->flowAt != (float)st->flowTo) rcWindowRequestFrame(rcAppMainWindow(app));
@@ -766,7 +808,10 @@ int main(void) {
         .frame = RC_WINDOW_FRAME_NONE, .layoutCallback = layout, .userData = &state,
         /* Any narrower clips the title. Any shorter and Cover Flow, its table head and the
            status bar leave the songs fewer than three whole rows, or push the bar off. */
-        .titlebar = { .height = 24 }, .minWidth = 340, .minHeight = 360,
+        .titlebar = { .height = BAR_H }, .minWidth = 340, .minHeight = 360,
+        /* The metal under a phone's status bar is a picture, which AUTO cannot read: its
+           icons would follow the system's dark mode, white on light metal. */
+        .statusBar = RC_STATUS_BAR_DARK_ICONS,
     };
 
     return rcRunApp(&opts);

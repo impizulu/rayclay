@@ -265,14 +265,14 @@ static inline void confirm_dialog(AppState *st, RC_Arena *a) {
                              : count == 1 ? rcFormat(a, "Delete \"%s\"?",
                                                      node_of(st, st->sortBuf[0])->name).chars
                                           : rcFormat(a, "Delete %d items?", count).chars,
-                    .font = rcFontSemibold(TEXT_TITLE), .color = ui.ink);
-            rcTextL("This can't be undone.", .color = ui.muted, .size = TEXT_BODY);
+                    .font = rcFontSemibold(TEXT_TITLE), .color = pal.ink);
+            rcTextL("This can't be undone.", .color = pal.muted, .size = TEXT_BODY);
             /* The modal focuses its first stop, Cancel, so Return cancels; Tab reaches Delete. */
             rcRow(.gap = 8, .align = "cr", .w = "grow") {
-                if (rcButton("confirm_no", "Cancel", .className = button_h()))
+                if (rcButton("confirm_no", "Cancel", .className = BUTTON_H))
                     st->confirmOpen = false;
                 if (rcButton("confirm_yes", emptying ? "Empty Trash" : "Delete",
-                             .className = button_h(), .variant = RC_BTN_DANGER)) {
+                             .className = BUTTON_H, .variant = RC_BTN_DANGER)) {
                     st->confirmOpen = false;
                     if (emptying) st->wantEmptyTrash = true;
                     else          st->wantDelete = true;
@@ -296,23 +296,24 @@ static inline void toast(RC_App *app, const AppState *st) {
           .floating = { .to = RC_ATTACH_ELEMENT, .toId = "browse",
                         .parent = RC_ANCHOR_BOTTOM_CENTER, .element = RC_ANCHOR_BOTTOM_CENTER,
                         .offset = { 0.0f, -12.0f }, .zIndex = 10,
-                        .capture = RC_CAPTURE_PASSTHROUGH }) {
-        rcTextC(st->toast, .color = RC_WHITE, .size = TEXT_BODY, .select = RC_SELECT_NONE);
+                        .capture = RC_CAPTURE_PASSTHROUGH },
+          .className = "select-none") {
+        rcTextC(st->toast, .color = RC_WHITE, .size = TEXT_BODY);
     }
 }
 
 /* While a drag is over the window: what is dragged is unknown until the release, so the words
    promise nothing about it. It stands where the toast does, and over it. */
 static inline void drop_hint(void) {
-    rcRow(.bg = ui.select, .gap = 8, .px = 16, .py = 10, .align = "cl", .borderRadius = "all-full",
+    rcRow(.bg = pal.select, .gap = 8, .px = 16, .py = 10, .align = "cl", .borderRadius = "all-full",
           .shadow = { .color = rcRgb(0, 0, 0, 60 / 255.0f), .y = 4.0f, .blur = 12.0f },
           .floating = { .to = RC_ATTACH_ELEMENT, .toId = "browse",
                         .parent = RC_ANCHOR_BOTTOM_CENTER, .element = RC_ANCHOR_BOTTOM_CENTER,
                         .offset = { 0.0f, -12.0f }, .zIndex = 11,
-                        .capture = RC_CAPTURE_PASSTHROUGH }) {
+                        .capture = RC_CAPTURE_PASSTHROUGH },
+          .className = "select-none") {
         rcIconFolder(16.0f, RC_WHITE);
-        rcTextL("Drop to open in Files", .color = RC_WHITE, .size = TEXT_BODY,
-                .select = RC_SELECT_NONE);
+        rcTextL("Drop to open in Files", .color = RC_WHITE, .size = TEXT_BODY);
     }
 }
 
@@ -322,8 +323,8 @@ static inline void drop_hint(void) {
 static inline void sidebar_drawer(RC_App *app, AppState *st, RC_Insets safe) {
     if (!st->drawer) return;
     rcBox(.id = "drawer_scrim", .bg = rcRgb(0, 0, 0, 60 / 255.0f), .w = "100vw", .h = "100vh",
-          .floating = { .to = RC_ATTACH_ROOT, .zIndex = 20 }) {
-        rcColumn(.bg = ui.sidebarBg, .pt = safe.top, .pb = safe.bottom, .pl = safe.left,
+          .floating = { .to = RC_ATTACH_ROOT, .zIndex = 20 }, .className = "select-none") {
+        rcColumn(.bg = pal.sidebarBg, .pt = safe.top, .pb = safe.bottom, .pl = safe.left,
                  .h = "grow", .wType = RC_PX((float)SIDE_W + safe.left)) {
             sidebar(app, st);
         }
@@ -345,23 +346,22 @@ static inline void browse_pane(RC_App *app, AppState *st, const Shell *s) {
     if (st->dirty) rebuild_rows(app, st);
     view = shown_view(st);
     st->hover = -1;
-    rcColumn(.id = "browse", .bg = ui.canvas, .w = "grow", .h = "grow", .className = "min-w-0") {
+    rcColumn(.id = "browse", .bg = pal.canvas, .w = "grow", .h = "grow", .className = "min-w-0") {
         if (st->search[0]) {
             scope_bar(st, side);
         } else if (descends_from(&st->tree, st->folder, st->trash)
                    && node_of(st, st->trash)->first >= 0) {
-            rcRow(.bg = ui.barBg, .gap = 8, .pl = 12 + side.left, .pr = 12 + side.right, .py = 6,
+            rcRow(.bg = pal.barBg, .gap = 8, .pl = 12 + side.left, .pr = 12 + side.right, .py = 6,
                   .align = "cl", .w = "grow") {
                 rcBox(.w = "grow") {
-                    rcTextL("Trash", .font = rcFontSemibold(TEXT_BODY), .color = ui.ink,
-                            .select = RC_SELECT_NONE);
+                    rcTextL("Trash", .font = rcFontSemibold(TEXT_BODY), .color = pal.ink);
                 }
-                if (rcButton("empty_trash", "Empty", .className = button_h())) {
+                if (rcButton("empty_trash", "Empty", .className = BUTTON_H)) {
                     st->confirm     = CONFIRM_EMPTY_TRASH;
                     st->confirmOpen = true;
                 }
             }
-            rule();
+            hairline();
         }
         if (view == VIEW_COLUMNS && st->colCount) {
             rcBox(.pl = side.left, .pr = side.right, .w = "grow", .h = "grow") {
@@ -371,11 +371,11 @@ static inline void browse_pane(RC_App *app, AppState *st, const Shell *s) {
             if (st->search[0]) {
                 rcColumn(.gap = 12, .pl = side.left, .pr = side.right, .align = "cc", .w = "grow",
                          .h = "grow") {
-                    rcIconSearch(32.0f, ui.faint);
+                    rcIconSearch(32.0f, pal.faint);
                     rcText(rcFormat(rcAppArena(app), "No results for \"%s\" in %s", st->search,
                                     node_of(st, search_scope(st))->name),
-                           .color = ui.muted, .size = TEXT_BODY, .select = RC_SELECT_NONE);
-                    if (rcButton("clear_search", "Clear Search", .className = button_h())) {
+                           .color = pal.muted, .size = TEXT_BODY);
+                    if (rcButton("clear_search", "Clear Search", .className = BUTTON_H)) {
                         st->search[0] = '\0';
                         st->dirty     = true;
                     }
@@ -395,7 +395,7 @@ static inline void browse_pane(RC_App *app, AppState *st, const Shell *s) {
     }
     /* A click on the empty space clears the selection, but a preview is there to be read. */
     if (rcClicked("browse") && !st->search[0] && !rcIsHovered("preview_col"))
-        select_only(st, st->view == VIEW_COLUMNS ? st->folder : -1);
+        select_only(st, shown_view(st) == VIEW_COLUMNS ? st->folder : -1);
     context_menu(app, st);
 }
 
@@ -415,10 +415,15 @@ static inline void layout(RC_App *app, void *userData) {
     st->menuUpNow = false;
     apply_pending(app, st);
     s = measure_shell(app, st);
-    if (s.compact && st->view == VIEW_COLUMNS) {
-        st->view  = VIEW_LIST;
-        st->dirty = true;
+    /* A window too small for columns shows them as a list and keeps the user's choice
+       (shown_view), so the rows are rebuilt as the window crosses that size, and the shell is
+       measured again for the view shown. Columns that come back start with an item on the
+       cursor, as set_view() gives them. */
+    if (s.compact != st->compact) {
+        st->compact = s.compact;
+        if (shown_view(st) == VIEW_COLUMNS && st->cursor < 0) st->cursor = st->folder;
         rebuild_rows(app, st);
+        s = measure_shell(app, st);
     }
     if (s.viewWidth != st->lastViewWidth) st->revealColumns = 2;
     st->lastViewWidth = s.viewWidth;
@@ -430,7 +435,7 @@ static inline void layout(RC_App *app, void *userData) {
        open and otherwise does nothing, as the Finder's does. It is read only where it does
        one of those, so at the top Android's Back stays the system's and leaves the app. */
     if (s.sidebarFits) st->drawer = false;
-    const bool climbs = finger() && node_of(st, st->folder)->parent >= 0;
+    const bool climbs = rcPointerIsCoarse() && node_of(st, st->folder)->parent >= 0;
     if ((st->drawer || climbs) && rcKeyPressed(RC_KEY_ESCAPE)) {
         if (st->drawer) st->drawer = false;
         else            go_up(st);
@@ -438,15 +443,18 @@ static inline void layout(RC_App *app, void *userData) {
 
     /* The bands reach the window's edges, a phone's status bar, cutout and home indicator
        included, and each pads what it holds by the safe inset there (Shell.edge). The root
-       lifts the frame only by what a keyboard covers past the bottom inset. */
-    rcColumn(.id = "root", .bg = ui.canvas, .pb = bottom - safe.bottom, .w = "grow", .h = "grow") {
+       lifts the frame only by what a keyboard covers past the bottom inset. As in the Finder,
+       a file's name and a label are not text to select: select-none on the root covers every
+       run inside, as CSS's user-select reaches a subtree. */
+    rcColumn(.id = "root", .bg = pal.canvas, .pb = bottom - safe.bottom, .w = "grow", .h = "grow",
+             .className = "select-none") {
         toolbar(st, &s);
         /* A click there may have changed the view: the rest of the frame reads the new shape. */
         s = measure_shell(app, st);
         rcRow(.w = "grow", .h = "grow") {
             if (s.sidebar) {
                 /* As in the drawer, the sidebar's color fills the insets it meets. */
-                rcColumn(.bg = ui.sidebarBg, .pb = safe.bottom, .pl = safe.left, .h = "grow") {
+                rcColumn(.bg = pal.sidebarBg, .pb = safe.bottom, .pl = safe.left, .h = "grow") {
                     sidebar(app, st);
                 }
                 vline();
@@ -455,11 +463,11 @@ static inline void layout(RC_App *app, void *userData) {
             rcColumn(.w = "grow", .h = "grow", .className = "min-w-0") {
                 if (s.narrow) large_title(st, &s);
                 if (s.searchRow) {
-                    rcRow(.bg = ui.barBg, .pl = 8 + s.edge.left, .pr = 8 + s.edge.right, .py = 6,
+                    rcRow(.bg = pal.barBg, .pl = 8 + s.edge.left, .pr = 8 + s.edge.right, .py = 6,
                           .w = "grow") {
                         search_field(st, 0.0f);
                     }
-                    rule();
+                    hairline();
                 }
                 rcRow(.w = "grow", .h = "grow") {
                     browse_pane(app, st, &s);
@@ -469,14 +477,16 @@ static inline void layout(RC_App *app, void *userData) {
                     }
                 }
                 if (s.pathBar) {
-                    rule();
+                    hairline();
                     path_bar(st, rcAppArena(app), &s);
                 }
-                rule();
+                hairline();
                 status_bar(st, rcAppArena(app), &s);
             }
         }
     }
+    /* These overlays are declared outside the root, so outside its select-none: each one that
+       is chrome says it in its own class, and the confirmation's question stays text. */
     sidebar_drawer(app, st, safe);
     quick_look(app, st);
     info_dialog(app, st);

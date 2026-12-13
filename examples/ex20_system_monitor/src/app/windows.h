@@ -49,8 +49,8 @@ static inline bool panel_floating(const AppState *st, Panel p) {
     return w && (state == RC_WINDOW_READY || state == RC_WINDOW_CLOSING);
 }
 
-static void panel_window_layout(RC_Window *w, void *user);
-static void panel_window_state(RC_Window *w, RC_WindowState state, void *user);
+static void panel_window_layout(RC_Window *w, void *userData);
+static void panel_window_state(RC_Window *w, RC_WindowState state, void *userData);
 
 /* Where this panel's window should be born. False means wherever the host likes, which
    is not a failure: a client that is never told where it is cannot place itself. */
@@ -174,8 +174,8 @@ static inline void dock_placeholder(AppState *st, Panel p, const char *w, const 
                .hMin = RC_VAL(120)) {
         rcRow(.gap = 6, .px = 8, .align = "cl", .w = "grow", .hType = RC_PX(PANEL_HEAD)) {
             /* The panel's name is the raise control, as in every window list. Restore
-               first, then raise: whether rcWindowRaise also un-minimizes is the one
-               thing it does not promise. */
+               first, then raise: whether rcWindowRaise also un-minimizes is the one thing
+               it does not promise. */
             rcBox(.id = PANEL_WINDOW[p].raiseId, .focusable = true,
                   .tooltip = "Bring this window to the front") {
                 rcTextC(PANEL_WINDOW[p].title, .font = rcFontSemibold(14),
@@ -215,7 +215,7 @@ static inline void dock_placeholder(AppState *st, Panel p, const char *w, const 
     }
 }
 
-/* @p w and @p h size the panel in its slot: "grow" where a row of fixed height holds
+/* `w` and `h` size the panel in its slot: "grow" where a row of fixed height holds
    it, "fit" where it sits in the scrolling page and is as tall as its content. */
 static inline void panel_draw(AppState *st, Panel p, RC_Arena *mem, const char *w, const char *h) {
     if (panel_floating(st, p))
@@ -281,8 +281,8 @@ static inline void window_footer(RC_Window *w, PanelSlot *slot) {
     }
 }
 
-static void panel_window_layout(RC_Window *w, void *user) {
-    PanelSlot *slot = (PanelSlot *)user;
+static void panel_window_layout(RC_Window *w, void *userData) {
+    PanelSlot *slot = (PanelSlot *)userData;
     RC_Style   s    = rcGetStyle();
     /* This window's arena, named rather than inferred: rcAppArena falls back to the
        primary's for a window that owns none. */
@@ -304,16 +304,17 @@ static void panel_window_layout(RC_Window *w, void *user) {
         }
     }
 
+    /* A window's root, as the main one's, says select-none once; the figures opt back in. */
     rcColumn(.id = "float_root", .bg = s.background, .gap = GUTTER, .p = GUTTER, .w = "grow",
-             .h = "grow") {
+             .h = "grow", .className = "select-none") {
         panel_body(slot->st, slot->panel, mem, "grow", "grow");
         window_footer(w, slot);
     }
 }
 
 /* No default, so a state added to the enum is a compile error here. */
-static void panel_window_state(RC_Window *w, RC_WindowState state, void *user) {
-    PanelSlot *slot = (PanelSlot *)user;
+static void panel_window_state(RC_Window *w, RC_WindowState state, void *userData) {
+    PanelSlot *slot = (PanelSlot *)userData;
     AppState  *st   = slot->st;
     RC_App    *app  = rcWindowApp(w);
 

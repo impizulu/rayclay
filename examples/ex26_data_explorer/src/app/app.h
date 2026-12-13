@@ -85,7 +85,7 @@ static const Column COLUMN[C_COUNT] = {
    list keeps its status badges. Picking a hidden column moves it up this list, so the
    list lives in state and the reader can change it. */
 static const uint8_t COLUMN_IMPORTANCE[C_COUNT] = {
-    C_ORDER, C_CUSTOMER, C_REVENUE, C_DATE, C_STATUS, C_PRODUCT, C_CATEGORY, C_UNITS,
+    C_ORDER, C_CUSTOMER, C_REVENUE, C_DATE, C_STATUS, C_CATEGORY, C_PRODUCT, C_UNITS,
     C_REGION, C_CHANNEL, C_DISCOUNT, C_PAYMENT
 };
 
@@ -139,14 +139,14 @@ typedef struct Fit {
     bool  desk;       /* the rail beside the main column                 */
     bool  docks;      /* an order opens in the side panel, not a modal   */
     bool  drawer;     /* the order panel beside the main column          */
-    bool  coarse;     /* a finger: taller rows and targets               */
+    bool  finger;     /* a coarse pointer: taller rows and targets       */
     bool  sideBySide; /* the trend and the top list share a row          */
     bool  tabsInline; /* the pane tabs share the query bar's row         */
     float rail;
     float main;       /* the main column's width                         */
     bool  kpiRow;     /* all five KPIs share one row                     */
     bool  low;        /* a short window: the KPIs give height back       */
-    float tile;       /* one KPI tile's width                            */
+    float tile;       /* a KPI tile's width, the narrowest one's         */
     float rowH;
     float queryH;     /* the query bar, and the pane tabs beside it      */
 } Fit;
@@ -191,7 +191,7 @@ typedef struct AppState {
 
 /* ------------------------------------------------------------------ formatting */
 
-/** Every printed count goes through here: "12,000" is read at a glance. */
+/* Every printed count goes through here: "12,000" is read at a glance. */
 static inline RC_String fmt_count(RC_Arena *mem, int64_t n) {
     return rcFormatInt(mem, n, ",");
 }
@@ -200,7 +200,7 @@ static inline RC_String fmt_money(RC_Arena *mem, int64_t cents) {
     return rcFormat(mem, "$%s.%02d", fmt_count(mem, cents / 100).chars, (int)(cents % 100));
 }
 
-/** A metric, at the precision that metric is read at. */
+/* A metric, at the precision that metric is read at. */
 static inline RC_String fmt_metric(RC_Arena *mem, int metric, double v) {
     switch (metric) {
     case M_REVENUE: return rcFormat(mem, "$%s", fmt_count(mem, (int64_t)(v + 0.5)).chars);
@@ -221,19 +221,19 @@ static inline RC_String fmt_customer(RC_Arena *mem, const Order *o) {
     return rcFormat(mem, "%s %s", FIRST_NAME[o->first], LAST_NAME[o->last]);
 }
 
-/** A count and its noun: "1 row", "6,822 rows". */
+/* A count and its noun: "1 row", "6,822 rows". */
 static inline RC_String fmt_rows(RC_Arena *mem, int n) {
     return rcFormat(mem, "%s %s", fmt_count(mem, n).chars, n == 1 ? "row" : "rows");
 }
 
-/** "+1 column", "+5 columns". */
+/* "+1 column", "+5 columns". */
 static inline RC_String fmt_hidden(RC_Arena *mem, int n) {
     return rcFormat(mem, "+%d %s", n, n == 1 ? "column" : "columns");
 }
 
-/** The y axis ticks: short, because a tick is read against its neighbors, never alone. */
-static inline int chart_tick(double v, char *out, int cap, void *user) {
-    AppState   *st  = (AppState *)user;
+/* The y axis ticks: short, because a tick is read against its neighbors, never alone. */
+static inline int chart_tick(double v, char *out, int cap, void *userData) {
+    AppState   *st  = (AppState *)userData;
     RC_Arena   *mem = rcAppArena(st->app);
     Metric      m   = st->view.metric;
     const char *cur = m == M_REVENUE || m == M_AOV ? "$" : "";
@@ -253,9 +253,9 @@ static inline int chart_tick(double v, char *out, int cap, void *user) {
     return s.length;
 }
 
-/** The hover readout prints the exact figure the tick rounded away. */
-static inline int chart_readout(double v, char *out, int cap, void *user) {
-    AppState *st = (AppState *)user;
+/* The hover readout prints the exact figure the tick rounded away. */
+static inline int chart_readout(double v, char *out, int cap, void *userData) {
+    AppState *st = (AppState *)userData;
     RC_String s  = fmt_metric(rcAppArena(st->app), st->view.metric, v);
 
     rcStrCopy(out, s.chars, (size_t)cap);
@@ -264,35 +264,35 @@ static inline int chart_readout(double v, char *out, int cap, void *user) {
 
 /* ----------------------------------------------------------------- small pieces */
 
-static inline void rule_h(RC_Color color) {
-    rcBox(.bg = color, .w = "grow", .hType = RC_PX(1)) {}
+/* A 1 px rule is a border, not a filled box: a border is one thickness wherever it lands,
+   where a 1 px fill covers two or three device pixels by its position on a phone. */
+static inline void hairline(RC_Color color) {
+    rcBox(.border = { .color = color }, .w = "grow", .hType = RC_PX(1), .className = "border-t") {}
 }
 
-static inline void rule_v(RC_Color color) {
-    rcBox(.bg = color, .h = "grow", .wType = RC_PX(1)) {}
+/* The same rule upright, between two boxes that share a row. */
+static inline void vline(RC_Color color) {
+    rcBox(.border = { .color = color }, .h = "grow", .wType = RC_PX(1), .className = "border-l") {}
 }
 
 static inline void dot(RC_Color color, float side) {
     rcBox(.bg = color, .borderRadius = "all-full", .wType = RC_PX(side), .hType = RC_PX(side)) {}
 }
 
-/** A button's or a combo's class: 32 px, or a finger's 44 under a coarse pointer. An h-* is
-    exact on every pointer, so the finger height has to be asked for as the mouse one is. */
-static inline const char *control_class(void) {
-    return rcPointerIsCoarse() ? "h-11" : "h-8";
-}
+/* A button's or a combo's class: 32 px, or a finger's 44 under a coarse pointer. An h-* is
+   exact on every pointer, so the finger height has to be asked for as the mouse one is. */
+#define CONTROL_CLASS "h-8 pointer-coarse:h-11"
 
-/** A text link: the accent color, darker under the pointer. The caller polls the id. */
+/* A text link: the accent color, darker under the pointer. The caller polls the id. */
 static inline void link_text(const char *id, const char *label) {
     RC_Style s = rcGetStyle();
 
     rcRow(.id = id, .focusable = true, .align = "cl") {
-        rcTextC(label, .color = rcShowsHover(id) ? s.primaryHover : s.primary, .size = 13,
-                .select = RC_SELECT_NONE);
+        rcTextC(label, .color = rcShowsHover(id) ? s.primaryHover : s.primary, .size = 13);
     }
 }
 
-/** One segment of a segmented control. The track is the caller's row. */
+/* One segment of a segmented control. The track is the caller's row. */
 static inline bool segment(const char *id, const char *label, bool on, float height) {
     RC_Style s = rcGetStyle();
 
@@ -300,8 +300,7 @@ static inline bool segment(const char *id, const char *label, bool on, float hei
           .w = "grow", .hType = RC_PX(height),
           .className = on ? "bg-surface border border-border"
                           : "border border-transparent hover:bg-border") {
-        rcTextC(label, .color = on ? s.text : s.textMuted, .size = 13,
-                .select = RC_SELECT_NONE);
+        rcTextC(label, .color = on ? s.text : s.textMuted, .size = 13);
     }
     return rcClicked(id);
 }
@@ -328,7 +327,7 @@ static inline void set_range(AppState *st, int range) {
     st->brushing       = false;
 }
 
-/** Clear all: the filters and the dates, not what the charts are set to show. */
+/* Clear all: the filters and the dates, not what the charts are set to show. */
 static inline void clear_all(AppState *st) {
     filter_reset(st);
     set_range(st, RANGE_DEFAULT);
@@ -348,13 +347,13 @@ static inline void apply_saved_view(AppState *st, int i) {
     set_range(st, sv->range);
 }
 
-/** Check or uncheck one facet value, from wherever it was clicked. */
+/* Check or uncheck one facet value, from wherever it was clicked. */
 static inline void toggle_pick(AppState *st, int dim, int value) {
     st->filter.pick[dim] ^= 1u << value;
     st->rescan = true;
 }
 
-/** The selection's place in the current order, or -1 if a filter took it out. */
+/* The selection's place in the current order, or -1 if a filter took it out. */
 static inline int selected_rank(const View *v, int selected) {
     int i;
 
@@ -365,7 +364,7 @@ static inline int selected_rank(const View *v, int selected) {
     return -1;
 }
 
-/** A row's whole export line; @p sep is ',' for a file, a tab for pasting into a sheet. */
+/* A row's whole export line; `sep` is ',' for a file, a tab for pasting into a sheet. */
 static inline RC_String export_line(RC_Arena *mem, const OrderBook *b, int32_t row, char sep) {
     const Order *o = &b->row[row];
     int y, m, d;
@@ -390,10 +389,10 @@ static inline void show_toast(AppState *st, RC_String text) {
     rcWindowRequestFrameAfter(rcAppMainWindow(st->app), 4.05);
 }
 
-/** Write the filtered rows out: to a file the user names, or to the clipboard.
-    Two arenas: one line at a time in `line`, reset per row, so the 12,000th row
-    costs the same as the first, and the finished bytes in `out`. Both are the
-    export's own and die with it: the save and the clipboard each take a copy. */
+/* Write the filtered rows out: to a file the user names, or to the clipboard.
+   Two arenas: one line at a time in `line`, reset per row, so the 12,000th row
+   costs the same as the first, and the finished bytes in `out`. Both are the
+   export's own and die with it: the save and the clipboard each take a copy. */
 static inline void export_rows(AppState *st, bool toFile) {
     enum { EXPORT_LINE_BYTES = 256 };
     static const char *const HEAD =
@@ -434,8 +433,8 @@ static inline void export_rows(AppState *st, bool toFile) {
     rcArenaFree(&out);
 }
 
-/** The save dialog answers on a later frame, and its answer wakes a parked app; polling is
-    free, so this runs every frame and asks for none. */
+/* The save dialog answers on a later frame, and its answer wakes a parked app; polling is
+   free, so this runs every frame and asks for none. */
 static inline void poll_save(AppState *st) {
     RC_Arena           *mem = rcAppArena(st->app);
     RC_FileDialogResult r;
@@ -455,8 +454,8 @@ static inline void poll_save(AppState *st) {
         show_toast(st, rcStringFromCStr("The file was not saved. Copy the rows instead."));
 }
 
-/** Turn a typed `region:west` into its chip, so the query bar is a real query bar.
-    Anything else stays in the field as free text, which filters as it is typed. */
+/* Turn a typed `region:west` into its chip, so the query bar is a real query bar.
+   Anything else stays in the field as free text, which filters as it is typed. */
 static inline void query_submit(AppState *st) {
     char *q = st->filter.query;
     char  want[QUERY_CAP];
@@ -497,10 +496,14 @@ static inline RC_Style band_style(RC_Style base, const Palette *pal) {
     return base;
 }
 
+/* The two menus beside the date combo take a field's fill, and its hover: a class fill has
+   no hover shade of its own. Under the band's style the button's own border then shows, so
+   the three controls are one look. */
 static inline void saved_views_menu(AppState *st, bool words) {
     int i;
 
-    if (rcBeginMenu("m_views", words ? "Saved views" : "", .caret = words,
+    if (rcBeginMenu("m_views", words ? "Saved views" : "",
+                    .className = "bg-surface hover:bg-surface-alt", .caret = words,
                     .leadingIcon = rcIconBookmark)) {
         for (i = 0; i < VIEW_COUNT; i++) {
             if (rcMenuItem(SAVED_VIEW[i].name))
@@ -511,7 +514,8 @@ static inline void saved_views_menu(AppState *st, bool words) {
 }
 
 static inline void export_menu(AppState *st, bool words) {
-    if (rcBeginMenu("m_export", words ? "Export" : "", .caret = words,
+    if (rcBeginMenu("m_export", words ? "Export" : "",
+                    .className = "bg-surface hover:bg-surface-alt", .caret = words,
                     .leadingIcon = rcIconDownload)) {
         /* One save at a time: where the dialog leaves the window live, a second is refused
            and would take the token the first one's answer comes back on. */
@@ -524,15 +528,15 @@ static inline void export_menu(AppState *st, bool words) {
 }
 
 static inline void range_combo(AppState *st) {
-    if (rcCombo("range", &st->range, RANGE_NAME, RANGE_COUNT, .className = control_class(),
+    if (rcCombo("range", &st->range, RANGE_NAME, RANGE_COUNT, .className = CONTROL_CLASS,
                 .placeholder = "Custom dates"))
         set_range(st, st->range);
 }
 
-/** The top band, which is also the titlebar: the whole band drags the window and its
-    controls opt out, the desktop twin of CSS `-webkit-app-region: no-drag`. Chrome, not
-    content, so it keeps its size at any zoom. */
-static inline void top_band(AppState *st, const Fit *fit, RC_Insets safe, float windowW) {
+/* The top band, which is also the titlebar: the whole band drags the window and its
+   controls opt out, the desktop twin of CSS `-webkit-app-region: no-drag`. Chrome, not
+   content, so it keeps its size at any zoom. */
+static inline void titlebar(AppState *st, const Fit *fit, RC_Insets safe, float windowW) {
     RC_Style base = rcGetStyle();
     RC_Style s    = band_style(base, &st->pal);
     bool     words = false;
@@ -545,7 +549,7 @@ static inline void top_band(AppState *st, const Fit *fit, RC_Insets safe, float 
                layout's: dividing by the scope's own scale undoes the zoom. */
             words = windowW / rcUnzoomedScale() >= EXP_MENU_LABEL_W;
             rcRow(.id = RC_ID_WINDOW_DRAG, .bg = s.chrome, .gap = 10, .pl = 16, .align = "cl",
-                  .w = "grow", .hType = RC_PX(BAND_H)) {
+                  .w = "grow", .hType = RC_PX(BAR_H)) {
                 rcBox(.bg = s.primary, .align = "cc", .borderRadius = "all-md",
                       .wType = RC_PX(30), .hType = RC_PX(30)) {
                     rcIconChartColumn(17.0f, RC_WHITE);
@@ -556,7 +560,10 @@ static inline void top_band(AppState *st, const Fit *fit, RC_Insets safe, float 
                 }
                 rcTextL("Orders", .font = rcFontSemibold(15), .color = s.text);
                 rcSpacer() {}
-                rcRow(.gap = 8, .pr = 12, .align = "cl", .noDrag = true) {
+                /* 12 px before the window's buttons; where there are none, on the web and a
+                   phone, the 16 px the logo keeps from the other edge. */
+                rcRow(.gap = 8, .pr = rcWindowControlsWidth() > 0.0f ? 12.0f : 16.0f,
+                      .align = "cl", .noDrag = true) {
                     saved_views_menu(st, words);
                     if (fit->desk) {
                         rcBox(.wType = RC_PX(164)) {
@@ -585,9 +592,8 @@ static inline void chip(const char *id, RC_String key, RC_String value, float he
     rcRow(.id = id, .focusable = true, .gap = 6, .pl = 10, .pr = 8, .align = "cl",
           .borderRadius = "all-sm", .hType = RC_PX(height), .tooltip = "Remove this filter",
           .className = "chip shrink-0 ring-inset") {
-        rcText(key, .color = s.textMuted, .size = 13, .select = RC_SELECT_NONE);
-        rcText(value, .font = rcFontSemibold(13), .color = s.primaryHover,
-               .select = RC_SELECT_NONE);
+        rcText(key, .color = s.textMuted, .size = 13);
+        rcText(value, .font = rcFontSemibold(13), .color = s.primaryHover);
         rcIconX(13.0f, rcShowsHover(id) ? s.primaryHover : s.textMuted);
     }
 }
@@ -662,7 +668,7 @@ static inline void chip_value(AppState *st, RC_Arena *mem, float h) {
     }
 }
 
-/** Backspace on an empty query takes off the last chip, as a mail client's To field does. */
+/* Backspace on an empty query takes off the last chip, as a mail client's To field does. */
 static inline void chip_backspace(AppState *st) {
     Filters *f = &st->filter;
     int      d;
@@ -684,21 +690,21 @@ static inline void chip_backspace(AppState *st) {
         set_range(st, st->rangeBefore);
 }
 
-/** The query bar: a field that holds chips. It is one bordered box wrapping a borderless
-    rcTextInput, so a click anywhere in it focuses the field and the focus ring belongs
-    to the whole box. */
+/* The query bar: a field that holds chips. It is one bordered box wrapping a borderless
+   rcTextInput, so a click anywhere in it focuses the field and the focus ring belongs
+   to the whole box. */
 static inline void query_field(AppState *st, RC_Arena *mem, const Fit *fit) {
     RC_Style s       = rcGetStyle();
     bool     focused = rcIsFocused("q");
     bool     wasEmpty = st->filter.query[0] == '\0';
-    float    pad     = fit->coarse ? 4.0f : 6.0f;
+    float    pad     = fit->finger ? 4.0f : 6.0f;
     /* The bar's height is set, border in, so focus thickens its border inward instead of
        pushing the page down 2 px. The chips fill it less the padding and the 1 px a side. */
     float    chipH   = fit->queryH - 2.0f * (pad + 1.0f);
     /* Under a mouse the chips' scrollbar takes a 12 px band below them while they overflow
        (the last layout's answer, the one on screen). The query bar then gives that band its
        padding and lines its items up at the top, so the chips keep their height above it. */
-    bool     chipBar = !fit->coarse && rcGetScrollInfo("q_chips").maxOffsetX > 0.0f;
+    bool     chipBar = !fit->finger && rcGetScrollInfo("q_chips").maxOffsetX > 0.0f;
 
     rcRow(.id = "qbar", .gap = 6, .pl = 12, .pr = 6, .py = chipBar ? 0.0f : pad,
           .align = chipBar ? "tl" : "cl", .borderRadius = "all-md", .w = "grow",
@@ -740,8 +746,8 @@ static inline void query_field(AppState *st, RC_Arena *mem, const Fit *fit) {
         chip_backspace(st);
 }
 
-/** What came back: the count and, once the reader has moved something, how little
-    that took. Hidden on the opening frame so a capture of it stays deterministic. */
+/* What came back: the count and, once the reader has moved something, how little
+   that took. Hidden on the opening frame so a capture of it stays deterministic. */
 static inline void result_note(AppState *st, RC_Arena *mem) {
     RC_Style    s = rcGetStyle();
     const View *v = &st->view;
@@ -789,7 +795,7 @@ static const char *const FACET_CLEAR[DIM_COUNT + 1] = {
     "fc0", "fc1", "fc2", "fc3", "fc4", "fc5", "fc6", "fc7"
 };
 
-/** A facet section's header: chevron, name, how many are checked, and the way out. */
+/* A facet section's header: chevron, name, how many are checked, and the way out. */
 static inline bool section_head(AppState *st, RC_Arena *mem, int slot, const char *name,
                                 int picked, bool active) {
     RC_Style s       = rcGetStyle();
@@ -800,7 +806,7 @@ static inline bool section_head(AppState *st, RC_Arena *mem, int slot, const cha
     rcRow(.id = FACET_HEAD[slot], .focusable = true, .gap = 6, .px = 16, .align = "cl",
           .w = "grow", .hType = RC_PX(38), .className = "ring-inset") {
         (st->sectionOpen[slot] ? rcIconChevronDown : rcIconChevronRight)(14.0f, s.textMuted);
-        rcTextC(name, .font = rcFontSemibold(13), .color = s.text, .select = RC_SELECT_NONE);
+        rcTextC(name, .font = rcFontSemibold(13), .color = s.text);
         if (picked > 0) {
             rcBox(.bg = s.primary, .px = 6, .align = "cc", .borderRadius = "all-full",
                   .hType = RC_PX(18)) {
@@ -818,11 +824,11 @@ static inline bool section_head(AppState *st, RC_Arena *mem, int slot, const cha
     return cleared;
 }
 
-/** One value of a facet: the checkbox, then its count, or "Only" under the pointer, which
-    is how a Datadog facet narrows to one value in one click. rcCheckbox's own label takes
-    no ellipsis and a long product name must end in one, so the label is the row's: the
-    box and the row each take a click, and either toggles the value. */
-static inline void facet_row(AppState *st, RC_Arena *mem, int dim, int value, bool coarse) {
+/* One value of a facet: the checkbox, then its count, or "Only" under the pointer, which
+   is how a Datadog facet narrows to one value in one click. rcCheckbox's own label takes
+   no ellipsis and a long product name must end in one, so the label is the row's: the
+   box and the row each take a click, and either toggles the value. */
+static inline void facet_row(AppState *st, RC_Arena *mem, int dim, int value, bool finger) {
     RC_Style    s      = rcGetStyle();
     const char *rowId  = rcFormat(mem, "fr%d_%d", dim, value).chars;
     const char *boxId  = rcFormat(mem, "fb%d_%d", dim, value).chars;
@@ -830,14 +836,13 @@ static inline void facet_row(AppState *st, RC_Arena *mem, int dim, int value, bo
     bool        on     = (st->filter.pick[dim] >> value) & 1u;
 
     rcRow(.id = rowId, .pl = 16, .pr = 16, .align = "cl", .w = "grow",
-          .hType = coarse ? RC_FIT : RC_PX(28), .className = "hover:bg-surface-alt") {
+          .hType = finger ? RC_FIT : RC_PX(28), .className = "hover:bg-surface-alt") {
         if (rcCheckbox(boxId, "", &on))
             toggle_pick(st, dim, value);
         rcBox(.pr = 8, .overflow = "hidden", .w = "grow") {
-            rcTextC(dim_value(dim, value), .color = s.text, .size = 14, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(dim_value(dim, value), .color = s.text, .size = 14, .wrap = "e");
         }
-        if (!coarse && rcShowsHover(rowId)) {
+        if (!finger && rcShowsHover(rowId)) {
             link_text(onlyId, "Only");
             if (rcClicked(onlyId)) {
                 st->filter.pick[dim] = 1u << value;
@@ -851,7 +856,7 @@ static inline void facet_row(AppState *st, RC_Arena *mem, int dim, int value, bo
         toggle_pick(st, dim, value);
 }
 
-static inline void facet_section(AppState *st, RC_Arena *mem, int dim, bool coarse) {
+static inline void facet_section(AppState *st, RC_Arena *mem, int dim, bool finger) {
     RC_Style s = rcGetStyle();
     uint32_t bits = st->filter.pick[dim];
     int      picked = 0, v;
@@ -867,15 +872,15 @@ static inline void facet_section(AppState *st, RC_Arena *mem, int dim, bool coar
         if (st->sectionOpen[dim]) {
             rcColumn(.pb = 8, .w = "grow") {
                 for (v = 0; v < dim_size(dim); v++)
-                    facet_row(st, mem, dim, v, coarse);
+                    facet_row(st, mem, dim, v, finger);
             }
         }
     }
 }
 
-/** The measure facet: the shape of the data over two sliders. rcSlider holds one value, so
-    each end of the range is its own slider, and each is kept on its own side of the other
-    so the interval cannot turn inside out. */
+/* The measure facet: the shape of the data over two sliders. rcSlider holds one value, so
+   each end of the range is its own slider, and each is kept on its own side of the other
+   so the interval cannot turn inside out. */
 static inline void value_section(AppState *st, RC_Arena *mem) {
     RC_Style s = rcGetStyle();
     Filters *f = &st->filter;
@@ -917,25 +922,25 @@ static inline void value_section(AppState *st, RC_Arena *mem) {
     }
 }
 
-static inline void facet_list(AppState *st, RC_Arena *mem, bool coarse) {
+static inline void facet_list(AppState *st, RC_Arena *mem, bool finger) {
     int d;
 
     for (d = DIM_CATEGORY; d <= DIM_STATUS; d++)
-        facet_section(st, mem, d, coarse);
+        facet_section(st, mem, d, finger);
     value_section(st, mem);
     for (d = DIM_PAYMENT; d < DIM_COUNT; d++)
-        facet_section(st, mem, d, coarse);
+        facet_section(st, mem, d, finger);
 }
 
-/** The desktop rail. It scrolls beside the table, never around it: a virtualized list
-    needs a viewport that is the window's, not its parent's content. */
+/* The desktop rail. It scrolls beside the table, never around it: a virtualized list
+   needs a viewport that is the window's, not its parent's content. */
 static inline void facet_rail(AppState *st, RC_Arena *mem, const Fit *fit) {
     RC_Style s = rcGetStyle();
 
     rcColumn(.bg = st->pal.rail, .border = { .color = s.border }, .h = "grow",
              .wType = RC_PX(fit->rail), .className = "border-r") {
         rcColumn(.id = "rail", .pr = 4, .scroll = "v", .w = "grow", .h = "grow") {
-            facet_list(st, mem, fit->coarse);
+            facet_list(st, mem, fit->finger);
         }
         rcScrollbar("rail");
     }
@@ -943,9 +948,9 @@ static inline void facet_rail(AppState *st, RC_Arena *mem, const Fit *fit) {
 
 /* ------------------------------------------------------------------- the numbers */
 
-/** Change against the same span before it, or nothing when the data starts too late to
-    have one. Refund rate compares in points, since a percent of a percent misleads, and
-    going up is the bad direction there. */
+/* Change against the same span before it, or nothing when the data starts too late to
+   have one. Refund rate compares in points, since a percent of a percent misleads, and
+   going up is the bad direction there. */
 static inline void kpi_delta(AppState *st, RC_Arena *mem, int m, bool words) {
     const View *v = &st->view;
     RC_Style    s = rcGetStyle();
@@ -978,11 +983,15 @@ static inline void kpi_delta(AppState *st, RC_Arena *mem, int m, bool words) {
     }
 }
 
-/** A KPI that is also the metric picker: click a number and every chart reads it. The figure
-    owns its line and the trend is a soft band across the tile's foot, as on a stat panel. In a
-    short window (a phone on its side) a tile keeps to its name and its number, and the
-    change and the trend give their height to the chart below. */
-static inline void kpi_tile(AppState *st, RC_Arena *mem, int m, const Fit *fit, bool half) {
+/* A KPI that is also the metric picker: click a number and every chart reads it. The figure
+   owns its line and the trend is a soft band across the tile's foot, as on a stat panel. In a
+   short window (a phone on its side) a tile keeps to its name and its number, and the
+   change and the trend give their height to the chart below. A tile at the strip's end
+   holds the safe inset beside it, `left` or `right`, inside its own padding: its fill and
+   its bottom edge then reach the screen's edge beside a phone's camera, and its text does
+   not. */
+static inline void kpi_tile(AppState *st, RC_Arena *mem, int m, const Fit *fit, bool half,
+                            float left, float right) {
     RC_Style    s  = rcGetStyle();
     const View *v  = &st->view;
     const char *id = METRIC_ID[m];
@@ -996,13 +1005,12 @@ static inline void kpi_tile(AppState *st, RC_Arena *mem, int m, const Fit *fit, 
        bottom edges then end on one line, and the names start on one line above. The tile is
        min-w-0, so a long name is cut by its clip below instead of widening its tile past the
        others; a half tile is 50% wide. */
-    rcColumn(.id = id, .focusable = true, .gap = 2, .px = 16, .py = (float)(fit->low ? 6 : 12),
-             .w = half ? "50%" : "grow", .h = "grow",
+    rcColumn(.id = id, .focusable = true, .gap = 2, .pl = 16.0f + left, .pr = 16.0f + right,
+             .py = (float)(fit->low ? 6 : 12), .w = half ? "50%" : "grow", .h = "grow",
              .className = on ? "kpi-on min-w-0 ring-inset" : "kpi min-w-0 ring-inset") {
         /* One line: a name that wraps makes its tile a line taller than the rest. */
         rcBox(.overflow = "hidden", .w = "grow") {
-            rcTextC(METRIC_NAME[m], .color = s.textMuted, .size = 13, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(METRIC_NAME[m], .color = s.textMuted, .size = 13, .wrap = "e");
         }
         rcText(v->total.orders ? fmt_metric(mem, m, metric_value(&v->total, (Metric)m))
                                : rcStringFromCStr("-"),
@@ -1034,34 +1042,37 @@ static inline void kpi_tile(AppState *st, RC_Arena *mem, int m, const Fit *fit, 
     }
 }
 
-static inline void kpi_strip(AppState *st, RC_Arena *mem, const Fit *fit) {
+/* The strip draws no border of its own: the pane it opens has the rule above it, and the
+   tiles' 2 px bottom edges are the line below. `safe` is the insets the strip itself must
+   keep its text clear of, where it runs to the screen's edges; its end tiles hold them. */
+static inline void kpi_strip(AppState *st, RC_Arena *mem, const Fit *fit, RC_Insets safe) {
     RC_Style s = rcGetStyle();
     int      m;
 
     if (fit->kpiRow) {
-        rcRow(.bg = s.surface, .border = { .color = s.border }, .w = "grow",
-              .className = "border-y") {
+        rcRow(.bg = s.surface, .w = "grow") {
             for (m = 0; m < M_COUNT; m++) {
                 if (m)
-                    rule_v(s.border);
-                kpi_tile(st, mem, m, fit, false);
+                    vline(s.border);
+                kpi_tile(st, mem, m, fit, false, m == 0 ? safe.left : 0.0f,
+                         m == M_COUNT - 1 ? safe.right : 0.0f);
             }
         }
         return;
     }
-    /* Too narrow for one row: two across, the last one alone, and rules between. A left
-       tile of exactly half keeps the rule on one line down the strip: "grow" would share
-       the space by content, and each row would draw it somewhere else. */
-    rcColumn(.bg = s.surface, .border = { .color = s.border }, .w = "grow",
-             .className = "border-y") {
+    /* Too narrow for one row: two across, the last one alone, with a rule between the two.
+       A left tile of exactly half keeps that rule on one line down the strip: "grow" would
+       share the space by content, and each row would draw it somewhere else. The tiles' own
+       bottom edges are the line between two rows, as they are the line under the strip. */
+    rcColumn(.bg = s.surface, .w = "grow") {
         for (m = 0; m < M_COUNT; m += 2) {
-            if (m)
-                rule_h(s.border);
+            bool pair = m + 1 < M_COUNT;
+
             rcRow(.w = "grow") {
-                kpi_tile(st, mem, m, fit, m + 1 < M_COUNT);
-                if (m + 1 < M_COUNT) {
-                    rule_v(s.border);
-                    kpi_tile(st, mem, m + 1, fit, false);
+                kpi_tile(st, mem, m, fit, pair, safe.left, pair ? 0.0f : safe.right);
+                if (pair) {
+                    vline(s.border);
+                    kpi_tile(st, mem, m + 1, fit, false, 0.0f, safe.right);
                 }
             }
         }
@@ -1070,8 +1081,8 @@ static inline void kpi_strip(AppState *st, RC_Arena *mem, const Fit *fit) {
 
 /* ------------------------------------------------------------------- the charts */
 
-/** The bar under a pointer x. With bars in the chart each category owns a slot one unit
-    wide; a chart of lines only runs from the first category to the last. */
+/* The bar under a pointer x. With bars in the chart each category owns a slot one unit
+   wide; a chart of lines only runs from the first category to the last. */
 static inline int bar_at(const View *v, RC_Box plot, float x, bool lines) {
     float t = (x - plot.x) / plot.width;
     int   i = lines ? (int)(t * (float)(v->buckets - 1) + 0.5f) : (int)(t * (float)v->buckets);
@@ -1083,8 +1094,8 @@ static inline int bar_at(const View *v, RC_Box plot, float x, bool lines) {
     return i;
 }
 
-/** Narrow the dates to bars @p a .. @p b. The interval follows the range, so one month's
-    bar redraws as its own days: drill-down, with no code for it. */
+/* Narrow the dates to bars `a` .. `b`. The interval follows the range, so one month's
+   bar redraws as its own days: drill-down, with no code for it. */
 static inline void pick_bars(AppState *st, int a, int b) {
     const View *v = &st->view;
     int lo = a < b ? a : b, hi = a < b ? b : a;
@@ -1097,11 +1108,11 @@ static inline void pick_bars(AppState *st, int a, int b) {
     st->rescan         = true;
 }
 
-/** Click a bar or drag across several. A chart is not a widget with a callback and does
-    not need to be: rcChartPlotRect says where the data is, rcPointer where the cursor
-    is, and rcPressed says a press landed and gives the plot its hand cursor. A finger
-    gets the plain tap, because its drag belongs to the pane's scroll. */
-static inline void trend_brush(AppState *st, bool coarse) {
+/* Click a bar or drag across several. A chart is not a widget with a callback and does
+   not need to be: rcChartPlotRect says where the data is, rcPointer where the cursor
+   is, and rcPressed says a press landed and gives the plot its hand cursor. A finger
+   gets the plain tap, because its drag belongs to the pane's scroll. */
+static inline void trend_brush(AppState *st, bool finger) {
     RC_Style    s    = rcGetStyle();
     const View *v    = &st->view;
     RC_Box      plot = rcChartPlotRect("trend");
@@ -1109,7 +1120,7 @@ static inline void trend_brush(AppState *st, bool coarse) {
     RC_Vec2     p    = st->brushing || rcPressed("trend") || rcClicked("trend")
                            ? rcPointer() : RC_LIT(RC_Vec2){ 0 };
 
-    if (coarse) {
+    if (finger) {
         if (rcClicked("trend") && plot.found && plot.width > 0.0f && v->buckets > 1) {
             int at = bar_at(v, plot, p.x, st->lines);
 
@@ -1156,10 +1167,10 @@ static inline void trend_brush(AppState *st, bool coarse) {
     }
 }
 
-/** A group's color, the same on its chart line and its top-list row. By value where every
-    value has a hue, so a group keeps its color as the ranking moves; by rank where there
-    are too many values for that, so no two drawn lines share one. Past the hues is the long
-    tail, which no line draws. */
+/* A group's color, the same on its chart line and its top-list row. By value where every
+   value has a hue, so a group keeps its color as the ranking moves; by rank where there
+   are too many values for that, so no two drawn lines share one. Past the hues is the long
+   tail, which no line draws. */
 static inline RC_Color group_hue(const Palette *pal, int groupDim, int value, int rank) {
     int at = dim_size(groupDim) > GROUP_HUES ? rank : value;
 
@@ -1226,40 +1237,41 @@ static inline void trend_chart(AppState *st, const Fit *fit) {
                 .legend       = st->lines && v->total.orders,
                 .tooltip      = true,
                 .barWidth     = barShare);
-        trend_brush(st, fit->coarse);
+        trend_brush(st, fit->finger);
     }
 }
 
-/** Does this group get a row? Not one with no orders, unless the reader checked it, which
-    must stay in reach to uncheck. */
+/* Does this group get a row? Not one with no orders, unless the reader checked it, which
+   must stay in reach to uncheck. */
 static inline bool top_row_shown(const AppState *st, int value) {
     const View *v = &st->view;
 
     return v->group[value].orders > 0 || ((st->filter.pick[v->groupDim] >> value) & 1u);
 }
 
-/** The list's heading and the group-by picker, here because this is the panel it changes:
-    bars total every group, and only Lines mode splits the chart too. */
+/* The list's heading and the group-by picker, here because this is the panel it changes:
+   bars total every group, and only Lines mode splits the chart too. The heading and "by"
+   are the size of the combo's own text, so the three share one baseline. */
 static inline void top_list_head(AppState *st) {
     RC_Style s = rcGetStyle();
 
     rcRow(.gap = 6, .pl = 8, .pr = 16, .align = "cl", .w = "grow") {
         rcBox(.overflow = "hidden", .w = "grow") {
-            rcTextC(METRIC_NAME[st->view.metric], .font = rcFontSemibold(13), .color = s.text,
+            rcTextC(METRIC_NAME[st->view.metric], .font = rcFontSemibold(14), .color = s.text,
                     .wrap = "e");
         }
-        rcTextL("by", .color = s.textMuted, .size = 13);
+        rcTextL("by", .color = s.textMuted);
         rcBox(.wType = RC_PX(120)) {
-            if (rcCombo("group", &st->groupDim, DIM_NAME, DIM_COUNT, .className = control_class()))
+            if (rcCombo("group", &st->groupDim, DIM_NAME, DIM_COUNT, .className = CONTROL_CLASS))
                 st->rescan = true;
         }
     }
 }
 
-/** A ranked list: the leader's "Top List", and the part of "click a bar to filter" that a
-    vertical bar chart cannot read well: long names, exact values, shares that add up.
-    It fills the height it is given, or with @p capped it is as tall as its rows up to
-    400 px: in a pane that scrolls there is no height to fill, and the rows know their own. */
+/* A ranked list: the leader's "Top List", and the part of "click a bar to filter" that a
+   vertical bar chart cannot read well: long names, exact values, shares that add up.
+   It fills the height it is given, or with `capped` it is as tall as its rows up to
+   400 px: in a pane that scrolls there is no height to fill, and the rows know their own. */
 static inline void top_list(AppState *st, RC_Arena *mem, bool capped) {
     RC_Style    s = rcGetStyle();
     View       *v = &st->view;
@@ -1291,7 +1303,7 @@ static inline void top_list(AppState *st, RC_Arena *mem, bool capped) {
                     rcBox(.overflow = "hidden", .w = "grow") {
                         rcTextC(dim_value(v->groupDim, value),
                                 .color = bits && !on ? s.textMuted : s.text, .size = 13,
-                                .wrap = "e", .select = RC_SELECT_NONE);
+                                .wrap = "e");
                     }
                     rcText(fmt_metric(mem, v->metric, val), .font = rcFontSemibold(13),
                            .color = bits && !on ? s.textMuted : s.text);
@@ -1316,34 +1328,38 @@ static inline void top_list(AppState *st, RC_Arena *mem, bool capped) {
     rcScrollbar("toplist");
 }
 
-/** The sentence that reads the chart. It says only what the chart draws: the group-by joins
-    it in Lines mode, the one mode that splits the chart. */
+/* The sentence that reads the chart. It says only what the chart draws: the group-by joins
+   it in Lines mode, the one mode that splits the chart. */
 static inline void viz_head(AppState *st, const Fit *fit) {
     RC_Style s = rcGetStyle();
     static const char *const EVERY[3] = { "day", "week", "month" };
     bool     stack = fit->main < 560.0f;
+    /* Under a finger the switch, with its track's 2 px a side, is as tall as the combo. */
+    float    segH  = fit->finger ? 40.0f : 28.0f;
 
+    /* The words are the body's 14 px, the size of the combo's own text, so the sentence and
+       the value it holds share one baseline. */
     rcRow(.gap = 8, .pt = 12, .pb = 8, .px = 16, .align = "cl", .w = "grow",
           .className = stack ? "flex-wrap" : NULL) {
-        rcTextL("Show", .color = s.textMuted, .size = 13);
+        rcTextL("Show", .color = s.textMuted);
         rcBox(.wType = RC_PX(148)) {
-            if (rcCombo("metric", &st->metric, METRIC_NAME, M_COUNT, .className = control_class()))
+            if (rcCombo("metric", &st->metric, METRIC_NAME, M_COUNT, .className = CONTROL_CLASS))
                 st->rederive = true;
         }
         rcRow(.gap = 8, .align = "cl") {
-            rcTextL("per", .color = s.textMuted, .size = 13);
-            rcTextC(EVERY[st->view.interval], .font = rcFontSemibold(13), .color = s.text);
+            rcTextL("per", .color = s.textMuted);
+            rcTextC(EVERY[st->view.interval], .font = rcFontSemibold(14), .color = s.text);
             if (st->lines) {
-                rcTextL("by", .color = s.textMuted, .size = 13);
-                rcTextC(DIM_NAME[st->view.groupDim], .font = rcFontSemibold(13), .color = s.text);
+                rcTextL("by", .color = s.textMuted);
+                rcTextC(DIM_NAME[st->view.groupDim], .font = rcFontSemibold(14), .color = s.text);
             }
         }
         rcSpacer() {}
         rcRow(.bg = s.surfaceAlt, .gap = 2, .p = 2, .borderRadius = "all-md",
               .wType = RC_PX(140)) {
-            if (segment("v_bars", "Bars", !st->lines, 28.0f))
+            if (segment("v_bars", "Bars", !st->lines, segH))
                 st->lines = false;
-            if (segment("v_lines", "Lines", st->lines, 28.0f))
+            if (segment("v_lines", "Lines", st->lines, segH))
                 st->lines = true;
         }
     }
@@ -1351,8 +1367,8 @@ static inline void viz_head(AppState *st, const Fit *fit) {
 
 /* ---------------------------------------------------------------------- the table */
 
-/** The list arm's "+N columns": plain words, not a control, since a row's own panel holds
-    the rest, and a finger has no tooltip to be told so by. */
+/* The list arm's "+N columns": plain words, not a control, since a row's own panel holds
+   the rest, and a finger has no tooltip to be told so by. */
 static inline void columns_tip(RC_Arena *mem) {
     RC_Style s = rcGetStyle();
 
@@ -1362,10 +1378,10 @@ static inline void columns_tip(RC_Arena *mem) {
     }
 }
 
-/** "+N columns" at the table's top right: a drop nobody is told about reads as a table that
-    never had them. It opens on the hidden columns. A pick goes in right after the order's
-    number, ahead of anything that could crowd it out, so it always shows; what does not
-    fit takes its place in this menu, and the reader decides what the width buys. */
+/* "+N columns" at the table's top right: a drop nobody is told about reads as a table that
+   never had them. It opens on the hidden columns. A pick goes in right after the order's
+   number, ahead of anything that could crowd it out, so it always shows; what does not
+   fit takes its place in this menu, and the reader decides what the width buys. */
 static inline void more_columns(AppState *st, RC_Arena *mem, uint64_t hidden) {
     int i, n = 0;
 
@@ -1402,11 +1418,11 @@ static inline void sort_by(AppState *st, int c) {
     st->resort = true;
 }
 
-/** The sortable header. rcBeginTable's own header takes plain text in one style, and this
-    one needs a sort arrow and a hover. It sits outside the scrolling body, which is all
-    a sticky header is, and it ends with the 12 px band the body's bar takes under a mouse
-    while the rows overflow (the last layout's answer, the one on screen). Its cells take
-    the columns' widths and least widths, so a heading stays over its column. */
+/* The sortable header. rcBeginTable's own header takes plain text in one style, and this
+   one needs a sort arrow and a hover. It sits outside the scrolling body, which is all
+   a sticky header is, and it ends with the 12 px band the body's bar takes under a mouse
+   while the rows overflow (the last layout's answer, the one on screen). Its cells take
+   the columns' widths and least widths, so a heading stays over its column. */
 static inline void table_header(AppState *st, uint64_t hidden) {
     RC_Style s = rcGetStyle();
     int      c;
@@ -1432,8 +1448,7 @@ static inline void table_header(AppState *st, uint64_t hidden) {
                 if (active && col->numeric)
                     arrow(12.0f, s.primary);
                 rcTextC(col->label, .font = rcFontSemibold(12),
-                        .color = active || over ? s.text : s.textMuted,
-                        .select = RC_SELECT_NONE);
+                        .color = active || over ? s.text : s.textMuted);
                 if (active && !col->numeric)
                     arrow(12.0f, s.primary);
             }
@@ -1496,11 +1511,11 @@ static inline void order_cell(const AppState *st, RC_Arena *mem, const Order *o,
     }
 }
 
-/** One row. The id comes from the data index: under rcVirtualList the screen position IS
-    the scroll window, so an id built from it renames every row on every scroll. The row
-    carries the tint, under its cells; the cells are flush, draw the rule below the row, and
-    each is pinned to the row height the virtual list paces its spacers by. A row is a Tab
-    stop with its ring inside it, and no key clicks a table row, so Enter is read on it. */
+/* One row. The id comes from the data index: under rcVirtualList the screen position IS
+   the scroll window, so an id built from it renames every row on every scroll. The row
+   carries the tint, under its cells; the cells are flush, draw the rule below the row, and
+   each is pinned to the row height the virtual list paces its spacers by. A row is a Tab
+   stop with its ring inside it, and no key clicks a table row, so Enter is read on it. */
 static inline void order_row(AppState *st, RC_Arena *mem, uint64_t hidden, int32_t row,
                              float rowH) {
     const Order *o      = &st->book.row[row];
@@ -1532,8 +1547,8 @@ static inline void order_row(AppState *st, RC_Arena *mem, uint64_t hidden, int32
     }
 }
 
-/** A link the user cannot see is not a link, so a row chosen by key stays in view.
-    rcScrollToRow reaches a row the list has not declared and waits for its layout. */
+/* A link the user cannot see is not a link, so a row chosen by key stays in view.
+   rcScrollToRow reaches a row the list has not declared and waits for its layout. */
 static inline void reveal_selected(AppState *st) {
     int rank = selected_rank(&st->view, st->selected);
 
@@ -1542,9 +1557,9 @@ static inline void reveal_selected(AppState *st) {
     st->reveal = false;
 }
 
-/** Under a phone's width the columns fold into the row itself, as a store's order list does:
-    who and how much on the first line, what on the second, the rest on the third. Whatever
-    still has no place is one tap away in the order's own panel, and the tip says so. */
+/* Under a phone's width the columns fold into the row itself, as a store's order list does:
+   who and how much on the first line, what on the second, the rest on the third. Whatever
+   still has no place is one tap away in the order's own panel, and the tip says so. */
 static inline void list_row(AppState *st, RC_Arena *mem, int32_t row, float rowH) {
     RC_Style     s      = rcGetStyle();
     const Order *o      = &st->book.row[row];
@@ -1578,9 +1593,9 @@ static inline void list_row(AppState *st, RC_Arena *mem, int32_t row, float rowH
     }
 }
 
-/** The sort control where the headings have folded away: a heading that is not on screen
-    cannot be the only way to sort by it. One chip per column, in a row a thumb flicks
-    sideways, keeping the header's own ids because they are the same controls. */
+/* The sort control where the headings have folded away: a heading that is not on screen
+   cannot be the only way to sort by it. One chip per column, in a row a thumb flicks
+   sideways, keeping the header's own ids because they are the same controls. */
 static inline void sort_chips(AppState *st) {
     RC_Style s = rcGetStyle();
     int      c;
@@ -1591,11 +1606,10 @@ static inline void sort_chips(AppState *st) {
             bool          active = st->sortCol == (Col)c;
 
             rcRow(.id = col->sortId, .focusable = true, .gap = 4, .px = 10, .align = "cc",
-                  .borderRadius = "all-full", .hType = RC_PX(rcPointerIsCoarse() ? 36 : 28),
+                  .borderRadius = "all-full", .hType = RC_PX(rcPointerIsCoarse() ? 44 : 28),
                   .className = active ? "tint border border-primary ring-inset"
                                       : "border border-border hover:bg-surface-alt ring-inset") {
-                rcTextC(col->label, .color = active ? s.primaryHover : s.text, .size = 13,
-                        .select = RC_SELECT_NONE);
+                rcTextC(col->label, .color = active ? s.primaryHover : s.text, .size = 13);
                 if (active)
                     (st->sortDesc ? rcIconArrowDown : rcIconArrowUp)(12.0f, s.primary);
             }
@@ -1606,7 +1620,7 @@ static inline void sort_chips(AppState *st) {
     rcScrollbar("t_sort");
 }
 
-/** The empty state is a sentence, and it names the way back out. */
+/* The empty state is a sentence, and it names the way back out. */
 static inline void table_empty(void) {
     RC_Style s = rcGetStyle();
 
@@ -1616,10 +1630,10 @@ static inline void table_empty(void) {
     }
 }
 
-/** The table's columns. A column's place in the reader's order
-    is its .priority: the order's number, first, always shows, and as the table narrows the
-    least important hides first. Customer and Product hold their .wMin meanwhile, so a lesser
-    column goes before either is squeezed. */
+/* The table's columns. A column's place in the reader's order
+   is its .priority: the order's number, first, always shows, and as the table narrows the
+   least important hides first. Customer and Product hold their .wMin meanwhile, so a lesser
+   column goes before either is squeezed. */
 static inline int table_columns(const AppState *st, bool list, RC_TableColumn *cols) {
     int rank[C_COUNT] = { 0 };
     int i, n = 0;
@@ -1638,9 +1652,9 @@ static inline int table_columns(const AppState *st, bool list, RC_TableColumn *c
     return n;
 }
 
-/** The table: title, "+N columns", sticky header and the virtualized rows. It never scrolls
-    sideways: the columns that do not fit hide, and in a pane narrower than EXP_LIST_W they
-    fold into the rows. */
+/* The table: title, "+N columns", sticky header and the virtualized rows. It never scrolls
+   sideways: the columns that do not fit hide, and in a pane narrower than EXP_LIST_W they
+   fold into the rows. */
 static inline void table_pane(AppState *st, RC_Arena *mem, float width, const Fit *fit) {
     RC_Style       s = rcGetStyle();
     bool           list = width < EXP_LIST_W;
@@ -1672,7 +1686,8 @@ static inline void table_pane(AppState *st, RC_Arena *mem, float width, const Fi
             int n = table_columns(st, list, cols);
 
             rcBox(.w = "grow", .h = "grow") {
-                if (rcBeginTable("orders", cols, n, .cellPadding = RC_VAL(0))) {
+                if (rcBeginTable("orders", cols, n, .className = "select-text",
+                                 .cellPadding = RC_VAL(0))) {
                     /* Past rcBeginTable the answer is this frame's: the cells follow it. */
                     const uint64_t drawn = list ? 0 : rcTableHiddenColumns("orders");
 
@@ -1709,8 +1724,8 @@ static inline void fact(const char *label, RC_String value) {
     }
 }
 
-/** A step of the fulfillment timeline. The stages have no dates of their own in the data,
-    so orders.h derives them from the row, which is enough for a demo. */
+/* A step of the fulfillment timeline. The stages have no dates of their own in the data,
+   so orders.h derives them from the row, which is enough for a demo. */
 static inline void step(RC_Arena *mem, const char *label, int day, bool done, bool last) {
     RC_Style s = rcGetStyle();
 
@@ -1729,8 +1744,8 @@ static inline void step(RC_Arena *mem, const char *label, int day, bool done, bo
     }
 }
 
-/** A button in the order's body changed the result. The side panel stays beside it; a modal
-    would sit over it, so the modal closes and the reader lands on the new rows. */
+/* A button in the order's body changed the result. The side panel stays beside it; a modal
+   would sit over it, so the modal closes and the reader lands on the new rows. */
 static inline void leave_order(AppState *st, bool inDrawer) {
     st->rescan = true;
     if (!inDrawer) {
@@ -1739,8 +1754,8 @@ static inline void leave_order(AppState *st, bool inDrawer) {
     }
 }
 
-/** Everything about one order. The same body sits in the side panel and, where there is no
-    room for one, in a modal, so the two cannot disagree. */
+/* Everything about one order. The same body sits in the side panel and, where there is no
+   room for one, in a modal, so the two cannot disagree. */
 static inline void order_body(AppState *st, RC_Arena *mem, bool inDrawer) {
     RC_Style     s      = rcGetStyle();
     int32_t      row    = st->selected;
@@ -1750,12 +1765,13 @@ static inline void order_body(AppState *st, RC_Arena *mem, bool inDrawer) {
     int64_t      gross  = (int64_t)p->cents * o->units;
     bool         refunded = status == STATUS_REFUNDED;
 
-    rcColumn(.gap = 16, .w = "grow") {
+    /* The order's facts are text to copy, in the side panel and in the modal alike. */
+    rcColumn(.gap = 16, .w = "grow", .className = "select-text") {
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             rcText(rcFormat(mem, "Order #%d", ORDER_FIRST_ID + row), .font = rcFontSemibold(18),
                    .color = s.text);
             rcSpacer() {}
-            if (rcButton("d_close", "", .className = control_class(), .variant = RC_BTN_GHOST,
+            if (rcButton("d_close", "", .className = CONTROL_CLASS, .variant = RC_BTN_GHOST,
                          .leadingIcon = rcIconX))
                 st->selected = -1;
         }
@@ -1767,27 +1783,27 @@ static inline void order_body(AppState *st, RC_Arena *mem, bool inDrawer) {
            scrolls the facts below, never the buttons, out of sight. */
         rcRow(.gap = 8, .w = "grow", .className = "flex-wrap") {
             /* A query of the whole name: every order from this customer, a click away. */
-            if (rcButton("d_customer", "Their orders", .className = control_class())) {
+            if (rcButton("d_customer", "Their orders", .className = CONTROL_CLASS)) {
                 rcStrCopy(st->filter.query, fmt_customer(mem, o).chars, QUERY_CAP);
                 leave_order(st, inDrawer);
             }
-            if (rcButton("d_product", "This product", .className = control_class())) {
+            if (rcButton("d_product", "This product", .className = CONTROL_CLASS)) {
                 st->filter.pick[DIM_PRODUCT] = 1u << o->dim[DIM_PRODUCT];
                 leave_order(st, inDrawer);
             }
-            if (rcButton("d_copy", "Copy", .className = control_class())) {
+            if (rcButton("d_copy", "Copy", .className = CONTROL_CLASS)) {
                 rcClipboardSet(export_line(mem, &st->book, row, '\t').chars);
                 show_toast(st, rcStringFromCStr("Copied this order"));
             }
         }
-        rule_h(st->pal.rule);
+        hairline(st->pal.rule);
         rcColumn(.gap = 8, .w = "grow") {
             rcTextL("Customer", .font = rcFontSemibold(13), .color = s.text);
             fact("Name", fmt_customer(mem, o));
             fact("Segment", rcStringFromCStr(SEGMENT_NAME[o->dim[DIM_SEGMENT]]));
             fact("Region", rcStringFromCStr(REGION_NAME[o->dim[DIM_REGION]]));
         }
-        rule_h(st->pal.rule);
+        hairline(st->pal.rule);
         rcColumn(.gap = 8, .w = "grow") {
             rcTextL("Items", .font = rcFontSemibold(13), .color = s.text);
             rcTextC(p->name, .color = s.text, .size = 13);
@@ -1803,7 +1819,7 @@ static inline void order_body(AppState *st, RC_Arena *mem, bool inDrawer) {
                 rcText(fmt_money(mem, o->cents), .font = rcFontSemibold(14), .color = s.text);
             }
         }
-        rule_h(st->pal.rule);
+        hairline(st->pal.rule);
         rcColumn(.gap = 8, .w = "grow") {
             rcTextL("Payment and fulfillment", .font = rcFontSemibold(13), .color = s.text);
             fact("Channel", rcStringFromCStr(CHANNEL_NAME[o->dim[DIM_CHANNEL]]));
@@ -1826,17 +1842,17 @@ static inline void order_body(AppState *st, RC_Arena *mem, bool inDrawer) {
 
 /* ------------------------------------------------------------------- the panes */
 
-/** The charts' pane for a window with no room for both side by side, or the two side by
-    side. A pane that scrolls has no height to share out, so the chart's is fixed there (a
-    chart in a box that sizes to its content has only its 150 px floor) and the list is as
-    tall as its rows. */
+/* The charts' pane for a window with no room for both side by side, or the two side by
+   side. A pane that scrolls has no height to share out, so the chart's is fixed there (a
+   chart in a box that sizes to its content has only its 150 px floor) and the list is as
+   tall as its rows. */
 static inline void viz_charts(AppState *st, RC_Arena *mem, const Fit *fit, bool scrolls) {
     if (fit->sideBySide) {
         rcRow(.w = "grow", .hType = scrolls ? RC_PX(280) : RC_GROW) {
             rcColumn(.pb = 8, .pl = 16, .pr = 12, .h = "grow", .wType = RC_PCT(62)) {
                 trend_chart(st, fit);
             }
-            rule_v(st->pal.rule);
+            vline(st->pal.rule);
             /* No right padding: the list's own 16 px end the picker and the bars on the edge
                the switch above and the table's head below end on. */
             rcColumn(.gap = 4, .pb = 8, .pl = 8, .w = "grow", .h = "grow") {
@@ -1847,7 +1863,7 @@ static inline void viz_charts(AppState *st, RC_Arena *mem, const Fit *fit, bool 
     } else {
         /* The chart ends 20 px and the list 16 px from the pane's edge, the scrollbar band
            the pane takes under a mouse while it scrolls counted in. */
-        float lane = scrolls && !fit->coarse ? 12.0f : 0.0f;
+        float lane = scrolls && !fit->finger ? 12.0f : 0.0f;
 
         rcBox(.pl = 12, .pr = 20.0f - lane, .w = "grow", .hType = RC_PX(250)) {
             trend_chart(st, fit);
@@ -1866,7 +1882,8 @@ static inline void desk_main(AppState *st, RC_Arena *mem, const Fit *fit) {
     /* min-w-0, as a flex item beside the rail: the table's columns would otherwise be this
        column's least width, widen it past the window and leave .priority nothing to hide. */
     rcColumn(.bg = s.surface, .w = "grow", .h = "grow", .className = "min-w-0") {
-        kpi_strip(st, mem, fit);
+        /* No insets here: the row that holds the rail and this column keeps them. */
+        kpi_strip(st, mem, fit, RC_LIT(RC_Insets){ 0 });
         if (rcBeginSplitPane("split", RC_SPLIT_COLUMN, &st->split, .minFraction = 0.28f,
                              .maxFraction = 0.72f)) {
             rcColumn(.w = "grow", .h = "grow") {
@@ -1880,8 +1897,8 @@ static inline void desk_main(AppState *st, RC_Arena *mem, const Fit *fit) {
     }
 }
 
-/** A narrow window: one pane at a time, each with the whole window, because this arm exists
-    since the panes stopped fitting, not because this is a phone. */
+/* A narrow window: one pane at a time, each with the whole window, because this arm exists
+   since the panes stopped fitting, not because this is a phone. */
 static inline void pane_tabs(AppState *st, const Fit *fit, int filters) {
     RC_Style s = rcGetStyle();
     /* The query bar's height, less the track's 2 px a side, so a row of the two lines up. */
@@ -1901,7 +1918,10 @@ static inline void pane_tabs(AppState *st, const Fit *fit, int filters) {
     }
 }
 
-static inline void pane_body(AppState *st, RC_Arena *mem, const Fit *fit) {
+/* The pane runs to the screen's side edges, and each band in it keeps `safe`, the insets
+   beside a phone's camera, as its own padding: a band's fill then reaches the edge and its
+   content stays clear, as the titlebar and the query bar above do. */
+static inline void pane_body(AppState *st, RC_Arena *mem, const Fit *fit, RC_Insets safe) {
     RC_Style s = rcGetStyle();
 
     if (st->pane == PANE_CHARTS) {
@@ -1909,18 +1929,20 @@ static inline void pane_body(AppState *st, RC_Arena *mem, const Fit *fit) {
            covers no tile, and the top list's own bar is not under it. A finger's thumb is a
            fading overlay, and there the bands run to the edge. */
         rcColumn(.id = "pane_charts", .bg = s.surface, .scroll = "v", .w = "grow", .h = "grow") {
-            kpi_strip(st, mem, fit);
-            viz_head(st, fit);
-            viz_charts(st, mem, fit, true);
+            kpi_strip(st, mem, fit, safe);
+            rcColumn(.pl = safe.left, .pr = safe.right, .w = "grow") {
+                viz_head(st, fit);
+                viz_charts(st, mem, fit, true);
+            }
         }
         rcScrollbar("pane_charts");
     } else if (st->pane == PANE_ORDERS) {
-        rcColumn(.bg = s.surface, .w = "grow", .h = "grow") {
+        rcColumn(.bg = s.surface, .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
             table_pane(st, mem, fit->main, fit);
         }
     } else {
-        rcColumn(.id = "pane_filters", .bg = st->pal.rail, .scroll = "v", .w = "grow",
-                 .h = "grow") {
+        rcColumn(.id = "pane_filters", .bg = st->pal.rail, .pl = safe.left, .pr = safe.right,
+                 .scroll = "v", .w = "grow", .h = "grow") {
             rcRow(.gap = 8, .px = 16, .py = 12, .align = "cl", .w = "grow") {
                 rcTextL("Dates", .font = rcFontSemibold(13), .color = s.text);
                 rcBox(.w = "grow") {
@@ -1932,8 +1954,8 @@ static inline void pane_body(AppState *st, RC_Arena *mem, const Fit *fit) {
                         clear_all(st);
                 }
             }
-            rule_h(s.border);
-            facet_list(st, mem, fit->coarse);
+            hairline(s.border);
+            facet_list(st, mem, fit->finger);
         }
         rcScrollbar("pane_filters");
     }
@@ -1945,9 +1967,10 @@ static inline Fit fit_for(const AppState *st, RC_Insets safe) {
     RC_Viewport vp = rcViewport();
     float       vw = vp.width - safe.left - safe.right;
     float       vh = vp.height - safe.top - safe.bottom;
+    float       across;
     Fit         f;
 
-    f.coarse = rcPointerIsCoarse();
+    f.finger = rcPointerIsCoarse();
     f.desk   = vw >= EXP_DESK_MIN_W && vh >= EXP_DESK_MIN_H;
     f.rail   = f.desk ? (vw >= EXP_RAIL_ROOMY_W ? EXP_RAIL_W : EXP_RAIL_NARROW) : 0.0f;
     f.main   = vw - f.rail;
@@ -1960,15 +1983,21 @@ static inline Fit fit_for(const AppState *st, RC_Insets safe) {
         f.main -= EXP_DRAWER_W;
     f.kpiRow = f.main >= EXP_KPI_ROW_W;
     f.low    = vh < EXP_LOW_H;
-    f.tile   = f.kpiRow ? f.main / (float)M_COUNT : f.main / 2.0f;
+    across   = f.kpiRow ? (float)M_COUNT : 2.0f;
+    f.tile   = f.main / across;
+    /* Off the desk the strip runs to the screen's edges, the side insets included, and its
+       end tiles hold those insets in their padding (kpi_tile): the tile with the least room
+       sizes the figure for them all, so a strip is one size. */
+    if (!f.desk)
+        f.tile = vp.width / across - (safe.left > safe.right ? safe.left : safe.right);
     f.sideBySide = f.main >= EXP_CHARTS_SIDE;
     f.tabsInline = vw >= EXP_TABS_INLINE;
-    f.rowH       = f.coarse ? (float)ROW_H_TOUCH : (float)ROW_H;
-    f.queryH     = f.coarse ? (float)QUERY_H_TOUCH : (float)QUERY_H;
+    f.rowH       = f.finger ? (float)ROW_H_TOUCH : (float)ROW_H;
+    f.queryH     = f.finger ? (float)QUERY_H_TOUCH : (float)QUERY_H;
     return f;
 }
 
-/** The chips' count, for the Filters tab's label. */
+/* The chips' count, for the Filters tab's label. */
 static inline int filters_in_use(const AppState *st) {
     const Filters *f = &st->filter;
     int d, n = st->range < 0 ? 1 : 0;
@@ -1999,18 +2028,18 @@ static inline void toast_view(AppState *st) {
     }
 }
 
-/** Step the selection through the rows, wherever the current sort put them. Only with an
-    order open or the pointer on the table: keys reach the app whatever else is up, and
-    with a dropdown open a Down must not open an order behind it. */
+/* Step the selection through the rows, wherever the current sort put them. Only with an
+   order open or the pointer on the table: keys reach the app whatever else is up, and
+   with a dropdown open a Down must not open an order behind it. */
 static inline void arrow_keys(AppState *st) {
     const View *v = &st->view;
-    int step_by = rcKeyPressed(RC_KEY_DOWN) ? 1 : rcKeyPressed(RC_KEY_UP) ? -1 : 0;
+    int stepBy = rcKeyPressed(RC_KEY_DOWN) ? 1 : rcKeyPressed(RC_KEY_UP) ? -1 : 0;
     int rank;
 
-    if (!step_by || !v->count || rcIsFocused("q") ||
+    if (!stepBy || !v->count || rcIsFocused("q") ||
         (st->selected < 0 && !rcIsHovered("orders")))
         return;
-    rank = st->selected >= 0 ? selected_rank(v, st->selected) + step_by : 0;
+    rank = st->selected >= 0 ? selected_rank(v, st->selected) + stepBy : 0;
     if (rank >= 0 && rank < v->count) {
         st->selected = v->sel[rank];
         st->reveal   = true;
@@ -2065,8 +2094,10 @@ static inline void layout(RC_App *app, void *userData) {
         Fit       fit  = fit_for(st, safe);
 
         poll_save(st);
-        rcColumn(.id = "root", .bg = s.background, .w = "grow", .h = "grow") {
-            top_band(st, &fit, safe, rcViewport().width - safe.left - safe.right);
+        /* The root says select-none once; the rows and the order's facts say select-text. */
+        rcColumn(.id = "root", .bg = s.background, .w = "grow", .h = "grow",
+                 .className = "select-none") {
+            titlebar(st, &fit, safe, rcViewport().width - safe.left - safe.right);
             if (fit.desk) {
                 query_band(st, mem, &fit, safe, 10);
                 rcRow(.id = "body", .pl = safe.left, .pr = safe.right,
@@ -2103,13 +2134,13 @@ static inline void layout(RC_App *app, void *userData) {
                         pane_tabs(st, &fit, filters_in_use(st));
                     }
                 }
-                /* The pane's own color fills these margins, so under the home indicator
-                   and beside a cutout it reaches the screen edge, as the bands above do. */
+                /* The pane's own color fills the bottom margin, so under the home indicator
+                   it reaches the screen edge. The side margins are the bands' own, inside
+                   the pane (pane_body). */
                 rcColumn(.bg = st->pane == PANE_FILTERS ? st->pal.rail : s.surface,
-                         .pb = safe.bottom, .pl = safe.left, .pr = safe.right,
-                         .border = { .color = s.border }, .w = "grow", .h = "grow",
-                         .className = "border-t") {
-                    pane_body(st, mem, &fit);
+                         .pb = safe.bottom, .border = { .color = s.border }, .w = "grow",
+                         .h = "grow", .className = "border-t") {
+                    pane_body(st, mem, &fit, safe);
                 }
             }
             toast_view(st);

@@ -70,8 +70,8 @@ static int today_from_clock() {
 
 /* True while a keystroke belongs to a text field rather than to the board. */
 static bool typing() {
-    static const char *const FIELDS[] = { "filter-query", "composer", "new-list", "rename",
-                                          "new-board" };
+    static const char *const FIELDS[] = { "filter_query", "composer", "new_list", "rename",
+                                          "new_board" };
     if (rcIsModalOpen())
         return true;
     for (const char *id : FIELDS)
@@ -108,7 +108,7 @@ static void shortcuts(AppState &st, RC_App *app) {
         st.helpOpen = true;
     } else if (board_key_up(st, RC_KEY_F) || board_key_up(st, RC_KEY_SLASH)) {
         st.filtersOpen = true;
-        rcSetFocus("filter-query");
+        rcSetFocus("filter_query");
     } else if (board_key_up(st, RC_KEY_N)) {
         if (!b.lists.empty())
             open_composer(st, find_list(b, st.hoveredList) ? st.hoveredList : b.lists.front().id);
@@ -167,8 +167,11 @@ static void layout(RC_App *app, void *userData) {
     st.hoveredList = 0;
 
     const Board &b = st.board();
+    /* A board's labels are not text to select: select-none on the root covers every run
+       inside, the dialogs' too, as CSS's user-select reaches a subtree, and select-text gives
+       back what a person copies. */
     rcColumn(.id = "root", .w = "grow", .h = "grow",
-             .gradient = { .from = b.from, .to = b.to, .dir = "d" }) {
+             .gradient = { .from = b.from, .to = b.to, .dir = "d" }, .className = "select-none") {
         top_bar(st, app, view);
         filter_bar(st, app, view);
         board_area(st, app, view);
@@ -212,19 +215,20 @@ int main() {
         shift_days(b, state.today - SAMPLE_DAY);
 
     rcSetStyle(app_style());
-    define_classes();
+    app_classes();
 
     /* Font slot 0 is the size every library control and tooltip draws its text at. */
-    static const float BODY[] = { 14.0f };
+    static const float sizes[] = { 14.0f };
 
     /* Brace form, fields in declaration order (rule 1). The callback is a capture-less
-       lambda and userData brings the AppState back (rule 3). */
+       lambda and userData brings the AppState back (rule 3). The window clears to where the
+       first board's gradient starts, the color behind its first frame. */
     RC_AppOptions opts{
         .width             = 1280,
         .height            = 820,
         .title             = "Laneway - kanban boards",
-        .clearColor        = rcHex(0x0B4FA8),
-        .fontSizes         = BODY,
+        .clearColor        = state.boards.front().from,
+        .fontSizes         = sizes,
         .fontCount         = 1,
         .scratchArenaBytes = 256 * 1024,
         .layoutCallback    = [](RC_App *app, void *userData) { layout(app, userData); },

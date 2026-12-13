@@ -1,9 +1,10 @@
 /*  main.c - RayClay widgets gallery
 
     Every widget RayClay ships, live, in one file meant to be copied from. STORIES is the whole
-    catalog: a row gives a widget's page, name, a line of code and the function that draws it,
-    and the rail, the search and the grid all read that table. To see how a widget is spelled,
-    find its story_ function; nothing stands between you and the calls.
+    catalog: a row gives a widget's page, name, the call its card makes (the strip under the card
+    copies it) and the function that draws it, and the rail, the search and the grid all read
+    that table. To see how a widget is spelled, find its story_ function; nothing stands between
+    you and the calls but fmt(), which is rcFormat into the app's arena.
 
     The Appearance panel rewrites RC_Style on the spot: a theme is plain data, and the widgets
     here take their colors and corners from it, save where a class names its own. A class
@@ -11,7 +12,8 @@
     control's mark in accent-<color>; one that names the theme's roles (bg-surface-alt,
     hover:bg-border) follows the theme too.
 
-    Build target: rayclay_ex06_widgets_gallery.  */
+    Build target: rayclay_ex06_widgets_gallery
+*/
 
 #include "rayclay.h"
 
@@ -47,7 +49,7 @@
 #endif
 
 enum { P_CONTROLS, P_OVERLAYS, P_DATA, P_LAYOUT, P_STYLE, PAGE_COUNT };
-enum { RAIL_W = 232, BAND_H = 52, GAP = 16, ZOOM_N = 96 };
+enum { RAIL_W = 232, BAR_H = 52, GAP = 16, ZOOM_N = 96 };
 
 /* One app, one state: the stories below read and write it directly. */
 static struct {
@@ -65,7 +67,7 @@ static struct {
     float radius, volume, quality, split, lo, hi, brushA, zoomY[ZOOM_N];
     RC_Image logo;
 } st = { .alerts = true, .wifi = true, .jump = -1, .current = -1, .copied = -1,
-         .plan = 1, .region = -1, .rowPick = -1, .listPick = -1, .sent = 42,
+         .plan = 1, .region = -1, .rowPick = -1, .listPick = -1, .sent = 42, .name = "Ada Park",
          .notes = "The editor works over your buffer: a plain char array.\n\n"
                   "Drag to select, double-click a word; select all, copy and paste work.",
          .upName = "report-q3.pdf", .picked = "Nothing chosen yet", .pressed = "nothing yet",
@@ -79,7 +81,7 @@ static RC_Color accentInk;  /* the accent as text, lines and outlines draw it, s
    or more on the primary and on the hover, so the hover is the darker step (teal and orange
    start one step darker still). Those read dim on a dark surface, so there the ink is light. */
 static const uint32_t ACCENTS[5][3] = {
-    { 0x7c3aed, 0x6d28d9, 0xa78bfa }, { 0x2563eb, 0x1d4ed8, 0x60a5fa },
+    { 0x4f56b0, 0x454c9e, 0x8b93e8 }, { 0x2563eb, 0x1d4ed8, 0x60a5fa },
     { 0x0f766e, 0x115e59, 0x2dd4bf }, { 0xdb2777, 0xbe185d, 0xf472b6 },
     { 0xc2410c, 0x9a3412, 0xfb923c } };
 
@@ -117,23 +119,12 @@ static void note(const char *t) { rcTextC(t, .color = s->textMuted, .size = 12, 
 /* A label and a value on one line; the values of a stack of these read as a column. A label may
    be a file's name, one long word with no space to wrap at: "a" lets the row squeeze it and
    break it anywhere, so the value keeps its place at the end of the line. */
-static void readout(const char *label, const char *value) {
+static void fact(const char *label, const char *value) {
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
         rcTextC(label, .color = s->textMuted, .size = 13, .wordBreak = "a");
         rcSpacer() {}
         rcTextC(value, .color = s->text, .size = 13);
     }
-}
-
-static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c; }
-
-static bool contains(const char *text, const char *query) {
-    for (; *text; text++) {
-        int i = 0;
-        while (query[i] && lower(text[i]) == lower(query[i])) i++;
-        if (!query[i]) return true;
-    }
-    return !query[0];
 }
 
 /* The system's file dialogs, asked from the click's own frame as the web requires. One is open at a
@@ -148,8 +139,6 @@ static void ask(int who) {
             : rcFileDialogOpen(who == 1 ? RC_FILE_DIALOG_FILES
                                : who == 2 ? RC_FILE_DIALOG_FOLDER : RC_FILE_DIALOG_FILE, NULL);
 }
-
-static void upload(void) { ask(-1); }
 
 static const char *base_name(const char *path) {
     const char *name = path;
@@ -186,56 +175,59 @@ static void collect(void) {
 
 /* A button's .className is its look, read in each of its states. Merge is a primary button
    whose one string recolors it: fill, corners and a shade for hover and press. Upload and the
-   bell write "soft", a look the gallery names once at start-up (update()), as an app names a
+   bell write "soft", a look the gallery names once at start-up (main()), as an app names a
    look it repeats; a default button draws a hairline, and border-transparent hides it and keeps
-   its room, so the rows line up. The bell's px-2 makes its icon-only box square. */
+   its room, so the rows line up. The bell's px-2 makes its icon-only box square under a mouse;
+   a finger's 44 px row gets a 44 px width to match (pointer-coarse:min-w-11). */
 static void story_button(void) {
     rcRow(.gap = 8, .align = "cl", .className = "flex-wrap") {
-        if (rcButton("b1", "Save", .variant = RC_BTN_PRIMARY)) st.pressed = "Save";
-        if (rcButton("b2", "Edit")) st.pressed = "Edit";
-        if (rcButton("b3", "Delete", .variant = RC_BTN_DANGER)) st.pressed = "Delete";
+        if (rcButton("save", "Save", .variant = RC_BTN_PRIMARY)) st.pressed = "Save";
+        if (rcButton("edit", "Edit")) st.pressed = "Edit";
+        if (rcButton("delete", "Delete", .variant = RC_BTN_DANGER)) st.pressed = "Delete";
     }
     rcRow(.gap = 8, .align = "cl", .className = "flex-wrap") {
-        if (rcButton("b5", "Upload", .disabled = st.noDialog, .className = "soft",
+        if (rcButton("upload", "Upload", .disabled = st.noDialog, .className = "soft",
                      .leadingIcon = rcIconUpload))
-            upload();
-        if (rcButton("b6", "", .className = "soft px-2", .leadingIcon = rcIconBell))
+            ask(-1);
+        if (rcButton("bell", "", .className = "soft px-2 pointer-coarse:min-w-11",
+                     .leadingIcon = rcIconBell))
             st.pressed = "Bell";
-        if (rcButton("b8", "Merge", .className = "rounded-full bg-emerald-700 "
+        if (rcButton("merge", "Merge", .className = "rounded-full bg-emerald-700 "
                      "hover:bg-emerald-600 active:bg-emerald-800", .variant = RC_BTN_PRIMARY))
             st.pressed = "Merge";
     }
     rcRow(.gap = 8, .align = "cl", .className = "flex-wrap") {
-        if (rcButton("b4", "Cancel", .variant = RC_BTN_GHOST)) st.pressed = "Cancel";
-        rcButton("b7", "Disabled", .disabled = true, .variant = RC_BTN_PRIMARY);
+        if (rcButton("cancel", "Cancel", .variant = RC_BTN_GHOST)) st.pressed = "Cancel";
+        rcButton("disabled", "Disabled", .disabled = true, .variant = RC_BTN_PRIMARY);
     }
     note(fmt("Last pressed: %s", st.pressed));
 }
 
 static void story_field(void) {
-    bool bad = st.email[0] && !contains(st.email, "@");
+    bool bad = st.email[0] && rcStrFind(st.email, "@", false) < 0;
 
-    rcTextInput("f1", st.name, sizeof st.name, .placeholder = "Full name", .clearButton = true);
-    rcTextInput("f2", st.email, sizeof st.email, .placeholder = "Email",
+    rcTextInput("name", st.name, sizeof st.name, .placeholder = "Full name", .clearButton = true);
+    rcTextInput("email", st.email, sizeof st.email, .placeholder = "Email",
                 .inputKind = RC_INPUT_EMAIL, .clearButton = true);
-    rcTextInput("f3", st.password, sizeof st.password, .placeholder = "Password",
-                .inputKind = RC_INPUT_PASSWORD);
+    rcTextInput("password", st.password, sizeof st.password, .placeholder = "Password",
+                .inputKind = RC_INPUT_PASSWORD, .clearButton = true);
     rcTextC(bad ? "An email address needs an @" : "Tab moves between the fields.",
             .color = bad ? s->danger : s->textMuted, .size = 12);
 }
 
-static void story_area(void) { rcTextArea("n", st.notes, sizeof st.notes, .rows = 6); }
+static void story_area(void) { rcTextArea("notes", st.notes, sizeof st.notes, .rows = 6); }
 
 /* A disabled control shows a value nobody can change, so it gets its own, never a live one.
    accent-<color> in a control's class colors its mark, as CSS's accent-color does: the first
-   box's checked fill here (the tick stays white). The rest take the theme's primary, and a
+   box's checked fill here (the check mark stays white). The rest take the theme's primary, and a
    disabled control keeps its muted mark, accent or not. */
 static void story_check(void) {
     static bool managed = true;
 
-    rcCheckbox("c1", "Email me about new sign-ins", &st.alerts, .className = "accent-emerald-600");
-    rcCheckbox("c2", "Send a weekly digest", &st.digest);
-    rcCheckbox("c3", "Share usage data (managed)", &managed, .disabled = true);
+    rcCheckbox("alerts", "Email me about new sign-ins", &st.alerts,
+               .className = "accent-emerald-600");
+    rcCheckbox("digest", "Send a weekly digest", &st.digest);
+    rcCheckbox("managed", "Share usage data (managed)", &managed, .disabled = true);
 }
 
 static void story_toggle(void) {
@@ -247,23 +239,23 @@ static void story_toggle(void) {
 }
 
 static void story_radio(void) {
-    rcRadio("r1", "Starter, 3 seats", &st.plan, 0);
-    rcRadio("r2", "Team, 20 seats", &st.plan, 1);
-    rcRadio("r3", "Enterprise, ask sales", &st.plan, 2, .disabled = true);
+    rcRadio("plan_starter", "Starter, 3 seats", &st.plan, 0);
+    rcRadio("plan_team", "Team, 20 seats", &st.plan, 1);
+    rcRadio("plan_enterprise", "Enterprise, ask sales", &st.plan, 2, .disabled = true);
 }
 
 static void story_slider(void) {
-    readout("Volume", fmt("%.0f%%", st.volume));
-    rcSlider("s1", &st.volume, 0.0f, 100.0f);
-    readout("Quality, in steps of 5", fmt("%.0f", st.quality));
-    rcSlider("s2", &st.quality, 0.0f, 100.0f, .step = 5.0f);
+    fact("Volume", fmt("%.0f%%", st.volume));
+    rcSlider("volume", &st.volume, 0.0f, 100.0f);
+    fact("Quality, in steps of 5", fmt("%.0f", st.quality));
+    rcSlider("quality", &st.quality, 0.0f, 100.0f, .step = 5.0f);
 }
 
 static void story_combo(void) {
-    static const char *const R[] = { "Frankfurt", "Oregon", "Singapore", "Sao Paulo" };
+    static const char *const R[] = { "Frankfurt", "Oregon", "Singapore", "S\303\243o Paulo" };
 
-    rcCombo("co1", &st.region, R, 4, .placeholder = "Choose a region");
-    rcCombo("co2", NULL, R, 4, .disabled = true, .placeholder = "Managed by your admin");
+    rcCombo("region", &st.region, R, 4, .placeholder = "Choose a region");
+    rcCombo("region_managed", NULL, R, 4, .disabled = true, .placeholder = "Managed by your admin");
     note(st.region >= 0 ? fmt("Deploying to %s", R[st.region]) : "Nothing chosen yet");
 }
 
@@ -276,24 +268,24 @@ static void story_progress(void) {
         st.sent = st.uploading ? (int)((st.now - st.upStart) * 60.0) : 100;
         rcWindowRequestFrameAfter(st.win, 1.0 / 60.0);
     }
-    readout(st.upName, fmt("%d%%", st.sent));
-    rcProgress("p1", (float)st.sent / 100.0f);
-    if (rcButton("p2", st.uploading ? "Uploading (simulated)" : "Simulate an upload",
+    fact(st.upName, fmt("%d%%", st.sent));
+    rcProgress("upload_progress", (float)st.sent / 100.0f);
+    if (rcButton("upload_start", st.uploading ? "Uploading (simulated)" : "Simulate an upload",
                  .disabled = st.uploading || st.noDialog,
                  .className = "self-start", .leadingIcon = rcIconUpload))
-        upload();
+        ask(-1);
 }
 
 static void story_menu(void) {
     rcRow(.gap = 8, .align = "cc") {
-        if (rcBeginMenu("m1", "Sort", .caret = true)) {
+        if (rcBeginMenu("sort_menu", "Sort", .caret = true)) {
             if (rcMenuItem("Newest")) st.menuPick = "Newest";
             if (rcMenuItem("Name")) st.menuPick = "Name";
             rcEndMenu();
         }
-        if (rcBeginMenu("m2", "File", .leadingIcon = rcIconFolder)) {
+        if (rcBeginMenu("file_menu", "File", .leadingIcon = rcIconFolder)) {
             if (rcMenuItem("Upload", .disabled = st.noDialog, .leadingIcon = rcIconUpload))
-                upload();
+                ask(-1);
             rcMenuItem("Delete", .disabled = true, .className = "destructive",
                        .leadingIcon = rcIconTrash2);
             rcEndMenu();
@@ -306,8 +298,7 @@ static void story_context(void) {
     rcRow(.id = "cx", .gap = 8, .align = "cc", .h = "grow", .hMin = RC_VAL(72),
           .className = "rounded-md bg-surface-alt") {
         rcIconFileText(16.0f, s->textMuted);
-        rcTextC(rcPointerIsCoarse() ? "Long-press this file" : "Right-click this file",
-                .select = RC_SELECT_NONE);
+        rcTextC(rcPointerIsCoarse() ? "Long-press this file" : "Right-click this file");
     }
     if (rcBeginContextMenu("cx_m", "cx")) {
         if (rcMenuItem("Rename", .leadingIcon = rcIconSquarePen)) st.fileAct = "Rename";
@@ -320,15 +311,15 @@ static void story_context(void) {
 
 static void story_modal(void) {
     rcRow(.align = "cc") {
-        if (rcButton("d1", "Delete project", .variant = RC_BTN_DANGER)) st.modal = true;
+        if (rcButton("delete_project", "Delete project", .variant = RC_BTN_DANGER)) st.modal = true;
     }
     rcRow(.align = "cc") { note(st.deleted ? "Deleted." : "Esc or a click outside cancels."); }
-    if (rcBeginModal("dlg", &st.modal)) {
+    if (rcBeginModal("delete_dialog", &st.modal)) {
         rcTextL("Delete this project?", .font = rcFontSemibold(20.0f));
         rcTextL("Northwind Billing and its 12 environments go with it.", .color = s->textMuted);
         rcRow(.gap = 8, .align = "cr", .w = "grow") {
-            if (rcButton("d3", "Keep it")) st.modal = false;
-            if (rcButton("d4", "Delete", .variant = RC_BTN_DANGER)) {
+            if (rcButton("delete_keep", "Keep it")) st.modal = false;
+            if (rcButton("delete_confirm", "Delete", .variant = RC_BTN_DANGER)) {
                 st.modal = false;
                 st.deleted = true;
             }
@@ -459,16 +450,16 @@ static void chart(const char *id, RC_SeriesKind kind, const float *a, const floa
 }
 
 static void story_line(void) {
-    chart("ch1", RC_SERIES_LINE, D_P95, D_P50, "p95", "p50", " ms", NULL, HOURS);
+    chart("chart_line", RC_SERIES_LINE, D_P95, D_P50, "p95", "p50", " ms", NULL, HOURS);
 }
 static void story_areas(void) {
-    chart("ch2", RC_SERIES_AREA, D_IN, D_OUT, "Inbound", "Outbound", " MB/s", NULL, HOURS);
+    chart("chart_area", RC_SERIES_AREA, D_IN, D_OUT, "Inbound", "Outbound", " MB/s", NULL, HOURS);
 }
 static void story_bars(void) {
-    chart("ch3", RC_SERIES_BAR, D_NEW, D_LOST, "New", "Churned", " users", NULL, MONTHS);
+    chart("chart_bars", RC_SERIES_BAR, D_NEW, D_LOST, "New", "Churned", " users", NULL, MONTHS);
 }
 static void story_scatter(void) {
-    chart("ch4", RC_SERIES_SCATTER, D_EU, D_US, "EU", "US", " ms", D_RPS, NULL);
+    chart("chart_scatter", RC_SERIES_SCATTER, D_EU, D_US, "EU", "US", " ms", D_RPS, NULL);
 }
 
 static void story_spark(void) {
@@ -497,11 +488,11 @@ static void story_spark(void) {
 
 /* The zoom chart's x counts minutes from 09:00. Printed as a clock, the ticks and the
    readout's header both read "09:40", with no unit to explain. */
-static int clock(double v, char *out, int cap, void *user) {
+static int clock(double v, char *out, int cap, void *userData) {
     int m = 9 * 60 + (int)v;
     RC_String text = rcFormat(rcAppArena(st.app), "%02d:%02d", m / 60, m % 60);
 
-    (void)user;
+    (void)userData;
     rcStrCopy(out, text.chars, (size_t)cap);
     return (int)text.length;
 }
@@ -511,7 +502,7 @@ static int clock(double v, char *out, int cap, void *user) {
    page does not take it. */
 static void story_brush(void) {
     RC_Series line = { .y = st.zoomY, .count = ZOOM_N, .kind = RC_SERIES_AREA,
-                       .color = accentInk, .label = "Sample CPU" };
+                       .color = accentInk, .label = "CPU (simulated)" };
     RC_Box plot = rcChartPlotRect("zc");
     RC_Vec2 p = st.brushing || rcPointerPressed(RC_POINTER_LEFT) ? rcPointer()
                                                                  : RC_LIT(RC_Vec2){ 0 };
@@ -556,7 +547,8 @@ static void story_brush(void) {
 }
 
 /* A table never scrolls sideways. Customer keeps 160 px of text and each other column has a
-   .priority, so a narrow card hides Region first, then Status, and the tip says how many. */
+   .priority, so a narrow card hides Region first, then Status, and the tip says how many. A
+   status wears a colored dot beside its word, so the list reads at a glance. */
 static void story_table(void) {
     static const char *const ROWS[8][6] = {
         { "Northwind Traders", "$4,280", "Enterprise", "128", "Active", "Frankfurt" },
@@ -564,7 +556,7 @@ static void story_table(void) {
         { "Lumen Health", "$3,415", "Enterprise", "96", "Past due", "Singapore" },
         { "Fernway Studio", "$240", "Starter", "5", "Active", "Oregon" },
         { "Kestrel Robotics", "$2,720", "Team", "64", "Trial", "Frankfurt" },
-        { "Altamira Foods", "$1,180", "Team", "27", "Active", "Sao Paulo" },
+        { "Altamira Foods", "$1,180", "Team", "27", "Active", "S\303\243o Paulo" },
         { "Orchard Lane Press", "$96", "Starter", "3", "Canceled", "Frankfurt" },
         { "Tessera Labs", "$5,640", "Enterprise", "210", "Active", "Singapore" } };
     enum { PAD = 8 };
@@ -586,7 +578,9 @@ static void story_table(void) {
     rcBox(.w = "grow", .h = "272px") {
         if (rcBeginTable("tb_t", C, 6, .cellPadding = RC_VAL(PAD))) {
             for (int r = 0; r < 8; r++) {
-                const char *id = fmt("tr%d", r);
+                const char *id = fmt("tr%d", r), *k = ROWS[r][4];
+                const RC_Color dot = *k == 'A' ? s->success : *k == 'P' ? s->danger
+                                   : *k == 'T' ? accentInk : s->textMuted;   /* Canceled */
 
                 /* A focusable row is a Tab stop that no key clicks, so Enter is read here. The
                    scrolling body would clip a ring drawn outside it: ring-inset draws it inside. */
@@ -595,9 +589,12 @@ static void story_table(void) {
                 if (rcClicked(id) || rcKeyPressedOn(id, RC_KEY_ENTER)) st.rowPick = r;
                 for (int c = 0; c < 6; c++) {
                     if (c) rcTableNext();
-                    rcTextC(ROWS[r][c],
-                            .color = st.rowPick == r || c == 0 || rcShowsHover(id) ? s->text
-                                   : s->textMuted, .size = 13, .wrap = "n");
+                    rcRow(.gap = 6, .align = "cl") {
+                        if (c == 4) rcBox(.bg = dot, .className = "size-2 rounded-full") {}
+                        rcTextC(ROWS[r][c],
+                                .color = st.rowPick == r || c == 0 || rcShowsHover(id) ? s->text
+                                       : s->textMuted, .size = 13, .wrap = "n");
+                    }
                 }
             }
             rcEndTable();
@@ -655,23 +652,23 @@ static void story_split(void) {
 }
 
 static void story_scroll(void) {
-    RC_ScrollInfo info = rcGetScrollInfo("sl");
+    RC_ScrollInfo info = rcGetScrollInfo("log");
 
     rcBox(.w = "grow", .h = "224px") {
-        rcColumn(.id = "sl", .gap = 6, .scroll = "v", .w = "grow", .h = "grow") {
+        rcColumn(.id = "log", .gap = 6, .scroll = "v", .w = "grow", .h = "grow") {
             for (int i = 0; i < 24; i++)
                 rcTextC(fmt("12:%02d:%02d  worker-%d  job %d  done in %d ms", i * 2, i * 7 % 60,
                             i % 4, 4100 + i, 180 + i * 37 % 400), .font = st.mono, .size = 12);
         }
     }
     rcRow(.gap = 8, .align = "cl") {
-        if (rcButton("sl1", "Top")) rcScrollToTop("sl");
-        if (rcButton("sl2", "Down")) rcScrollBy("sl", 0.0f, 60.0f);
-        if (rcButton("sl3", "Bottom")) rcScrollToBottom("sl");
+        if (rcButton("log_top", "Top")) rcScrollToTop("log");
+        if (rcButton("log_down", "Down")) rcScrollBy("log", 0.0f, 60.0f);
+        if (rcButton("log_bottom", "Bottom")) rcScrollToBottom("log");
         rcSpacer() {}
         note(fmt("%.0f of %.0f px", info.offsetY, info.maxOffsetY));
     }
-    rcScrollbar("sl");   /* after the scroll calls on "sl", so its thumb reads their offset */
+    rcScrollbar("log");   /* after the scroll calls on "log", so its thumb reads their offset */
 }
 
 static void story_wrap(void) {
@@ -687,8 +684,7 @@ static void story_wrap(void) {
             rcBox(.id = id, .focusable = true, .px = 12, .py = 4, .borderRadius = "all-full",
                   .className = on ? "bg-primary hover:bg-primary-hover"
                                   : "bg-surface-alt hover:bg-border") {
-                rcTextC(T[i], .color = on ? RC_WHITE : s->text, .size = 13,
-                        .select = RC_SELECT_NONE);
+                rcTextC(T[i], .color = on ? RC_WHITE : s->text, .size = 13);
             }
         }
     }
@@ -826,10 +822,7 @@ static void story_image(void) {
 }
 
 /* A triangle wave for a sine: demo data needs no libm. */
-static int wave(int n) {
-    n &= 255;
-    return n < 128 ? n * 2 : (255 - n) * 2;
-}
+static int wave(int n) { return (n & 255) < 128 ? (n & 255) * 2 : (255 - (n & 255)) * 2; }
 
 static void story_icons(void) {
     const RC_IconCallback I[] = { rcIconBell, rcIconCode, rcIconFolder, rcIconImage, rcIconSearch,
@@ -854,62 +847,69 @@ static void story_icons(void) {
     }
 }
 
+/* Each call is its card's own, copied whole by the strip's button; a long one breaks where code
+   would, two spaces in, so a narrow card shows it as written. */
 static const struct {
     int page;
     const char *name, *call;
     void (*draw)(void);
     int span;
 } STORIES[] = {
-    { P_CONTROLS, "Button", "rcButton(id, \"OK\")", story_button, 1 },
-    { P_CONTROLS, "Text field", ".clearButton = true", story_field, 1 },
-    { P_CONTROLS, "Text area", "rcTextArea(\"n\", b, sizeof b)", story_area, 1 },
-    { P_CONTROLS, "Checkbox", "rcCheckbox(id, \"Alerts\", &on)", story_check, 1 },
-    { P_CONTROLS, "Toggle", "rcToggle(id, \"Wi-Fi\", &on)", story_toggle, 1 },
-    { P_CONTROLS, "Radio", "rcRadio(id, \"Small\", &sz, 0)", story_radio, 1 },
-    { P_CONTROLS, "Slider", "rcSlider(\"v\", &vol, 0, 100)", story_slider, 1 },
-    { P_CONTROLS, "Combo", "rcCombo(\"r\", &sel, items, n)", story_combo, 1 },
-    { P_CONTROLS, "Progress", "rcProgress(\"up\", 0.4f)", story_progress, 1 },
-    { P_OVERLAYS, "Menu", "rcBeginMenu(\"m\", \"Sort\")", story_menu, 1 },
-    { P_OVERLAYS, "Context menu", "rcBeginContextMenu(\"m\", \"cx\")", story_context, 1 },
-    { P_OVERLAYS, "Modal dialog", "rcBeginModal(\"ask\", &open)", story_modal, 1 },
+    { P_CONTROLS, "Button",
+      "rcButton(\"save\", \"Save\",\n  .variant = RC_BTN_PRIMARY)", story_button, 1 },
+    { P_CONTROLS, "Text field",
+      "rcTextInput(\"name\", st.name,\n  sizeof st.name,\n  .clearButton = true)", story_field, 1 },
+    { P_CONTROLS, "Text area", "rcTextArea(\"notes\", st.notes, sizeof st.notes)", story_area, 1 },
+    { P_CONTROLS, "Checkbox",
+      "rcCheckbox(\"digest\",\n  \"Send a weekly digest\",\n  &st.digest)", story_check, 1 },
+    { P_CONTROLS, "Toggle", "rcToggle(id, \"Wi-Fi\", &st.wifi)", story_toggle, 1 },
+    { P_CONTROLS, "Radio",
+      "rcRadio(\"plan_team\",\n  \"Team, 20 seats\", &st.plan, 1)", story_radio, 1 },
+    { P_CONTROLS, "Slider", "rcSlider(\"volume\", &st.volume,\n  0.0f, 100.0f)", story_slider, 1 },
+    { P_CONTROLS, "Combo", "rcCombo(\"region\", &st.region,\n  R, 4)", story_combo, 1 },
+    { P_CONTROLS, "Progress",
+      "rcProgress(\"upload_progress\",\n  (float)st.sent / 100.0f)", story_progress, 1 },
+    { P_OVERLAYS, "Menu", "rcBeginMenu(\"sort_menu\", \"Sort\",\n  .caret = true)", story_menu, 1 },
+    { P_OVERLAYS, "Context menu", "rcBeginContextMenu(\"cx_m\", \"cx\")", story_context, 1 },
+    { P_OVERLAYS, "Modal dialog", "rcBeginModal(\"delete_dialog\",\n  &st.modal)", story_modal, 1 },
     { P_OVERLAYS, "Tooltip", ".tooltip = \"Preferences\"", story_tooltip, 1 },
     { P_OVERLAYS, "Popover", ".floating = { .toId = \"po\" }", story_popover, 2 },
     { P_OVERLAYS, "File dialogs", "rcFileDialogOpen(RC_FILE_DIALOG_FILE, NULL)", story_files, 3 },
-    { P_DATA, "Line chart", "rcChart(\"c\", series, 2)", story_line, 1 },
+    { P_DATA, "Line chart",
+      "rcChart(id, series, 2,\n  .legend = true, .tooltip = true)", story_line, 1 },
     { P_DATA, "Area chart", ".kind = RC_SERIES_AREA", story_areas, 1 },
     { P_DATA, "Bar chart", ".kind = RC_SERIES_BAR", story_bars, 1 },
     { P_DATA, "Scatter chart", ".kind = RC_SERIES_SCATTER", story_scatter, 1 },
     { P_DATA, "Sparkline", "rcSparkline(\"s\", y, n)", story_spark, 1 },
-    { P_DATA, "Drag to zoom", "rcChartPlotRect(\"c\")", story_brush, 1 },
-    { P_DATA, "Table", "rcBeginTable(\"t\", cols, 6)", story_table, 2 },
-    { P_DATA, "Virtual list", "rcVirtualList(r, \"l\", n, 32)", story_list, 1 },
-    { P_LAYOUT, "Split pane", "rcBeginSplitPane(\"p\", axis, &f)", story_split, 2 },
+    { P_DATA, "Drag to zoom", "rcChartPlotRect(\"zc\")", story_brush, 1 },
+    { P_DATA, "Table", "rcBeginTable(\"tb_t\", C, 6, .cellPadding = RC_VAL(PAD))", story_table, 2 },
+    { P_DATA, "Virtual list", "rcVirtualList(row, \"vl\", 5000,\n  32)", story_list, 1 },
+    { P_LAYOUT, "Split pane", "rcBeginSplitPane(\"sp\", RC_SPLIT_ROW, &st.split)", story_split, 2 },
     { P_LAYOUT, "Wrapping row", ".className = \"flex-wrap\"", story_wrap, 1 },
-    { P_LAYOUT, "Scroll area", "rcScrollbar(\"list\")", story_scroll, 3 },
+    { P_LAYOUT, "Scroll area", "rcScrollbar(\"log\")", story_scroll, 3 },
     { P_STYLE, "Type", ".font = rcFontSemibold(24.0f)", story_type, 1 },
     { P_STYLE, "Color roles", "rcGetStylePtr()->primary", story_color, 1 },
     { P_STYLE, "Gradient", ".gradient = { a, b, \"h\" }", story_gradient, 1 },
     { P_STYLE, "Shadow", ".shadow = { c, 0, 8, 20, 0 }", story_shadow, 1 },
     { P_STYLE, "Border", ".className = \"border-2\"", story_border, 1 },
     { P_STYLE, "Overlay tint", ".overlay = rcWithAlpha(c, a)", story_overlay, 1 },
-    { P_STYLE, "Image", ".image = &logo", story_image, 1 },
+    { P_STYLE, "Image", ".image = &st.logo", story_image, 1 },
     { P_STYLE, "Icons", "rcIconSearch(20.0f, color)", story_icons, 2 } };
 enum { STORY_COUNT = sizeof STORIES / sizeof STORIES[0] };
 
 static const struct { const char *name, *lede; RC_IconCallback icon; } PAGES[PAGE_COUNT] = {
-    { "Controls", "Buttons, fields and pickers, each bound to a value you own.", rcIconCirclePlay },
+    { "Controls", "Buttons, fields and pickers, bound to values you own.", rcIconCirclePlay },
     { "Overlays", "Menus, dialogs and whatever else floats above the page.", rcIconPanelRight },
     { "Data", "Charts, tables and long lists, with readouts in real units.", rcIconChartColumn },
     { "Layout", "Panes, scrolling and wrapping: the boxes the rest sits in.", rcIconPanelLeft },
     { "Style", "Type, color and imagery, drawn from plain values.", rcIconImage } };
 
-static const char *const CORNERS[5] = { "rounded-none", "rounded-sm", "rounded-lg", "rounded-xl",
-                                        "rounded-2xl" };
-
-/* With a query the grid shows every match; without one, the open page. */
+/* With a query the grid shows every match, by name or call, A-Z in either case; without one,
+   the open page. */
 static bool listed(int i) {
     if (!st.query[0]) return STORIES[i].page == st.page;
-    return contains(STORIES[i].name, st.query) || contains(STORIES[i].call, st.query);
+    return rcStrFind(STORIES[i].name, st.query, true) >= 0
+        || rcStrFind(STORIES[i].call, st.query, true) >= 0;
 }
 
 /* A rail row is a box read with rcClicked, and a Tab stop (.focusable): Enter or Space on it
@@ -920,8 +920,7 @@ static void rail_row(const char *id, const char *label, RC_IconCallback icon, in
           .className = on ? "rounded-md bg-primary/25" : "rounded-md hover:bg-surface-alt") {
         if (icon) icon(16.0f, on ? accentInk : s->textMuted);
         rcTextC(label, .font = on ? rcFontSemibold(14.0f) : (uint16_t)0,
-                .color = on || icon ? s->text : s->textMuted, .size = (uint16_t)(icon ? 14 : 13),
-                .select = RC_SELECT_NONE);
+                .color = on || icon ? s->text : s->textMuted, .size = (uint16_t)(icon ? 14 : 13));
         if (icon) {
             rcSpacer() {}
             note(fmt("%d", count));
@@ -988,17 +987,28 @@ static void rail(bool compact) {
                                                       : "rounded-full border-2 border-chrome") {}
                 }
             }
-            readout("Corners", fmt("%.0f px", st.radius));
+            fact("Corners", fmt("%.0f px", st.radius));
             rcSlider("rad", &st.radius, 0.0f, 16.0f, .step = 4.0f);
         }
     }
 }
 
-/* The band is the titlebar too: it drags the window, except inside .noDrag boxes. */
-static void band(bool compact) {
-    rcRow(.id = RC_ID_WINDOW_DRAG, .gap = 12, .align = "cl", .w = "grow", .hType = RC_PX(BAND_H),
+/* The title bar is the app's own: it drags the window, except inside .noDrag boxes. It paints
+   under a phone's status bar and out to the screen's sides: its surface spans the window and
+   its content is padded in by the safe insets. One more px above the content balances the 1 px
+   rule under it, so the controls center on the bar's own middle and an even-height one lands on
+   whole pixels. Compact, the drawer button stands at the bar's edge, its own padding the inset,
+   as the theme button does at the other end on a phone, which draws no window controls; wide,
+   the logo keeps 16 px. The two words of the name are two sizes, so they sit on one baseline
+   (items-baseline), where centering would set them 1 px apart. */
+static void titlebar(bool compact) {
+    RC_Insets safe = rcGetSafeAreaInsets();   /* window px: the unzoomed bar's unit */
+
+    rcRow(.id = RC_ID_WINDOW_DRAG, .gap = 12, .pt = safe.top + 1.0f, .pl = safe.left,
+          .pr = safe.right, .align = "cl", .w = "grow", .hType = RC_PX(BAR_H + safe.top),
           .className = "bg-chrome border-b border-border") {
-        rcRow(.gap = 10, .pl = 16, .align = "cl", .wType = compact ? RC_FIT : RC_PX(RAIL_W - 12)) {
+        rcRow(.gap = 10, .pl = compact ? 0.0f : 16.0f, .align = "cl",
+              .wType = compact ? RC_FIT : RC_PX(RAIL_W - 12)) {
             if (compact) {
                 rcBox(.noDrag = true, .tooltip = st.drawer ? "Hide the pages" : "Show the pages") {
                     if (rcButton("tb_sidebar", "", .variant = RC_BTN_GHOST,
@@ -1007,8 +1017,10 @@ static void band(bool compact) {
                 }
             } else {
                 rcIconRayClayLogo(24.0f);
-                rcTextL("RayClay", .font = rcFontSemibold(16.0f), .select = RC_SELECT_NONE);
-                rcTextL("Widgets", .color = s->textMuted, .size = 13, .select = RC_SELECT_NONE);
+                rcRow(.gap = 10, .className = "items-baseline") {
+                    rcTextL("RayClay", .font = rcFontSemibold(16.0f));
+                    rcTextL("Widgets", .color = s->textMuted, .size = 13);
+                }
             }
         }
         rcRow(.align = "cl", .w = "grow") {
@@ -1018,7 +1030,8 @@ static void band(bool compact) {
                             .leadingIcon = rcIconSearch, .clearButton = true);
             }
         }
-        rcBox(.noDrag = true, .tooltip = st.dark ? "Light theme" : "Dark theme") {
+        rcBox(.noDrag = true,
+              .tooltip = st.dark ? "Switch to the light theme" : "Switch to the dark theme") {
             if (rcButton("tb_theme", "", .variant = RC_BTN_GHOST,
                          .leadingIcon = st.dark ? rcIconSun : rcIconMoon)) {
                 st.dark = !st.dark;
@@ -1030,7 +1043,8 @@ static void band(bool compact) {
 }
 
 /* The story the rail marks keeps its outline until another page or story is picked, as a
-   page keeps its :target. */
+   page keeps its :target. A card is a box, so it names its own corners: the Appearance
+   panel's radius as a class, rounded-[8px] at 8. */
 static void card(int i, RC_Size width) {
     bool copied = st.copied == i && st.now < st.copiedUntil;
     RC_Color line = rcWithAlpha(s->border, 0.6f);
@@ -1040,21 +1054,21 @@ static void card(int i, RC_Size width) {
     if (copied) rcWindowRequestFrameAfter(st.win, st.copiedUntil - st.now);
     rcColumn(.id = fmt("card%d", i), .bg = s->surface, .overflow = "clip",
              .border = { .color = st.current == i ? accentInk : line, .width = 1 },
-             .h = "grow", .wType = width, .className = CORNERS[(int)st.radius / 4]) {
+             .h = "grow", .wType = width, .className = fmt("rounded-[%.0fpx]", st.radius)) {
         rcBox(.pt = 12, .px = 16) { rcTextC(STORIES[i].name, .font = rcFontSemibold(14.0f)); }
         rcColumn(.gap = 12, .p = 16, .w = "grow", .h = "grow", .className = "items-stretch") {
             STORIES[i].draw();
         }
         rcRow(.gap = 8, .pl = 16, .pr = 4, .align = "cl", .w = "grow", .hMin = RC_VAL(36.0f),
-              .className = "bg-zinc-950 py-2") {
+              .className = "bg-surface-alt border-t border-border py-2 select-text") {
             rcBox(.overflow = "hidden", .w = "grow") {
-                rcTextC(STORIES[i].call, .font = st.mono, .color = RC_ZINC_300, .size = 12,
+                rcTextC(STORIES[i].call, .font = st.mono, .color = s->text, .size = 12,
                         .wordBreak = "w");
             }
             /* py-1.5 makes it 28 px under a mouse and leaves the 44 px a finger's row takes;
                min-h-0 would hold it at 28 px on a phone too. */
-            if (rcButton(fmt("copy%d", i), "", .className = "py-1.5 text-zinc-300 "
-                         "hover:bg-zinc-800 active:bg-zinc-700", .variant = RC_BTN_GHOST,
+            if (rcButton(fmt("copy%d", i), "", .className = "py-1.5 hover:bg-border",
+                         .variant = RC_BTN_GHOST,
                          .leadingIcon = copied ? rcIconCheck : rcIconCopy)) {
                 rcClipboardSet(STORIES[i].call);
                 st.copied = i;
@@ -1099,9 +1113,9 @@ static void grid(float inner, int cols) {
 }
 
 static void page(bool compact) {
-    RC_Viewport v = rcViewport();
+    RC_Viewport vp = rcViewport();
     float pad = compact ? 16.0f : 24.0f;
-    float inner = v.width - v.safe.left - v.safe.right - (compact ? 0.0f : (float)RAIL_W) -
+    float inner = vp.width - vp.safe.left - vp.safe.right - (compact ? 0.0f : (float)RAIL_W) -
                   2.0f * pad;
 
     /* The jump lands after this frame's layout, on the cards it declares, so a card on another
@@ -1111,7 +1125,7 @@ static void page(bool compact) {
         st.jump = -1;
     }
     rcBox(.w = "grow", .h = "grow") {
-        rcColumn(.id = "page", .gap = GAP, .p = pad, .pb = pad + v.safe.bottom, .scroll = "v",
+        rcColumn(.id = "page", .gap = GAP, .p = pad, .pb = pad + vp.safe.bottom, .scroll = "v",
                  .w = "grow", .h = "grow") {
             rcColumn(.gap = 4, .pb = 8) {
                 rcTextC(st.query[0] ? "Search results" : PAGES[st.page].name,
@@ -1133,14 +1147,6 @@ static void update(RC_App *app, void *userData) {
         st.win = rcAppMainWindow(app);
         st.mono = rcLoadFont(RC_DEMO_MONO, 12.0f);
         st.logo = rcLoadImage(RC_DEMO_LOGO);
-        /* A look more than one control wears gets a name, once (story_button, the menus). Its
-           roles follow the theme, as a class's do. A class color stands on a disabled control,
-           so each names its disabled: look: a disabled Upload drops its tint, a Delete reads
-           muted. */
-        rcDefineClass("soft", "border-transparent bg-primary/15 hover:bg-primary/25 "
-                              "active:bg-primary/35 disabled:bg-transparent");
-        rcDefineClass("destructive", "text-danger hover:bg-danger/10 "   /* rcMenuItem's recipe */
-                                     "disabled:text-muted-foreground");
         for (int i = 0; i < ZOOM_N; i++)
             st.zoomY[i] = (float)(24 + wave(i * 9) / 6 + wave(i * 37) / 14);
     }
@@ -1157,19 +1163,21 @@ static void update(RC_App *app, void *userData) {
 }
 
 static void layout(RC_App *app, void *userData) {
-    RC_Viewport v = rcViewport();
-    bool compact = v.width < 760.0f || v.height < 440.0f;   /* a phone either way up */
+    RC_Viewport vp = rcViewport();
+    bool compact = vp.width < 760.0f || vp.height < 440.0f;   /* a phone either way up */
 
     (void)userData;
-    /* No bottom inset here: the page and the rail run to the screen's foot, under a phone's home
-       indicator, and each pads its own end clear of it. */
-    rcColumn(.bg = s->background, .pt = v.safe.top,
-             .pl = v.safe.left, .pr = v.safe.right, .w = "grow", .h = "grow") {
-        /* Unzoomed, the band keeps the on-screen height the OS drag strip was given. */
-        rcUnzoomed() { band(compact); }
+    /* The root spends no inset: the title bar pads its own content clear of the status bar and the
+       sides, the row under it spends the side insets, and the page and the rail run to the
+       screen's foot, under a phone's home indicator, each padding its own end clear of it. An
+       app's labels are pressed, not read: select-none here reaches every run, and the code a card
+       shows says select-text to give its own back. */
+    rcColumn(.bg = s->background, .w = "grow", .h = "grow", .className = "select-none") {
+        /* Unzoomed, the title bar keeps the on-screen height the OS drag strip was given. */
+        rcUnzoomed() { titlebar(compact); }
         /* A tap in the drawer closes it from inside rail_nav: read once, the frame draws the
            drawer or the page, never both side by side, and the page comes on the next. */
-        rcRow(.w = "grow", .h = "grow") {
+        rcRow(.pl = vp.safe.left, .pr = vp.safe.right, .w = "grow", .h = "grow") {
             bool drawer = st.drawer;
 
             if (!compact || drawer) rail(compact);
@@ -1181,11 +1189,22 @@ static void layout(RC_App *app, void *userData) {
 
 int main(void) {
     static const float sizes[] = { 14.0f };   /* slot 0: what every widget draws its label at */
+
+    /* A look more than one control wears gets a name, once (story_button, the menus). Its roles
+       follow the theme, as a class's do. A class color stands on a disabled control, so each
+       names its disabled: look: a disabled Upload drops its tint, a Delete reads muted.
+       "destructive" is rcMenuItem's own recipe for such a row. */
+    rcDefineClass("soft", "border-transparent bg-primary/15 hover:bg-primary/25 "
+                          "active:bg-primary/35 disabled:bg-transparent");
+    rcDefineClass("destructive", "text-danger hover:bg-danger/10 disabled:text-muted-foreground");
+
     RC_AppOptions opts = {
         .width = 1280, .height = 820, .title = "RayClay Widgets", .fontSizes = sizes,
         .fontCount = 1, .scratchArenaBytes = 256 * 1024, .startLayoutElements = 4096,
         .frame = RC_WINDOW_FRAME_NONE, .updateCallback = update,
-        .layoutCallback = layout, .titlebar = { .height = BAND_H }, };
+        /* The narrowest window the title bar holds whole: its two buttons, the field at its
+           smallest and the window controls. */
+        .layoutCallback = layout, .titlebar = { .height = BAR_H }, .minWidth = 360, };
 
     return rcRunApp(&opts);
 }

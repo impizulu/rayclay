@@ -14,7 +14,7 @@
 #include "platformer_backend.h"   /* PlWorld, embedded by value in AppState    */
 
 /* Bump ONLY when the scripted path's rendered output changes. */
-#define PLATFORMER_BENCH_VERSION 12
+#define PLATFORMER_BENCH_VERSION 13
 
 /* The titlebar's height. main.c pins the window's drag strip to it and the layout
    measures the play area against it, so the two must be one number. */

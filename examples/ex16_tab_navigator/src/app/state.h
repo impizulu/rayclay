@@ -147,12 +147,8 @@ static const char *const TAB_TITLE[TAB_COUNT] = { "Home", "Explore", "Activity",
 static const char *const TAB_ID[TAB_COUNT]    = { "tab_home", "tab_search", "tab_alerts",
     "tab_profile" };
 
-static int text_length(const char *text) {
-    int n = 0;
-
-    while (text[n])
-        n++;
-    return n;
+static int text_len(const char *text) {
+    return (int)rcStringFromCStr(text).length;
 }
 
 static const char *person_name(const AppState *st, PersonId who) {
@@ -286,22 +282,8 @@ static void mark_all_read(AppState *st) {
         st->activity[i].unread = false;
 }
 
-/* The Explore search: a scan on a change, never on a frame. */
-static char lower(char c) {
-    return (char)(c >= 'A' && c <= 'Z' ? c + 32 : c);
-}
-
-static bool contains(const char *hay, const char *needle) {
-    int i, j;
-
-    for (i = 0; hay[i]; i++) {
-        for (j = 0; needle[j] && hay[i + j] && lower(hay[i + j]) == lower(needle[j]); j++) {}
-        if (!needle[j])
-            return true;
-    }
-    return false;
-}
-
+/* The Explore search: a scan on a change, never on a frame. rcStrFind folds A-Z, as a search box
+   folds case. */
 static void rebuild_search(AppState *st) {
     int i;
 
@@ -309,12 +291,13 @@ static void rebuild_search(AppState *st) {
     if (!st->query[0])
         return;
     for (i = 1; i < PERSON_COUNT; i++)
-        if (contains(PERSON[i].name, st->query) || contains(PERSON[i].handle, st->query))
+        if (rcStrFind(PERSON[i].name, st->query, true) >= 0 ||
+            rcStrFind(PERSON[i].handle, st->query, true) >= 0)
             st->personHit[st->personHitCount++] = i;
     for (i = 0; i < st->postCount; i++) {
         const int idx = st->byTime[i];
 
-        if (post_shows(st, idx) && contains(st->post[idx].text, st->query))
+        if (post_shows(st, idx) && rcStrFind(st->post[idx].text, st->query, true) >= 0)
             st->postHit[st->postHitCount++] = idx;
     }
 }

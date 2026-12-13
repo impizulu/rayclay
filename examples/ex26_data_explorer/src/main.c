@@ -28,11 +28,10 @@ int main(void) {
     static AppState state;
     /* Slot 0 is what the library's own widgets draw with, so it sets the app's body
        size. Every other size is written where it is used. */
-    static float bodySize = 14.0f;
-    RC_Style style = app_style();
+    static const float sizes[] = { 14.0f };
     int d, i;
 
-    rcSetStyle(style);
+    rcSetStyle(app_style());
     state.pal = app_palette();
     app_classes();
 
@@ -56,8 +55,8 @@ int main(void) {
         .width  = 1280,
         .height = 820,
         .title  = "Ridgeline Orders",
-        .clearColor = style.background,
-        .fontSizes = &bodySize,
+        .clearColor = rcGetStyle().background,
+        .fontSizes = sizes,
         .fontCount = 1,
         /* Backs every rcFormat in a frame: about 20 virtualized rows of formatted cells,
            the rail's counts and the chart's ticks. */
@@ -65,7 +64,8 @@ int main(void) {
         .frame = RC_WINDOW_FRAME_NONE,
         .layoutCallback = layout,
         .userData = &state,
-        .titlebar = { .height = BAND_H }, /* the app's top band is the titlebar */
+        .titlebar = { .height = BAR_H },  /* the app's top band is the titlebar */
+        .minWidth = 372,                  /* the narrowest window that band fits */
     };
 
     return rcRunApp(&opts);

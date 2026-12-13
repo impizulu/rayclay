@@ -32,19 +32,15 @@ int main(void) {
     static AppState state;
 
     app_seed(&state);
-    /* The toast's Undo (app/screens.h): nav-press's hover and press, in the page's ground. */
-    rcDefineClass("toast-press", "hover:bg-background/5 active:bg-background/10");
-    /* A sheet's panel (app/screens.h): no hairline, a shadow cast up, and no padding at the sides,
-       so its rows run edge to edge and pad themselves. */
-    rcDefineClass("sheet", "w-full max-w-[520px] px-0 py-2 gap-0 border-0 "
-                           "shadow-[0_-4px_24px_#00000046]");
+    /* Light until the first frame, which applies the theme the setting names (app/app.h). */
+    rcSetStyle(app_style(false));
+    app_classes();
 
     RC_AppOptions opts = {
         .width = 393, .height = 852, .title = "Perch",
-        .clearColor = app_style(false).background,
+        .clearColor = rcGetStyle().background,
         .scratchArenaBytes = 128 * 1024,     /* backs every rcFormat in a frame */
         .updateCallback = update, .layoutCallback = layout, .userData = &state,
-        .renderMode = RC_RENDER_ON_DEMAND,   /* parks between taps */
         /* A phone app that is portrait-first says so. iOS narrows the Info.plist set to it; Android
            applies it when the window opens, so the APK's manifest declares the same lock
            (ORIENTATION portrait where the build adds this example). */

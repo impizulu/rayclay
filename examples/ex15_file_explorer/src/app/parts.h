@@ -1,9 +1,7 @@
 /*
     parts.h - the small shapes the screen files share
 
-    Text styles, hairlines, the toolbar's icon button, and the icon of a file. Every text
-    run in the browser is chrome, as in the Finder, so a drag on a row never selects its
-    letters and Cmd+A selects files, not words.
+    Text styles, hairlines, the toolbar's icon button, and the icon of a file.
 */
 #ifndef APP_PARTS_H
 #define APP_PARTS_H
@@ -45,21 +43,29 @@
 #include "icons/rc_icons_monitor.h"
 #include "icons/rc_icons_music.h"
 #include "icons/rc_icons_panel_left.h"
+#include "icons/rc_icons_phone.h"
 #include "icons/rc_icons_presentation.h"
 #include "icons/rc_icons_search.h"
 #include "icons/rc_icons_table_2.h"
 #include "icons/rc_icons_trash_2.h"
 #include "icons/rc_icons_x.h"
 
-/* finger() sizes the targets: a phone, or a touch screen once it has been touched. */
-static inline bool finger(void) { return rcPointerIsCoarse(); }
+/* A text button's class: compact under a mouse, HIT under a finger, which rcPointerIsCoarse()
+   says on a phone, or on a touch screen once it has been touched. An h-* is exact, so a bare
+   "h-7" would take away the 44 px the library gives a button under a coarse pointer: the
+   pointer-coarse: variant gives them back. */
+#define BUTTON_H "h-7 pointer-coarse:h-11"
 
-/* A text button's class: compact under a mouse, HIT under a finger. An h-* is exact, so a
-   bare "h-7" would take away the 44 px the library gives a button under a coarse pointer. */
-static inline const char *button_h(void) { return finger() ? "h-11" : "h-7"; }
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a phone's
+   fractional scale, where a 1 px fill is two device pixels in one place and three in another.
+   The style's border is the palette's line (theme.h). */
+static inline void hairline(void) {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
+}
 
-static inline void rule(void) { rcBox(.bg = ui.line, .w = "grow", .hType = RC_PX(1)) {} }
-static inline void vline(void) { rcBox(.bg = ui.line, .h = "grow", .wType = RC_PX(1)) {} }
+static inline void vline(void) {
+    rcBox(.h = "grow", .wType = RC_PX(1), .className = "border-l border-border") {}
+}
 
 /* What a person reads for a node: an app's bundle suffix stays out of sight, as in the Finder.
    The bytes stay the node's, so it lasts as long as the name. */
@@ -73,12 +79,12 @@ static inline RC_String shown_name(const Node *n) {
 /* One line that ends in an ellipsis where its box does: the box grows to the room left. */
 static inline void line_fill(RC_String s, int size, RC_Color color) {
     rcBox(.overflow = "hidden", .w = "grow") {
-        rcText(s, .color = color, .size = (uint16_t)size, .wrap = "e", .select = RC_SELECT_NONE);
+        rcText(s, .color = color, .size = (uint16_t)size, .wrap = "e");
     }
 }
 
 static inline void section_title(const char *s, RC_Color color) {
-    rcTextC(s, .font = rcFontSemibold(TEXT_CAPTION), .color = color, .select = RC_SELECT_NONE);
+    rcTextC(s, .font = rcFontSemibold(TEXT_CAPTION), .color = color);
 }
 
 /* rcClicked for a box drawn as a button: a Tab stop (.focusable), which Enter and Space
@@ -95,14 +101,14 @@ static inline bool box_clicked(const char *id) {
    box a button, pointer cursor included, and .disabled is the same for a box as for a
    control, so a dead Back button reads dead, takes no click, shows no hover and Tab passes
    it. It wears what the toolbar's ghost menus wear: nothing until hovered. */
-static inline bool tool_button(const char *id, RC_IconCallback icon, const char *tip, bool on,
+static inline bool icon_button(const char *id, RC_IconCallback icon, const char *tip, bool on,
                                bool disabled) {
-    float side = finger() ? (float)HIT : (float)TOOL_H;
+    float side = rcPointerIsCoarse() ? (float)HIT : (float)TOOL_H;
 
     rcBox(.id = id, .focusable = true, .align = "cc", .borderRadius = "all-md",
           .disabled = disabled, .wType = RC_PX(side), .hType = RC_PX(side), .tooltip = tip,
           .className = on ? "chosen" : "wash-blue") {
-        icon(16.0f, ui.ink);
+        icon(16.0f, pal.ink);
     }
     return box_clicked(id);
 }
@@ -147,8 +153,7 @@ static inline void app_icon(const Node *n, float size) {
         rcBox(.align = "cc", .borderRadius = "all-xl", .wType = RC_PX(size), .hType = RC_PX(size),
               .gradient = { .from = rcHex(FROM[hue]), .to = rcHex(TO[hue]), .dir = "v" }) {
             const float em = (float)(size >= 96.0f ? TEXT_INITIAL : TEXT_TITLE);
-            rcText(initial, .font = rcFontSemibold(em), .color = RC_WHITE,
-                   .select = RC_SELECT_NONE);
+            rcText(initial, .font = rcFontSemibold(em), .color = RC_WHITE);
         }
     }
 }

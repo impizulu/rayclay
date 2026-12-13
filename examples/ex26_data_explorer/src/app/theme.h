@@ -88,7 +88,7 @@ static inline void app_classes(void) {
 }
 
 enum {
-    BAND_H     = 56,    /* the top band, which is also the titlebar           */
+    BAR_H      = 56,    /* the top band, which is also the titlebar           */
     QUERY_H    = 40,    /* the query bar under a mouse, border included       */
     QUERY_H_TOUCH = 46, /* the same bar under a finger                        */
     ROW_H      = 34,    /* a table row under a mouse                          */

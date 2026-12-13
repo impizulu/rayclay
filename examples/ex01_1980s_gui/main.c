@@ -29,14 +29,10 @@
 #include "rayclay.h"
 
 #define MAC_ZOOM 2.0f    /* device pixels per Mac pixel, before the display's own scale */
-#define MENU_H   20.0f
+#define MENU_H   21.0f   /* the bar's 20 and the 1 px rule under it */
 #define TITLE_H  19.0f
-#define KEY_W    28.0f
 #define KEY_H    22.0f   /* 44 window px at MAC_ZOOM, the touch-target minimum */
 #define TILE     240     /* device px: whole checker periods for cells of 1 to 6 px */
-
-#define OUTLINE .border = { .color = RC_BLACK, .width = 1 }
-#define LABEL(text, ink) rcTextC((text), .color = (ink), .select = RC_SELECT_NONE)
 
 /* Drawn into this app's font, so they sit on the pixel grid like every letter. */
 #define CMD   "\xe2\x8c\x98"   /* the cloverleaf */
@@ -56,27 +52,27 @@ typedef enum { M_NONE, M_LOGO, M_FILE, M_EDIT, M_VIEW, M_SPECIAL, M_COUNT } Menu
 typedef enum { PIC_DISK, PIC_TRASH, PIC_FULL, PIC_MAC, PIC_CALC, PIC_NOTE, PIC_COUNT } Picture;
 typedef enum { I_NONE, I_DISK, I_TRASH, I_HEAD, I_SYSTEM, I_CALC, I_NOTE, I_COUNT } ItemId;
 
-static const struct { const char *id, *title, *close, *name; float w; } WINS[W_COUNT] = {
-    { "wDisk", "wDiskT", "wDiskX", "System Disk", 300.0f },
-    { "wCalc", "wCalcT", "wCalcX", "Calculator",  142.0f },
-    { "wNote", "wNoteT", "wNoteX", "Note Pad",    300.0f },
+static const struct { const char *id, *bar, *close, *title; float w; } WINS[W_COUNT] = {
+    { "w_disk", "w_disk_bar", "w_disk_x", "System Disk", 300.0f },
+    { "w_calc", "w_calc_bar", "w_calc_x", "Calculator",  142.0f },
+    { "w_note", "w_note_bar", "w_note_x", "Note Pad",    300.0f },
 };
 
 static const struct { const char *id, *label; float w; } MENUS[M_COUNT] = {
-    { "", "", 0.0f }, { "mLogo", MARK, 176.0f }, { "mFile", "File", 120.0f },
-    { "mEdit", "Edit", 120.0f }, { "mView", "View", 104.0f }, { "mSpecial", "Special", 148.0f },
+    { "", "", 0.0f }, { "m_logo", MARK, 176.0f }, { "m_file", "File", 120.0f },
+    { "m_edit", "Edit", 120.0f }, { "m_view", "View", 104.0f }, { "m_special", "Special", 148.0f },
 };
 
 /* The disk's three files add up to the 162K the Finder reports; the Trash holds 8K
    more. I_HEAD, which never shows selected, heads the Finder's list by Name. */
 static const struct { const char *id, *name, *size; Picture pic; WinId opens; } ITEMS[I_COUNT] = {
-    { "",        "",            "",     PIC_DISK, W_NONE  },
-    { "iDisk",   "System Disk", "",     PIC_DISK, W_DISK  },
-    { "iTrash",  "Trash",       "",     PIC_FULL, W_NONE  },
-    { "iHead",   "Name",        "Size", PIC_DISK, W_NONE  },
-    { "iSystem", "System",      "141K", PIC_MAC,  W_ABOUT },
-    { "iCalc",   "Calculator",  "6K",   PIC_CALC, W_CALC  },
-    { "iNote",   "Note Pad",    "15K",  PIC_NOTE, W_NOTE  },
+    { "",         "",            "",     PIC_DISK, W_NONE  },
+    { "i_disk",   "System Disk", "",     PIC_DISK, W_DISK  },
+    { "i_trash",  "Trash",       "",     PIC_FULL, W_NONE  },
+    { "i_head",   "Name",        "Size", PIC_DISK, W_NONE  },
+    { "i_system", "System",      "141K", PIC_MAC,  W_ABOUT },
+    { "i_calc",   "Calculator",  "6K",   PIC_CALC, W_CALC  },
+    { "i_note",   "Note Pad",    "15K",  PIC_NOTE, W_NOTE  },
 };
 
 /* The keys, row by row, each with its keypad key; a digit also takes its top-row
@@ -108,7 +104,7 @@ typedef struct {
     float    x[W_COUNT], y[W_COUNT];
     bool     open[W_COUNT];
     WinId    z[W_COUNT];      /* back to front */
-    bool     placed, roomy, about, byName, trashFull, fresh, menuWasOpen;
+    bool     placed, roomy, narrow, about, byName, trashFull, fresh, menuWasOpen;
     MenuId   menu;
     /* selected and pressed (this frame's) are ItemIds; drag is the WinId + 1 under
        the title bar's outline, 0 for none */
@@ -179,7 +175,7 @@ static void calc_clear(AppState *st) {
 /* An operator folds the pending one, then arms the next; '=' arms none. The fold
    runs only when a number was typed, so changing your mind about an operator is
    safe. Adding 0.0 turns the -0.0 of "-3 x 0" into the 0 a person expects. */
-static void calc_op(RC_Arena *arena, AppState *st, char op) {
+static void calc_op(RC_Arena *mem, AppState *st, char op) {
     if (!st->fresh) {
         double cur = st->div > 0.0 ? st->cur / st->div : st->cur;
         if (st->op == '/' && cur == 0.0) {
@@ -189,7 +185,7 @@ static void calc_op(RC_Arena *arena, AppState *st, char op) {
         }
         st->acc = st->op == '+' ? st->acc + cur : st->op == '-' ? st->acc - cur
                 : st->op == 'x' ? st->acc * cur : st->op == '/' ? st->acc / cur : cur;
-        rcStrCopy(st->entry, rcFormat(arena, "%.10g", st->acc + 0.0).chars, sizeof st->entry);
+        rcStrCopy(st->entry, rcFormat(mem, "%.10g", st->acc + 0.0).chars, sizeof st->entry);
     }
     st->op    = op;
     st->fresh = true;
@@ -198,7 +194,7 @@ static void calc_op(RC_Arena *arena, AppState *st, char op) {
 
 /* The display keeps the text as typed, trailing zeros and all; cur and div keep
    its value alongside, so nothing has to parse it back. */
-static void calc_key(RC_Arena *arena, AppState *st, char c) {
+static void calc_key(RC_Arena *mem, AppState *st, char c) {
     if (c == 'C') {
         calc_clear(st);
     } else if (c == 'E') {
@@ -217,7 +213,7 @@ static void calc_key(RC_Arena *arena, AppState *st, char c) {
             st->div = c == '.' ? 1.0 : st->div * 10.0;
         }
     } else {
-        calc_op(arena, st, c == '=' ? 0 : c);
+        calc_op(mem, st, c == '=' ? 0 : c);
     }
 }
 
@@ -246,14 +242,16 @@ static bool typed(const AppState *st, int i, const RC_KeyEvent *e) {
    (rcPointerDown would draw every frame a finger rests); rcIsHovered pops the key
    back up when the pointer slides off, as in 1984. rcKeyDown asks for another
    frame while it answers true. */
-static void key(const AppState *st, int i, float w) {
+static void key(const AppState *st, int i) {
     const char *id = KEYS[i].label;
     bool held = (rcShowsActive(id) && rcIsHovered(id)) || typed(st, i, NULL);
-    rcBox(.id = id, .bg = held ? RC_BLACK : RC_WHITE, .align = "cc", OUTLINE, .wType = RC_PX(w),
-          .hType = RC_PX(KEY_H)) { LABEL(id, held ? RC_WHITE : RC_BLACK); }
+    rcBox(.id = id, .bg = held ? RC_BLACK : RC_WHITE, .align = "cc", .w = "grow",
+          .hType = RC_PX(KEY_H), .className = "border border-black") {
+        rcTextC(id, .color = held ? RC_WHITE : RC_BLACK);
+    }
 }
 
-static void calculator(RC_Arena *arena, AppState *st) {
+static void calculator(RC_Arena *mem, AppState *st) {
     /* Keys are read before the display is declared, so the readout drawn this
        frame shows the keys pressed in it. rcKeyEvent gives the frame's presses in
        the order they were typed, each its own event, where rcKeyPressed holds one
@@ -261,19 +259,20 @@ static void calculator(RC_Arena *arena, AppState *st) {
        gap reads 21, and "11" is two digits. Consuming the event a key takes is
        what claims an Esc's Android Back. */
     for (int i = 0; i < 18; i++)
-        if (rcClicked(KEYS[i].label)) calc_key(arena, st, KEYS[i].label[0]);
+        if (rcClicked(KEYS[i].label)) calc_key(mem, st, KEYS[i].label[0]);
     RC_KeyEvent e;
     for (int n = 0; rcKeyEvent(n, &e); n++)
         for (int i = 0; i < 18; i++)
-            if (typed(st, i, &e)) { rcKeyEventConsume(n); calc_key(arena, st, KEYS[i].label[0]); }
+            if (typed(st, i, &e)) { rcKeyEventConsume(n); calc_key(mem, st, KEYS[i].label[0]); }
     rcColumn(.gap = 4, .p = 8, .w = "grow") {
-        rcBox(.px = 6, .align = "cr", OUTLINE, .w = "grow", .hType = RC_PX(KEY_H)) {
+        /* The readout is the one figure here a person copies: select-text gives it back. */
+        rcBox(.px = 6, .align = "cr", .w = "grow", .hType = RC_PX(KEY_H),
+              .className = "border border-black select-text") {
             rcTextC(st->entry, .color = RC_BLACK);
         }
         for (int r = 0; r < 5; r++) {
-            rcRow(.gap = 4) {
-                for (int c = 0; c < (r < 4 ? 4 : 2); c++)
-                    key(st, r * 4 + c, r < 4 ? KEY_W : 2.0f * KEY_W + 4.0f);
+            rcRow(.gap = 4, .w = "grow") {
+                for (int c = 0; c < (r < 4 ? 4 : 2); c++) key(st, r * 4 + c);
             }
         }
     }
@@ -298,20 +297,23 @@ static void item(AppState *st, int i, bool listed) {
     RC_Color ink   = sel ? RC_WHITE : RC_BLACK, paper = sel ? RC_BLACK : RC_WHITE;
     if (listed) {
         rcRow(.id = ITEMS[i].id, .bg = paper, .px = 4, .w = "grow") {
-            rcBox(.w = "grow") { LABEL(ITEMS[i].name, ink); }
-            LABEL(ITEMS[i].size, ink);
+            rcBox(.w = "grow") { rcTextC(ITEMS[i].name, .color = ink); }
+            rcTextC(ITEMS[i].size, .color = ink);
         }
     } else {
         rcColumn(.id = ITEMS[i].id, .gap = 2, .align = "tc", .w = "84px") {
             picture(i == I_TRASH && !st->trashFull ? PIC_TRASH : ITEMS[i].pic, ink, paper);
-            rcBox(.bg = paper, .px = 2) { LABEL(ITEMS[i].name, ink); }
+            rcBox(.bg = paper, .px = 2) { rcTextC(ITEMS[i].name, .color = ink); }
         }
     }
     if (rcPointerPressed(RC_POINTER_LEFT) && rcIsHovered(ITEMS[i].id)) st->pressed = i;
 }
 
+/* A rule is a border, not a 1px filled box: a border keeps one thickness wherever it
+   lands, where a fill gains or loses a device pixel by its position on a screen whose
+   scale is not whole. border-border is the style's border color, black here. */
 static void hairline(void) {
-    rcBox(.bg = RC_BLACK, .w = "grow", .h = "1px") {}
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
 
 /* The figures sit on one line where they fit and wrap as a web page's flex-wrap row
@@ -321,17 +323,18 @@ static void finder(RC_App *app, AppState *st) {
     /* Growing fills the narrower side slot first, so the two end up equal and
        the middle figure sits on the window's center line. */
     rcRow(.px = 6, .align = "cl", .w = "grow", .hMin = RC_VAL(18.0f), .className = "flex-wrap") {
-        rcBox(.w = "grow") { LABEL("3 items", RC_BLACK); }
-        LABEL(rcFormat(rcAppArena(app), "%dK in disk", kb).chars, RC_BLACK);
+        rcBox(.w = "grow") { rcTextC("3 items", .color = RC_BLACK); }
+        rcTextC(rcFormat(rcAppArena(app), "%dK in disk", kb).chars, .color = RC_BLACK);
         rcBox(.align = "cr", .w = "grow") {
-            LABEL(rcFormat(rcAppArena(app), "%dK available", 400 - kb).chars, RC_BLACK);
+            rcTextC(rcFormat(rcAppArena(app), "%dK available", 400 - kb).chars, .color = RC_BLACK);
         }
     }
     hairline();
-    /* Blank scroll bars: System 1 draws them so while everything fits. The View
-       menu's "by Name" turns the icons into a list, as the Finder did. A list takes
-       less air than icons, which leaves a phone's Finder room to stand clear of the
-       disk's name above it and of the Trash below. */
+    /* Blank scroll bars: System 1 draws them so while everything fits. Each is 15px
+       and the 1px rule on its left, the bar's own border. The View menu's "by Name"
+       turns the icons into a list, as the Finder did. A list takes less air than
+       icons, which leaves a phone's Finder room to stand clear of the disk's name
+       above it and of the Trash below. */
     rcRow(.w = "grow") {
         rcRow(.gap = (float)(st->byName ? 0 : 4), .px = 8, .w = "grow",
               .className = st->byName ? "flex-col py-[8px]" : "flex-wrap py-[12px]") {
@@ -340,11 +343,11 @@ static void finder(RC_App *app, AppState *st) {
                 if (i == I_HEAD) hairline();   /* a rule sets the list's header off */
             }
         }
-        rcBox(.bg = RC_BLACK, .w = "1px", .h = "grow") {} rcBox(.w = "15px") {}
+        rcBox(.w = "16px", .h = "grow", .className = "border-l border-border") {}
     }
     hairline();
     rcRow(.align = "cr", .w = "grow", .h = "15px") {   /* the rule runs on to the corner */
-        rcBox(.bg = RC_BLACK, .w = "1px", .h = "grow") {} rcBox(.w = "15px") {}
+        rcBox(.w = "16px", .h = "grow", .className = "border-l border-border") {}
     }
 }
 
@@ -373,10 +376,10 @@ static bool menu_item(AppState *st, const char *id, const char *label, const cha
     RC_Color ink = lit ? RC_WHITE : RC_BLACK;
     rcRow(.id = id, .bg = lit ? RC_BLACK : RC_WHITE, .pr = 8, .align = "cl", .overflow = "hidden",
           .w = "grow", .hType = RC_PX(KEY_H)) {
-        rcBox(.align = "cc", .w = "16px") { if (checked) LABEL("\xe2\x9c\x93", ink); }
-        LABEL(label, ink);
+        rcBox(.align = "cc", .w = "16px") { if (checked) rcTextC("\xe2\x9c\x93", .color = ink); }
+        rcTextC(label, .color = ink);
         rcSpacer() {}
-        if (keys) LABEL(keys, ink);
+        if (keys) rcTextC(keys, .color = ink);
         if (!enabled) gray(st, MENUS[st->menu].w, KEY_H, 1001);
     }
     bool chosen = enabled && (rcClicked(id) || (over && rcPointerReleased(RC_POINTER_LEFT)));
@@ -384,8 +387,11 @@ static bool menu_item(AppState *st, const char *id, const char *label, const cha
     return chosen;
 }
 
+/* A menu's rule is a hairline dimmed as a disabled row is, by the gray over it. The box
+   around the two cuts the gray to the rule's one pixel. */
 static void menu_rule(const AppState *st) {
-    rcBox(.bg = RC_BLACK, .overflow = "hidden", .w = "grow", .h = "1px") {
+    rcBox(.overflow = "hidden", .w = "grow", .h = "1px") {
+        hairline();
         gray(st, MENUS[st->menu].w, 1.0f, 1001);
     }
 }
@@ -403,32 +409,33 @@ static void menu_panel(RC_App *app, AppState *st, RC_Viewport vp) {
                       .parent = RC_ANCHOR_BOTTOM_LEFT, .element = RC_ANCHOR_TOP_LEFT,
                       .offset = { dx, 0.0f }, .zIndex = 1000, .clip = RC_CLIP_NONE };
     /* The 1px of padding keeps the rows, and the gray over a dimmed one, off the outline. */
-    rcColumn(.id = "mPanel", .bg = RC_WHITE, .p = 1, OUTLINE, .wType = RC_PX(MENUS[st->menu].w),
-             .floating = fl, .className = "shadow-[1px_1px_0_black]") {
+    rcColumn(.id = "m_panel", .bg = RC_WHITE, .p = 1, .wType = RC_PX(MENUS[st->menu].w),
+             .floating = fl, .className = "border border-black shadow-[1px_1px_0_black]") {
         if (st->menu == M_LOGO) {
-            if (menu_item(st, "miAbout", "About This Desktop", NULL, true, false)) st->about = true;
+            if (menu_item(st, "mi_about", "About This Desktop", NULL, true, false))
+                st->about = true;
             menu_rule(st);
-            if (menu_item(st, "miCalc", "Calculator", NULL, true, false)) open_win(st, W_CALC);
-            if (menu_item(st, "miNote", "Note Pad", NULL, true, false)) open_win(st, W_NOTE);
+            if (menu_item(st, "mi_calc", "Calculator", NULL, true, false)) open_win(st, W_CALC);
+            if (menu_item(st, "mi_note", "Note Pad", NULL, true, false)) open_win(st, W_NOTE);
         } else if (st->menu == M_FILE) {
             bool canOpen = ITEMS[st->selected].opens != W_NONE;
-            if (menu_item(st, "miOpen", "Open", CMD "O", canOpen, false))
+            if (menu_item(st, "mi_open", "Open", CMD "O", canOpen, false))
                 open_win(st, ITEMS[st->selected].opens);
-            if (menu_item(st, "miClose", "Close", CMD "W", f != W_NONE, false)) close_front(st);
+            if (menu_item(st, "mi_close", "Close", CMD "W", f != W_NONE, false)) close_front(st);
             menu_rule(st);
             /* Dim where the run's end would leave a web page or an iOS app frozen. */
-            if (menu_item(st, "miQuit", "Quit", CMD "Q", rcChildWindowsSupported(), false))
+            if (menu_item(st, "mi_quit", "Quit", CMD "Q", rcChildWindowsSupported(), false))
                 rcAppRequestClose(app);
         } else if (st->menu == M_EDIT) {
-            if (menu_item(st, "miCopy", "Copy", CMD "C", f == W_CALC, false))
+            if (menu_item(st, "mi_copy", "Copy", CMD "C", f == W_CALC, false))
                 rcClipboardSet(st->entry);
-            if (menu_item(st, "miClear", "Clear", NULL, f == W_CALC, false)) calc_clear(st);
+            if (menu_item(st, "mi_clear", "Clear", NULL, f == W_CALC, false)) calc_clear(st);
         } else if (st->menu == M_VIEW) {
-            if (menu_item(st, "miIcon", "by Icon", NULL, true, !st->byName)) st->byName = false;
-            if (menu_item(st, "miName", "by Name", NULL, true, st->byName)) st->byName = true;
+            if (menu_item(st, "mi_icon", "by Icon", NULL, true, !st->byName)) st->byName = false;
+            if (menu_item(st, "mi_name", "by Name", NULL, true, st->byName)) st->byName = true;
         } else {
-            if (menu_item(st, "miClean", "Arrange Windows", NULL, true, false)) clean_up(st, vp);
-            if (menu_item(st, "miEmpty", "Empty Trash", NULL, st->trashFull, false))
+            if (menu_item(st, "mi_clean", "Arrange Windows", NULL, true, false)) clean_up(st, vp);
+            if (menu_item(st, "mi_empty", "Empty Trash", NULL, st->trashFull, false))
                 st->trashFull = false;
         }
     }
@@ -449,18 +456,17 @@ static void menu_bar(AppState *st) {
                 bool        open = st->menu == m;
                 rcBox(.id = id, .bg = open ? RC_BLACK : RC_WHITE, .px = pad, .align = "cc",
                       .h = "grow") {
-                    LABEL(MENUS[m].label, open ? RC_WHITE : RC_BLACK);
+                    rcTextC(MENUS[m].label, .color = open ? RC_WHITE : RC_BLACK);
                 }
                 if (!rcIsHovered(id)) continue;
                 over = true;
                 if (rcPressed(id)) st->menu = open ? M_NONE : m;
-                else if (st->menu != M_NONE)
-                    st->menu = m;
+                else if (st->menu != M_NONE) st->menu = m;
             }
         }
         hairline();
     }
-    if ((!over && rcPointerPressed(RC_POINTER_LEFT) && !rcIsHovered("mPanel"))
+    if ((!over && rcPointerPressed(RC_POINTER_LEFT) && !rcIsHovered("m_panel"))
         || (st->menu != M_NONE && rcKeyPressed(RC_KEY_ESCAPE)))
         st->menu = M_NONE;
 }
@@ -497,7 +503,7 @@ static void window_gestures(AppState *st) {
     for (int w = 0; w < W_COUNT && rcPointerPressed(RC_POINTER_LEFT); w++) {
         if (!st->open[w] || !rcIsHovered(WINS[w].id)) continue;
         raise_win(st, (WinId)w);
-        if (rcIsHovered(WINS[w].title) && !rcIsHovered(WINS[w].close)) {
+        if (rcIsHovered(WINS[w].bar) && !rcIsHovered(WINS[w].close)) {
             st->drag = w + 1;
             st->grab = RC_LIT(RC_Vec2){ p.x - st->x[w], p.y - st->y[w] };
         }
@@ -526,13 +532,13 @@ static void window_frame(RC_App *app, AppState *st, WinId w, float width, int16_
     bool     active = front(st) == w;
     RC_Size  hit    = RC_PX(rcPointerIsCoarse() ? KEY_H : 11.0f);
     RC_Float fl     = { .to = RC_ATTACH_PARENT, .offset = { st->x[w], st->y[w] }, .zIndex = z };
-    rcColumn(.id = WINS[w].id, .bg = RC_WHITE, OUTLINE, .wType = RC_PX(width),
-             .floating = fl, .className = "shadow-[1px_1px_0_black]") {
-        rcRow(.id = WINS[w].title, .px = 1, .align = "cc", .w = "grow", .hType = RC_PX(TITLE_H)) {
+    rcColumn(.id = WINS[w].id, .bg = RC_WHITE, .wType = RC_PX(width), .floating = fl,
+             .className = "border border-black shadow-[1px_1px_0_black]") {
+        rcRow(.id = WINS[w].bar, .px = 1, .align = "cc", .w = "grow", .hType = RC_PX(TITLE_H)) {
             if (active) {
                 stripes("8px");
                 rcBox(.px = 2) {
-                    rcBox(OUTLINE, .className = "size-[11px] bg-white active:bg-black") {
+                    rcBox(.className = "size-[11px] border border-black bg-white active:bg-black") {
                         rcBox(.id = WINS[w].close, .wType = hit, .hType = hit,
                               .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_CENTER,
                                             .element = RC_ANCHOR_CENTER }) {}
@@ -542,7 +548,7 @@ static void window_frame(RC_App *app, AppState *st, WinId w, float width, int16_
             }
             /* A title bar never wraps: a narrow window cuts its name short instead. */
             rcBox(.px = 6, .overflow = "hidden", .className = "min-w-0") {
-                rcTextC(WINS[w].name, .color = RC_BLACK, .wrap = "e", .select = RC_SELECT_NONE);
+                rcTextC(WINS[w].title, .color = RC_BLACK, .wrap = "e");
             }
             if (active) {
                 stripes("grow");
@@ -565,23 +571,24 @@ static void window_frame(RC_App *app, AppState *st, WinId w, float width, int16_
             RC_Float at = { .to = RC_ATTACH_PARENT,
                             .offset = { p.x - st->grab.x - st->x[w], p.y - st->grab.y - st->y[w] },
                             .zIndex = 500, .capture = RC_CAPTURE_PASSTHROUGH };
-            rcBox(OUTLINE, .w = "grow", .h = "grow", .floating = at) {}
+            rcBox(.w = "grow", .h = "grow", .floating = at, .className = "border border-black") {}
         }
     }
 }
 
-/* A short screen packs the box tight, so it never reaches the menu bar. */
+/* A short screen packs the box tight, so it never reaches the menu bar. A dialog declared
+   inside the root takes its select-none; select-text gives these three lines back. */
 static void about_box(AppState *st, bool low) {
     if (rcBeginModal("about", &st->about, .modality = RC_MODALITY_NON_MODAL)) {
-        rcColumn(.gap = (float)(low ? 0 : 8), .px = 12, .py = (float)(low ? 2 : 12),
-                 .align = "tc", .border = { .color = RC_BLACK, .width = 2 }) {
+        rcColumn(.gap = (float)(low ? 0 : 8), .px = 12, .py = (float)(low ? 2 : 12), .align = "tc",
+                 .border = { .color = RC_BLACK, .width = 2 }, .className = "select-text") {
             rcTextL(MARK, .color = RC_BLACK, .size = 40);
             rcTextL("RayClay Desktop", .color = RC_BLACK);
             rcTextL("One C file, 1-bit on purpose.", .color = RC_BLACK);
             /* The default button's hover fill is the style's border, black under a black
                label. A class fill takes no hover shade, so this one inverts only while
                pressed, as in 1984. */
-            if (rcButton("aboutOk", "OK",
+            if (rcButton("about_ok", "OK",
                          .className = "h-[22px] bg-white active:bg-black active:text-white"))
                 st->about = false;
         }
@@ -606,30 +613,35 @@ static void layout(RC_App *app, void *userData) {
     float       sw   = vp.width - safe.left - safe.right, sh = vp.height - safe.top - safe.bottom;
     st->menuWasOpen = st->menu != M_NONE;
 
-    /* Crossing the roomy line, the first frame included, deals the windows again. */
+    /* Crossing the roomy or the narrow line, the first frame included, deals the windows
+       again: a phone turned on its side gets the deal it would have opened with. A deal
+       also reopens or closes the Note Pad and the Calculator and picks the Finder's view. */
     bool roomy = vp.width >= 600.0f && vp.height >= 380.0f;
     if (rcWindowZoom(win) != MAC_ZOOM) {
         rcWindowSetZoom(win, MAC_ZOOM);
-    } else if (!st->placed || roomy != st->roomy) {
+    } else if (!st->placed || roomy != st->roomy || (vp.width < 400.0f) != st->narrow) {
         st->roomy        = roomy;
         st->placed       = true;
         st->open[W_NOTE] = roomy;
         /* A phone, either way up, opens on the Finder and the Trash whole: there the
            Calculator would cover both, so it opens from its icon. (Mac px.) */
         st->open[W_CALC] = vp.width >= 300.0f && vp.height >= 300.0f;
-        st->byName       = vp.width < 400.0f;   /* a narrow Finder lists, so it stays short */
+        /* A narrow Finder lists, so it stays short. */
+        st->byName       = st->narrow = vp.width < 400.0f;
         clean_up(st, vp);
     }
     screen_pattern(win, st);
     shortcuts(app, st);
 
-    rcColumn(.id = "Root", .pt = safe.top, .pb = safe.bottom,
-             .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
-        rcColumn(.id = "Screen", .overflow = "hidden", .w = "grow", .h = "grow") {
+    /* A desktop's labels are not text to select: select-none on the root covers every run
+       inside, as CSS's user-select reaches a subtree. */
+    rcColumn(.id = "root", .pt = safe.top, .pb = safe.bottom, .pl = safe.left, .pr = safe.right,
+             .w = "grow", .h = "grow", .className = "select-none") {
+        rcColumn(.id = "screen", .overflow = "hidden", .w = "grow", .h = "grow") {
             gray(st, sw, sh, -1);
             menu_bar(st);
             if (st->menu != M_NONE) menu_panel(app, st, vp);
-            rcColumn(.id = "Desk", .p = 4, .align = "tr", .w = "grow", .h = "grow") {
+            rcColumn(.id = "desk", .p = 4, .align = "tr", .w = "grow", .h = "grow") {
                 item(st, I_DISK, false);
                 rcSpacer() {}
                 item(st, I_TRASH, false);
@@ -665,7 +677,7 @@ int main(void) {
     /* The grid font at one font pixel per Mac pixel: what the library's widgets draw at.
        The About box's mark asks for two with .size, baked on first use like this one,
        with fontOversample's one sample, so its edges stay pure black and white. */
-    static const float sizes[1] = { 20.0f };
+    static const float sizes[] = { 20.0f };
 
     rcSetStyle(app_style());
 

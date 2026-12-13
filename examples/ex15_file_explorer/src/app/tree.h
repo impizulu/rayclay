@@ -69,12 +69,12 @@ static inline bool same_text(const char *a, const char *b) {
     return *a == *b;
 }
 
-/* True when @p hay holds @p needle, ignoring ASCII case. */
-static inline bool contains(const char *hay, const char *needle) {
+/* True when `text` holds `needle`, ignoring ASCII case. */
+static inline bool contains(const char *text, const char *needle) {
     int i, j;
 
-    for (i = 0; hay[i]; i++) {
-        for (j = 0; needle[j] && lower(hay[i + j]) == lower(needle[j]); j++) {}
+    for (i = 0; text[i]; i++) {
+        for (j = 0; needle[j] && lower(text[i + j]) == lower(needle[j]); j++) {}
         if (!needle[j]) return true;
     }
     return !needle[0];
@@ -177,7 +177,7 @@ static inline void classify(Node *n) {
 
 static inline Node *node_at(Tree *t, int id) { return &t->nodes[id]; }
 
-/* Link @p id in as the first child of @p parent. Order means nothing here: the views
+/* Link `id` in as the first child of `parent`. Order means nothing here: the views
    sort what they show. */
 static inline void node_link(Tree *t, int id, int parent) {
     t->nodes[id].parent = parent;
@@ -243,7 +243,7 @@ static inline int child_named(const Tree *t, int dir, const char *name) {
     return -1;
 }
 
-/* True when @p id is @p ancestor or lies under it. */
+/* True when `id` is `ancestor` or lies under it. */
 static inline bool descends_from(const Tree *t, int id, int ancestor) {
     for (; id >= 0; id = t->nodes[id].parent)
         if (id == ancestor) return true;
@@ -289,8 +289,8 @@ typedef struct {
 
 /* One entry of rcListDirectory. A node still there keeps its id, so history, selection
    and an open disclosure triangle survive a refresh. */
-static inline bool take_entry(const char *name, bool isDir, void *user) {
-    Listing    *l = (Listing *)user;
+static inline bool take_entry(const char *name, bool isDir, void *userData) {
+    Listing    *l = (Listing *)userData;
     RC_PathInfo info;
     int         id = child_named(l->tree, l->dir, name);
 
@@ -313,7 +313,7 @@ static inline bool take_entry(const char *name, bool isDir, void *user) {
 }
 
 /* The pool is a window on the disk, not a copy of it: once it is half full, every real
-   folder off the path to @p keep lets go of what it listed, to be listed again on demand. */
+   folder off the path to `keep` lets go of what it listed, to be listed again on demand. */
 static inline void forget_other_folders(Tree *t, int keep) {
     int used = 0, i, id;
 
@@ -360,7 +360,7 @@ static inline void list_folder(Tree *t, int dir) {
 
 /* ---- The sample drive ---- */
 
-/* Read one outline into the tree under @p under. Each row's parent is the last folder
+/* Read one outline into the tree under `under`. Each row's parent is the last folder
    seen one level up. */
 static inline void seed_rows(Tree *t, int under, const SampleRow *rows, int count) {
     int stack[8], i;

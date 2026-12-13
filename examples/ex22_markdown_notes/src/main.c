@@ -8,8 +8,8 @@
       notes_app.c       a three-pane layout that folds to one pane on a phone, a text
                         area over the note's own buffer, Write / Split / Preview with
                         rcBeginSplitPane, tags, pin, search, delete with undo, wiki
-                        links and backlinks; Ctrl+G (Cmd+G) selects the search's
-                        next match in the text area (rcSetFieldSelection).
+                        links and backlinks; Cmd/Ctrl+G selects the search's next
+                        match in the text area (rcSetFieldSelection).
 
     THE DOCS READER (open a note, press the book icon):
       this file         a font family registered one file per weight, a log sink read
@@ -26,8 +26,9 @@
     copies them. Found in neither, the registrations fail, RayClay keeps drawing in the
     bundled face, and the status bar says so.
 
-    Build: cmake --build build --target rayclay_ex22_markdown_notes
     RAYCLAY_MAX_FRAMES=N draws N frames and exits, a headless smoke test.
+
+    Build target: rayclay_ex22_markdown_notes
 */
 #include "app/notes_app.h"
 
@@ -56,21 +57,20 @@ static NoteWindow g_windows[NOTES_MAX_WINDOWS];
    was refused and you hold the default slot; a WARNING means the face loaded with
    something worth knowing. The sentences are open-ended. The line still goes to the
    platform log, because a sink replaces it. */
-static bool g_font_error;
+static bool g_fontError;
 
-static void font_log(RC_LogLevel level, const char *msg, void *user) {
-    (void)user;
+static void font_log(RC_LogLevel level, const char *msg, void *userData) {
+    (void)userData;
     if (level == RC_LOG_ERROR)
-        g_font_error = true;
+        g_fontError = true;
     rcLogWrite(level, NULL, msg);
 }
 
 /* ONE FILE PER WEIGHT: point two weights at one file and both calls succeed, return
    different ids, and render identical outlines. Registration knows about files; each
    id then draws at any .size. The sink is only for these calls, so it comes off again.
-   Slot 0, the regular weight at 14, came from RC_AppOptions.fontPath. A text field draws
-   its slot's own size and takes no .size, so the source area's other two sizes each need
-   a slot registered for them. */
+   The regular weight came from RC_AppOptions.fontPath; the source area sizes it with a
+   text-[Npx] class, baked at that size on first use. */
 static void load_faces(AppState *st) {
     rcSetLogSink(font_log, NULL);
     st->faces.bold   = rcRegisterFont("Lato", RC_WEIGHT_BOLD,
@@ -79,12 +79,7 @@ static void load_faces(AppState *st) {
                                       RC_EX22_FONT_DIR "Lato-Italic.ttf", 16);
     st->faces.mono   = rcRegisterFont("Adwaita Mono", RC_WEIGHT_REGULAR,
                                       RC_EX22_FONT_DIR "AdwaitaMono-Regular.ttf", 14);
-    st->faces.source[0] = 0;
-    st->faces.source[1] = rcRegisterFont("Lato", RC_WEIGHT_REGULAR,
-                                         RC_EX22_FONT_DIR "Lato-Regular.ttf", 16);
-    st->faces.source[2] = rcRegisterFont("Lato", RC_WEIGHT_REGULAR,
-                                         RC_EX22_FONT_DIR "Lato-Regular.ttf", 18);
-    st->faces.failed = g_font_error;
+    st->faces.failed = g_fontError;
     rcSetLogSink(NULL, NULL);
 }
 
@@ -97,7 +92,7 @@ static void load_faces(AppState *st) {
    the last two are one frame; on the web the browser writes the page's file to
    IndexedDB later, and may refuse. A failure or a refusal keeps the note unsaved
    and shows Retry: the next edit or that button saves again, never the next frame. */
-static char g_file_text[NOTE_MAX_NOTES * (NOTE_BODY_CAP + 64)];
+static char g_fileText[NOTE_MAX_NOTES * (NOTE_BODY_CAP + 64)];
 
 static const char *notebook_path(void) {
     static char path[1024];
@@ -147,8 +142,8 @@ static void keep_notebook(AppState *st, double now, bool flush) {
         st->saveRetry     = false;
         st->triedRevision = st->store.revision;
         path = notebook_path();
-        if (!path || rcSaveFile(path, g_file_text,
-                                notes_write_notebook(st, g_file_text, sizeof g_file_text),
+        if (!path || rcSaveFile(path, g_fileText,
+                                notes_write_notebook(st, g_fileText, sizeof g_fileText),
                                 RC_FILE_PRIVATE | RC_FILE_PARENTS) != RC_FILE_OK) {
             notes_notice(st, "The notebook could not be saved");
             st->saveFailed = true;
@@ -431,11 +426,12 @@ static void on_app_event(RC_AppEvent event, void *userData) {
 
 int main(void) {
     static AppState     state;   /* zero-init; notes_seed fills it on frame 1 */
-    static const float  uiSize[] = { 14.0f };   /* slot 0: what every control draws at */
+    static const float  sizes[] = { 14.0f };    /* slot 0: what every control draws at */
     int                 result;
 
     /* The app's palette, so the window's clear color matches the first frame. */
     rcSetStyle(notes_style(false));
+    rcSetAppEventHandler(on_app_event, &state);
 
     RC_AppOptions opts = {
         .width               = 1280,
@@ -443,18 +439,18 @@ int main(void) {
         .title               = "RayClay Notes",
         .clearColor          = rcGetStyle().surface,
         .fontPath            = RC_EX22_FONT_DIR "Lato-Regular.ttf",
-        .fontSizes           = uiSize,
+        .fontSizes           = sizes,
         .fontCount           = 1,
         .startLayoutElements = 8192,   /* a long note declares many elements a frame */
         .frame               = RC_WINDOW_FRAME_NONE,
         .updateCallback      = demo_update,
         .layoutCallback      = demo_layout,
         .userData            = &state,
-        .titlebar            = { .height = 48 },     /* the band IS the titlebar */
+        .titlebar            = { .height = NOTES_BAR_H },   /* the band IS the titlebar */
+        .minWidth            = 336,                         /* the narrowest window it fits */
         .iconPath            = RC_EX22_ICON,
     };
 
-    rcSetAppEventHandler(on_app_event, &state);
     result = rcRunApp(&opts);
     if (state.seeded)
         keep_notebook(&state, 0.0, true);   /* a desktop window closed mid-pause */

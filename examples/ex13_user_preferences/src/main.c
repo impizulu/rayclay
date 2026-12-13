@@ -29,8 +29,8 @@
 /* A change still waiting out SAVE_DELAY goes to disk here. A page left with the keyboard
    up should not come back with it up, so on a touch screen this asks for the caret to be
    dropped and update() does it on the next frame: nothing may draw from here. */
-static void on_app_event(RC_AppEvent event, void *user) {
-    AppState *st = (AppState *)user;
+static void on_app_event(RC_AppEvent event, void *userData) {
+    AppState *st = (AppState *)userData;
 
     if (event != RC_APP_EVENT_SUSPENDED && event != RC_APP_EVENT_TERMINATING) return;
     settings_flush(st);
@@ -52,9 +52,9 @@ static void seed(AppState *st) {
 }
 
 int main(void) {
-    static AppState state;
-    static float    sizes[] = { (float)T_BODY };   /* slot 0: what every control draws in */
-    int             result;
+    static AppState    state;
+    static const float sizes[] = { (float)T_BODY };   /* slot 0: what every control draws in */
+    int                result;
 
     seed(&state);
     rcSetStyle(app_style(state.set.scheme != SCHEME_LIGHT, rcHex(state.set.accent),
@@ -69,8 +69,8 @@ int main(void) {
         .scratchArenaBytes = 65536,          /* backs every rcFormat in a frame */
         .frame = RC_WINDOW_FRAME_NONE,
         .updateCallback = update, .layoutCallback = layout, .userData = &state,
-        .titlebar = { .height = BAR_H },     /* band() is the whole chrome      */
-        .renderMode = RC_RENDER_ON_DEMAND,   /* parks between input and blinks  */
+        .titlebar = { .height = BAR_H },     /* titlebar() is the whole chrome  */
+        .minWidth = 300,                     /* the narrowest its band fits     */
         /* A phone app that is portrait-first says so. iOS narrows the Info.plist
            set to it; Android applies it when the window opens, so the APK's
            manifest declares the same lock (ORIENTATION portrait where the build

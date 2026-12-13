@@ -45,7 +45,7 @@ typedef struct {
     Note                *note;
     const char          *prefix;   /* the id namespace of this rendering          */
     float                width;    /* the column's width, for a table's columns   */
-    bool                 readOnly; /* tasks do not tick, links do not navigate    */
+    bool                 readOnly; /* tasks do not check, links do not navigate   */
     int                  nextId;
     int                  nextHeading;
 } MdPage;
@@ -1013,7 +1013,7 @@ static void md_heading(MdPage *m, int level, const char *s, const char *e, bool 
     }
 }
 
-/* A task's box is the library's checkbox, and ticking it rewrites one byte of the
+/* A task's box is the library's checkbox, and checking it rewrites one byte of the
    note's own text: the Markdown stays the single source of truth, so the list's
    task count, the Todo count and an open Write pane all follow on the next frame. */
 static void md_task(MdPage *m, char *mark, const char *s, const char *e, int indent) {
@@ -1191,7 +1191,8 @@ static void md_render(MdPage *m) {
             } else if (e - s >= 3 && (md_at(s, e, "---") || md_at(s, e, "***")) &&
                        md_is_blank(s + 3, e)) {
                 rcBox(.pt = 8, .pb = (float)(m->rs->body + 8), .w = "grow") {
-                    rcBox(.bg = m->t->rule, .w = "grow", .h = "1px") {}
+                    rcBox(.border = { .color = m->t->rule }, .w = "grow", .hType = RC_PX(1),
+                          .className = "border-t") {}
                 }
             } else if (e - s >= 6 && (s[0] == '-' || s[0] == '*' || s[0] == '+') && s[1] == ' ' &&
                        s[2] == '[' && s[4] == ']' && s[5] == ' ') {

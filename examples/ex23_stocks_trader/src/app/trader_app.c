@@ -11,9 +11,9 @@
 
     THE PANELS ARE ORDINARY CONTROLS: rcBeginTable, each row tinted through rcTableRow's
     class; a heading row above it, which never scrolls and takes the sort clicks; and each
-    column resolved to one pixel width each frame, from the width there is, which the
-    heading row and the table both take. A table here never scrolls sideways: it sheds a
-    column before a value can clip.
+    column given the least width it reads whole at, which the heading row's cell and the
+    table's column both take. A table here never scrolls sideways: .priority hides a column
+    before a value can clip.
 
     EVERY NUMBER ON SCREEN IS TEXT THE STATE KEEPS (the backend's quotes, the plot's ticks,
     the ticket's figures) or text the frame formats into its own arena: AppState.frame, a
@@ -182,16 +182,6 @@ static void run_bold(const char *text, int size, RC_Color color) {
     rcTextC(text, .font = rcFontSemibold((float)size), .color = color, .wrap = "n");
 }
 
-/* A label on the chart. It takes no selection, so a drag across the plot always pans. */
-static void chart_run(const char *text, int size, RC_Color color) {
-    rcTextC(text, .color = color, .size = (uint16_t)size, .wrap = "n", .select = RC_SELECT_NONE);
-}
-
-static void chart_run_bold(const char *text, int size, RC_Color color) {
-    rcTextC(text, .font = rcFontSemibold((float)size), .color = color, .wrap = "n",
-            .select = RC_SELECT_NONE);
-}
-
 /* Stable ids: every row needs one of its own. A row's id comes from its data index, so a sort
    or a scroll never renames it; a resting order's comes from its tag, because its index moves
    as the orders before it fill, and so does a fill's, whose index moves as a full log drops
@@ -282,13 +272,13 @@ static char lower_ascii(char c) {
     return c >= 'A' && c <= 'Z' ? (char)(c + 32) : c;
 }
 
-/* Does `hay` hold `needle`, ignoring case? An empty needle matches everything. */
-static bool contains_nocase(const char *hay, const char *needle) {
+/* Does `text` hold `needle`, ignoring case? An empty needle matches everything. */
+static bool contains(const char *text, const char *needle) {
     if (!needle[0])
         return true;
-    for (int i = 0; hay[i]; i++) {
+    for (int i = 0; text[i]; i++) {
         int j = 0;
-        while (needle[j] && lower_ascii(hay[i + j]) == lower_ascii(needle[j]))
+        while (needle[j] && lower_ascii(text[i + j]) == lower_ascii(needle[j]))
             j++;
         if (!needle[j])
             return true;
@@ -314,11 +304,13 @@ static RC_Color control_ink(const char *id, bool active) {
     return rcShowsHover(id) ? s.text : s.textMuted;
 }
 
-/* A word button, and a keyboard stop: Tab reaches it, and Enter or Space clicks it. */
+/* A word button, and a keyboard stop: Tab reaches it, and Enter or Space clicks it. Its label
+   is chrome, as rcButton's is, so it takes no selection. */
 static bool text_button(const char *id, const char *label, bool active, int h, const char *tip) {
     rcBox(.id = id, .focusable = true, .px = 8, .align = "cc", .borderRadius = "all-sm",
           .hType = RC_PX(h), .tooltip = tip, .className = control_class(active)) {
-        run(label, 13, control_ink(id, active));
+        rcTextC(label, .color = control_ink(id, active), .size = 13, .wrap = "n",
+                .select = RC_SELECT_NONE);
     }
     return rcClicked(id);
 }
@@ -335,12 +327,15 @@ static bool icon_button(const char *id, RC_IconCallback icon, bool active, bool 
     return rcClicked(id);
 }
 
-static void vline(int h) {
-    rcBox(.bg = rcGetStyle().border, .w = "1px", .hType = RC_PX(h)) {}
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a phone's
+   fractional scale, where a 1 px fill is two device pixels in one place and three in another. */
+static void hairline(void) {
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
 
-static void hline(void) {
-    rcBox(.bg = rcGetStyle().border, .w = "grow", .h = "1px") {}
+/* The same rule upright and `h` tall, between a toolbar's groups. */
+static void vline(int h) {
+    rcBox(.wType = RC_PX(1), .hType = RC_PX(h), .className = "border-l border-border") {}
 }
 
 /* A menu row with a check when it is the current choice. */
@@ -357,7 +352,8 @@ static bool side_button(const char *id, const char *label, bool buy, bool enable
 
     rcBox(.id = id, .focusable = true, .align = "cc", .borderRadius = "all-sm",
           .disabled = !enabled, .w = "grow", .hType = RC_PX(h), .className = look) {
-        run_bold(label, 14, pal.onSide);
+        rcTextC(label, .font = rcFontSemibold(14.0f), .color = pal.onSide, .wrap = "n",
+                .select = RC_SELECT_NONE);
     }
     return rcClicked(id);
 }
@@ -376,8 +372,7 @@ typedef struct {
     bool        right;
 } TrCol;
 
-#define TR_MAX_COLS 8
-
+/* The width a column reads whole at: its heading or its longest value, padded as a cell is. */
 static int column_floor(const TrCol *c) {
     const float head = rcTextWidth(0, 12, c->head, -1);
     const float body = rcTextWidth(0, 13, c->widest, -1);
@@ -386,63 +381,36 @@ static int column_floor(const TrCol *c) {
     return w > c->minW ? w : c->minW;
 }
 
-/* WHICH COLUMNS FIT, AND HOW WIDE. A table sheds its least important columns until the rest read
-   whole, then shares what is left among those that grow. It returns a bitmask and fills `px`
-   with one pixel width each, the number the heading row and the table both take, so a heading
-   always sits over its values. rcBeginTable's GROW would size its columns on its own. */
-static unsigned fit_columns(const TrCol *cols, int n, float avail, int *px, int *hidden) {
-    unsigned keep = (1u << n) - 1u;
-    int need, growers;
-
-    for (int i = 0; i < n; i++)
-        px[i] = column_floor(&cols[i]);
-    for (;;) {
-        int worst = -1;
-
-        need = 0;
-        growers = 0;
-        for (int i = 0; i < n; i++) {
-            if (!(keep >> i & 1u))
-                continue;
-            need += px[i];
-            growers += cols[i].grow;
-            if (cols[i].drop > 0 && (worst < 0 || cols[i].drop > cols[worst].drop))
-                worst = i;
-        }
-        if ((float)need <= avail || worst < 0)
-            break;
-        keep &= ~(1u << worst);
-    }
-    int spare = (int)avail - need;
-    *hidden = 0;
+/* WHICH COLUMNS SHOW, AND HOW WIDE, is rcBeginTable's to say. A column that grows is never
+   narrower than it reads whole at, one that does not is exactly that wide, and while the table
+   cannot hold them all .priority hides the least important first. */
+static void table_columns(const TrCol *cols, int n, RC_TableColumn *out) {
     for (int i = 0; i < n; i++) {
-        if (!(keep >> i & 1u)) {
-            ++*hidden;
-        } else if (cols[i].grow && spare > 0) {
-            const int share = spare / growers--;
-            px[i] += share;
-            spare -= share;
-        }
+        const int w = column_floor(&cols[i]);
+        RC_TableColumn c = { 0 };
+
+        c.wType = cols[i].grow ? RC_GROW : RC_PX(w);
+        c.priority = cols[i].drop;
+        c.wMin = RC_VAL(w);
+        out[i] = c;
     }
-    return keep;
 }
 
-/* The width a table's columns share. Under a mouse a scrolling body gives its bar a 12 px band
-   of its own while its rows overflow, so the columns end where the bar begins. The answer is the
-   last layout's, the one on screen: a frame whose band flips is laid out again. */
-static float body_width(const char *id, float w) {
-    const bool band = !rcPointerIsCoarse() && rcGetScrollInfo(id).maxOffsetY > 0.0f;
-
-    return band ? w - 12.0f : w;
+static bool column_shown(uint64_t hidden, int column) {
+    return !(hidden >> column & 1u);
 }
 
-/* The tip a table shows when it sheds columns, so a reader can tell it from a full one. */
-static void hidden_tip(const char *id, int hidden) {
+/* The tip a table shows when it hides columns, so a reader can tell it from a full one. `table`
+   is NULL while the table has no rows, and so is not drawn. */
+static void hidden_tip(const char *id, const char *table) {
     static const char *const LABEL[] = {
         "", "+1 column", "+2 columns", "+3 columns", "+4 columns", "+5 columns", "+6 columns",
     };
     const RC_Style s = rcGetStyle();
+    int hidden = 0;
 
+    for (uint64_t gone = table ? rcTableHiddenColumns(table) : 0; gone; gone >>= 1)
+        hidden += (int)(gone & 1u);
     if (hidden <= 0)
         return;
     rcBox(.id = id, .bg = s.surfaceAlt, .px = 8, .py = 2, .align = "cc", .borderRadius = "all-sm",
@@ -451,50 +419,48 @@ static void hidden_tip(const char *id, int hidden) {
     }
 }
 
-/* The column list rcBeginTable takes, built from what fits. */
-static int table_columns(int n, unsigned keep, const int *px, RC_TableColumn *out) {
-    int k = 0;
-
-    for (int i = 0; i < n; i++) {
-        if (!(keep >> i & 1u))
-            continue;
-        RC_TableColumn c = { 0 };
-        c.wType = RC_PX(px[i]);
-        out[k++] = c;
-    }
-    return k;
-}
-
-/* The heading row, outside the table's scroller so it always shows. rcBeginTable's own header
-   takes the cells' padding, which is zero here, so this draws it at the same widths. `sort`
-   names the column whose values the rows are sorted by, or -1, and a heading given an id in
-   `ids` is a sort button and a keyboard stop. The arrow stands on the far side of a
-   right-aligned heading's text, which stays over its numbers. */
-static void table_head(const TrCol *cols, int n, unsigned keep, const int *px,
-                       const char *const *ids, int sort, bool down) {
+/* The heading row of table `table`, outside its scroller so it always shows. rcBeginTable's own
+   header takes the cells' padding, which is zero here, and has no keyboard stop, so this draws
+   it: each cell takes its column's width and least width and skips a column the table hides, so
+   a heading always sits over its values. Read ahead of the table, the hidden columns and the
+   bar's band are the last layout's, the one on screen. Under a mouse a scrolling body gives its
+   bar a 12 px band while its rows overflow, and the row ends where that band begins, as the
+   table's columns do. `sort` names the column whose values the rows are sorted by, or -1, and a
+   heading given an id in `ids` is a sort button and a keyboard stop. The arrow stands on the far
+   side of a right-aligned heading's text, which stays over its numbers. */
+static void table_head(const char *table, const TrCol *cols, int n, const char *const *ids,
+                       int sort, bool down) {
     const RC_Style s = rcGetStyle();
+    const uint64_t hidden = rcTableHiddenColumns(table);
+    const bool band = !rcPointerIsCoarse() && rcGetScrollInfo(table).maxOffsetY > 0.0f;
 
-    rcRow(.bg = s.surface, .align = "cl", .w = "grow", .hType = RC_PX(TR_HEAD_H)) {
+    rcRow(.bg = s.surface, .pr = band ? 12.0f : 0.0f, .align = "cl", .w = "grow",
+          .hType = RC_PX(TR_HEAD_H)) {
         for (int i = 0; i < n; i++) {
-            if (!(keep >> i & 1u))
+            if (!column_shown(hidden, i))
                 continue;
             const char *id = ids ? ids[i] : NULL;
             const bool hot = id && rcShowsHover(id);
+            const int w = column_floor(&cols[i]);
             RC_IconCallback arrow = sort != i ? NULL : down ? rcIconArrowDown : rcIconArrowUp;
 
             rcRow(.id = id, .focusable = id != NULL, .gap = 4, .pl = TR_CELL_PL,
-                  .pr = TR_CELL_PR, .align = "cl", .h = "grow", .wType = RC_PX(px[i])) {
+                  .pr = TR_CELL_PR, .align = "cl", .h = "grow",
+                  .wType = cols[i].grow ? RC_GROW : RC_PX(w), .wMin = RC_VAL(w)) {
                 if (cols[i].right)
                     rcSpacer() {}
                 if (arrow && cols[i].right)
                     arrow(12.0f, s.text);
-                run(cols[i].head, 12, hot || sort == i ? s.text : s.textMuted);
+                /* A heading is chrome, as the cells under it are under the root's select-none,
+                   so a drag across a table never picks up its headings alone. */
+                rcTextC(cols[i].head, .color = hot || sort == i ? s.text : s.textMuted,
+                        .size = 12, .wrap = "n", .select = RC_SELECT_NONE);
                 if (arrow && !cols[i].right)
                     arrow(12.0f, s.text);
             }
         }
     }
-    hline();
+    hairline();
 }
 
 /* One cell, padded as its heading is, so a value sits under its heading. */
@@ -963,8 +929,8 @@ static void draw_pulse(const AppState *st, TrCanvas c) {
 
 /* THE WHOLE PLOT, back to front. It runs in the render pass, reading what plot_compute and
    the update left in the state, so it declares no UI and changes nothing. */
-static void draw_plot(RC_BoundingBox b, RC_Color unused, const void *user) {
-    const AppState *st = (const AppState *)user;
+static void draw_plot(RC_BoundingBox b, RC_Color unused, const void *userData) {
+    const AppState *st = (const AppState *)userData;
     const TrPlot *p = &st->plot;
     const TrStore *t = &st->store;
     const RC_Style s = rcGetStyle();
@@ -1218,14 +1184,14 @@ static void legend_ohlc(AppState *st, int bar, bool wide) {
 
     for (int i = 0; i < 4; i++) {
         rcRow(.gap = 3, .align = "cl") {
-            chart_run(KEY[i], 13, s.textMuted);
-            chart_run(num_label(st, tr_fmt_price, vals[i]), 13, dir);
+            run(KEY[i], 13, s.textMuted);
+            run(num_label(st, tr_fmt_price, vals[i]), 13, dir);
         }
     }
     if (wide) {
         rcRow(.gap = 4, .align = "cl") {
-            chart_run(num_label(st, tr_fmt_move, move), 13, dir);
-            chart_run(num_label(st, tr_fmt_bps, tr_bps(move, prev)), 13, dir);
+            run(num_label(st, tr_fmt_move, move), 13, dir);
+            run(num_label(st, tr_fmt_bps, tr_bps(move, prev)), 13, dir);
         }
     }
 }
@@ -1240,10 +1206,10 @@ static bool legend_row(const char *id, const char *name, const char *v0, const c
 
     rcRow(.id = id, .gap = 6, .px = 4, .align = "cl", .borderRadius = "all-xs", .h = "20px",
           .tooltip = "Click to remove", .className = "bg-background/70 hover:bg-surface-alt") {
-        chart_run(name, 13, s.text);
-        chart_run(v0, 13, c);
+        run(name, 13, s.text);
+        run(v0, 13, c);
         if (v1)
-            chart_run(v1, 13, c);
+            run(v1, 13, c);
         if (rcShowsHover(id))
             rcIconX(13.0f, s.textMuted);
     }
@@ -1290,8 +1256,9 @@ static void legend_indicators(AppState *st, int bar) {
 
 /* The chart's head, TradingView's top-left block: what this is, and the numbers of the bar
    under the crosshair, written straight onto the plot as TradingView's are. The text passes
-   the pointer through; the Buy and Sell quotes and the indicator rows take it. */
-static void chart_legend(AppState *st, bool wide, bool rich) {
+   the pointer through; the Buy and Sell quotes and the indicator rows take it. `inset` is the
+   left margin of the head and of the rows under it. */
+static void chart_legend(AppState *st, bool wide, bool rich, float inset) {
     const RC_Style s = rcGetStyle();
     const TrStore *t = &st->store;
     const TrInstrument *it = tr_selected(t);
@@ -1299,12 +1266,15 @@ static void chart_legend(AppState *st, bool wide, bool rich) {
     const char *caption = rcFormat(&st->frame, "%s \xc2\xb7 %s \xc2\xb7 %s", it->name,
                                    IV_NAME[t->interval], it->exchange).chars;
 
-    rcColumn(.id = "lg_head", .gap = 2, .px = 8, .py = 4,
+    rcColumn(.id = "lg_head", .gap = 2, .pl = inset, .pr = 8, .py = 4,
              .floating = { .to = RC_ATTACH_PARENT, .capture = RC_CAPTURE_PASSTHROUGH,
                            .clip = RC_CLIP_TO_PARENT }) {
         rcRow(.gap = 12, .align = "cl") {
-            chart_run_bold(wide ? caption : it->symbol, 14, s.text);
-            rcBox(.bg = s.success, .borderRadius = "all-full", .w = "7px", .h = "7px") {}
+            run_bold(wide ? caption : it->symbol, 14, s.text);
+            /* The live dot breathes with the newest close's ring (draw_pulse). */
+            const float phase = (float)(t->clock * 0.5 - (double)(int64_t)(t->clock * 0.5));
+            rcBox(.bg = rcWithAlpha(s.success, 0.55f + 0.45f * (1.0f - phase)),
+                  .borderRadius = "all-full", .w = "7px", .h = "7px") {}
             if (wide)
                 legend_ohlc(st, bar, true);
         }
@@ -1322,7 +1292,7 @@ static void chart_legend(AppState *st, bool wide, bool rich) {
        review of the ticket's quantity. */
     const char *sell = num_label(st, tr_fmt_price, t->bids[0].price);
     const char *buy = num_label(st, tr_fmt_price, t->asks[0].price);
-    rcColumn(.id = "lg_rows", .gap = 2, .pb = 2, .pl = 8, .pr = 4,
+    rcColumn(.id = "lg_rows", .gap = 2, .pb = 2, .pl = inset, .pr = 4,
              .floating = { .to = RC_ATTACH_PARENT, .offset = { 0.0f, wide ? 30.0f : 48.0f },
                            .clip = RC_CLIP_TO_PARENT }) {
         /* A tint at rest and the side's full color under the pointer; the words on it are
@@ -1332,16 +1302,16 @@ static void chart_legend(AppState *st, bool wide, bool rich) {
             rcColumn(.id = "qt_sell", .px = 8, .py = 2, .align = "cl", .borderRadius = "all-xs",
                      .tooltip = "Sell at the bid: review the ticket's quantity",
                      .className = "bg-danger/16 hover:bg-danger") {
-                chart_run("SELL", 11, hot ? pal.onSide : s.danger);
-                chart_run_bold(sell, 13, hot ? pal.onSide : s.danger);
+                run("SELL", 11, hot ? pal.onSide : s.danger);
+                run_bold(sell, 13, hot ? pal.onSide : s.danger);
             }
-            chart_run(t->spreadStr, 12, s.textMuted);
+            run(t->spreadStr, 12, s.textMuted);
             hot = rcShowsHover("qt_buy");
             rcColumn(.id = "qt_buy", .px = 8, .py = 2, .align = "cl", .borderRadius = "all-xs",
                      .tooltip = "Buy at the ask: review the ticket's quantity",
                      .className = "bg-success/16 hover:bg-success") {
-                chart_run("BUY", 11, hot ? pal.onSide : s.success);
-                chart_run_bold(buy, 13, hot ? pal.onSide : s.success);
+                run("BUY", 11, hot ? pal.onSide : s.success);
+                run_bold(buy, 13, hot ? pal.onSide : s.success);
             }
         }
         const bool toSell = rcClicked("qt_sell"), toBuy = rcClicked("qt_buy");
@@ -1381,7 +1351,7 @@ static void order_chips(AppState *st) {
               .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                             .element = RC_ANCHOR_CENTER_RIGHT, .offset = { x, y },
                             .clip = RC_CLIP_TO_PARENT }) {
-            chart_run(o->label, 12, c);
+            run(o->label, 12, c);
             rcBox(.id = id, .align = "cc", .borderRadius = "all-xs", .w = "18px", .h = "18px",
                   .tooltip = "Cancel this order", .className = "hover:bg-surface-alt") {
                 rcIconX(12.0f, rcShowsHover(id) ? s.text : s.textMuted);
@@ -1425,8 +1395,8 @@ static void position_chip(const AppState *st, RC_Box box) {
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_CENTER_LEFT, .offset = { past_legend(box, y), y },
                         .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_TO_PARENT }) {
-        chart_run(it->sharesStr, 12, pal.accent);
-        chart_run(it->plStr, 12, tr_dir(it->pl));
+        run(it->sharesStr, 12, pal.accent);
+        run(it->plStr, 12, tr_dir(it->pl));
     }
 }
 
@@ -1454,9 +1424,9 @@ static void measure_label(AppState *st) {
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_BOTTOM_CENTER, .offset = { x, y },
                         .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_TO_PARENT }) {
-        chart_run_bold(move, 12, pal.onSide);
-        chart_run(pct, 12, pal.onSide);
-        chart_run(span, 12, pal.onSide);
+        run_bold(move, 12, pal.onSide);
+        run(pct, 12, pal.onSide);
+        run(span, 12, pal.onSide);
     }
 }
 
@@ -1468,7 +1438,7 @@ static const char *order_label(AppState *st, const char *side, const char *symbo
 }
 
 /* The plot itself: the custom draw under its labels, and the menu a right click opens. */
-static void chart_plot(AppState *st, bool wide, bool finger) {
+static void chart_plot(AppState *st, bool wide, bool finger, float inset) {
     const RC_Style s = rcGetStyle();
     const RC_Box box = rcGetElementBox("plot");
     const TrPlot *p = &st->plot;
@@ -1476,11 +1446,13 @@ static void chart_plot(AppState *st, bool wide, bool finger) {
 
     plot_compute(st, box);
     plot_input(st, box, finger);
-    /* The wheel zooms the chart, so it is kept from every scroller around the plot. */
+    /* The wheel zooms the chart, so it is kept from every scroller around the plot. The root's
+       select-none reaches every label on it, the floating ones too: none takes a selection, so
+       a drag across the plot always pans. */
     rcBox(.id = "plot", .overflow = "hidden", .captureWheel = true, .w = "grow", .h = "grow") {
         rcCustomDraw(draw_plot, st, s.text);
         /* A phone has its big Buy and Sell, and its plot is too small to cover with rows. */
-        chart_legend(st, wide, !finger && p->w >= 480.0f && p->h >= 280.0f);
+        chart_legend(st, wide, !finger && p->w >= 480.0f && p->h >= 280.0f, inset);
         order_chips(st);
         position_chip(st, box);
         if (st->placing || st->measuring)
@@ -1489,11 +1461,11 @@ static void chart_plot(AppState *st, bool wide, bool finger) {
             const int bar = p->cross ? p->crossBar : t->barCount - 1;
             const int32_t rsi = t->series[TR_SER_RSI][bar];
             const char *rsiStr = rsi != TR_NONE ? num_label(st, tr_fmt_price, rsi) : "";
-            rcRow(.gap = 6, .px = 8, .py = 2, .align = "cl",
+            rcRow(.gap = 6, .pl = inset, .pr = 8, .py = 2, .align = "cl",
                   .floating = { .to = RC_ATTACH_PARENT, .offset = { 0.0f, p->rsiY },
                                 .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_TO_PARENT }) {
-                chart_run("RSI 14", 13, s.text);
-                chart_run(rsiStr, 13, pal.rsi);
+                run("RSI 14", 13, s.text);
+                run(rsiStr, 13, pal.rsi);
             }
         }
     }
@@ -1534,7 +1506,7 @@ static void axis_label(const char *text, float y, RC_Color color) {
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_CENTER_LEFT, .offset = { 0.0f, y },
                         .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_TO_PARENT }) {
-        chart_run(text, 12, color);
+        run(text, 12, color);
     }
 }
 
@@ -1544,7 +1516,7 @@ static void axis_tag(const char *text, float y, RC_Color bg, RC_Color ink) {
           .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_TOP_LEFT,
                         .element = RC_ANCHOR_CENTER_LEFT, .offset = { 0.0f, y },
                         .capture = RC_CAPTURE_PASSTHROUGH, .clip = RC_CLIP_TO_PARENT }) {
-        chart_run(text, 12, ink);
+        run(text, 12, ink);
     }
 }
 
@@ -1665,9 +1637,9 @@ static void price_axis(AppState *st) {
                                    .offset = { 0.0f, lastY },
                                    .capture = RC_CAPTURE_PASSTHROUGH,
                                    .clip = RC_CLIP_TO_PARENT }) {
-                chart_run_bold(it->priceStr, 12, pal.onSide);
+                run_bold(it->priceStr, 12, pal.onSide);
                 if (countdown[0])
-                    chart_run(countdown, 11, pal.onSide);
+                    run(countdown, 11, pal.onSide);
             }
         }
         if (p->cross) {
@@ -1720,9 +1692,9 @@ static void time_axis(AppState *st) {
                                     .capture = RC_CAPTURE_PASSTHROUGH,
                                     .clip = RC_CLIP_TO_PARENT }) {
                     if (p->xTickDay[k])
-                        chart_run_bold(p->xTickStr[k], 12, s.text);
+                        run_bold(p->xTickStr[k], 12, s.text);
                     else
-                        chart_run(p->xTickStr[k], 12, s.textMuted);
+                        run(p->xTickStr[k], 12, s.textMuted);
                 }
             }
             if (stamp) {
@@ -1732,11 +1704,11 @@ static void time_axis(AppState *st) {
                                     .element = RC_ANCHOR_CENTER_LEFT, .offset = { tagX, 0.0f },
                                     .capture = RC_CAPTURE_PASSTHROUGH,
                                     .clip = RC_CLIP_TO_PARENT }) {
-                    chart_run(stamp, 12, RC_WHITE);
+                    run(stamp, 12, RC_WHITE);
                 }
             }
         }
-        rcBox(.bg = s.border, .w = "1px", .h = "grow") {}
+        rcBox(.h = "grow", .wType = RC_PX(1), .className = "border-l border-border") {}
         rcBox(.align = "cc", .h = "grow", .wType = RC_PX(TR_AXIS_W - 1)) {
             const bool moved = st->viewEnd != 0.0f || st->range >= 0 || st->barPx != 7.0f;
             if (icon_button("view_reset", rcIconRotateCw, false, moved, 22, "Reset the chart view"))
@@ -1813,20 +1785,21 @@ static void range_bar(AppState *st, float paneW) {
     }
 }
 
-/* The chart pane, plot and scales, with the range buttons beneath. */
-static void chart_pane(AppState *st, float paneW, bool finger, bool rangeRow) {
+/* The chart pane, plot and scales, with the range buttons beneath. `inset` is the margin the
+   plot's captions keep from its left edge: the one the page around the pane stands on. */
+static void chart_pane(AppState *st, float paneW, bool finger, bool rangeRow, float inset) {
     const RC_Style s = rcGetStyle();
 
     rcColumn(.bg = s.background, .w = "grow", .h = "grow") {
         rcRow(.w = "grow", .h = "grow") {
-            chart_plot(st, paneW >= 620.0f, finger);
-            rcBox(.bg = s.border, .w = "1px", .h = "grow") {}
+            chart_plot(st, paneW >= 620.0f, finger, inset);
+            rcBox(.h = "grow", .wType = RC_PX(1), .className = "border-l border-border") {}
             price_axis(st);
         }
-        hline();
+        hairline();
         time_axis(st);
         if (rangeRow) {
-            hline();
+            hairline();
             range_bar(st, paneW);
         }
     }
@@ -1900,24 +1873,24 @@ static void trend(AppState *st, int i, const TrInstrument *it, RC_Color color) {
 
 /* The right column's top: the board of symbols. Every row is a way in: it opens the chart,
    the ticket and the book on that symbol. A quote that just ticked flashes its direction. */
-static void watchlist(AppState *st, float paneW, int rowH) {
+static void watchlist(AppState *st, int rowH) {
     static const char *const FILTERS[] = { "All", "Gainers", "Losers", "Holdings" };
     const RC_Style s = rcGetStyle();
     TrStore *t = &st->store;
     int order[TR_MAX_INSTRUMENTS];
     const int n = watch_order(st, order);
-    int px[WC_COUNT], hidden = 0;
-    const unsigned keep = fit_columns(WATCH_COLS, WC_COUNT, body_width("watch_table", paneW), px,
-                                      &hidden);
     RC_TableColumn cols[WC_COUNT];
-    const int ncols = table_columns(WC_COUNT, keep, px, cols);
     int picked = -1;
 
-    rcRow(.gap = 8, .px = 12, .align = "cl", .w = "grow", .h = "36px") {
+    table_columns(WATCH_COLS, WC_COUNT, cols);
+
+    /* The column's left edge is the table's: the title, the symbols and the ticket's lines
+       under them start on one line. */
+    rcRow(.gap = 8, .pl = TR_CELL_PL, .pr = 12, .align = "cl", .w = "grow", .h = "36px") {
         run_bold("Watchlist", 14, s.text);
         run(rcFormat(&st->frame, "%d", n).chars, 12, s.textMuted);
         rcSpacer() {}
-        hidden_tip("wl_hidden", hidden);
+        hidden_tip("wl_hidden", n > 0 ? "watch_table" : NULL);
         if (rcBeginMenu("wl_filter", FILTERS[st->watchFilter], .caret = true)) {
             for (int f = 0; f < 4; f++)
                 if (check_item(FILTERS[f], st->watchFilter == f))
@@ -1925,9 +1898,10 @@ static void watchlist(AppState *st, float paneW, int rowH) {
             rcEndMenu();
         }
     }
-    table_head(WATCH_COLS, WC_COUNT, keep, px, WATCH_HEAD_IDS, st->sortColumn, st->sortDown);
+    table_head("watch_table", WATCH_COLS, WC_COUNT, WATCH_HEAD_IDS, st->sortColumn,
+               st->sortDown);
     for (int c = 0; c < WC_COUNT; c++) {
-        if (keep >> c & 1u && WATCH_HEAD_IDS[c] && rcClicked(WATCH_HEAD_IDS[c])) {
+        if (WATCH_HEAD_IDS[c] && rcClicked(WATCH_HEAD_IDS[c])) {
             if (st->sortColumn != c) {
                 st->sortColumn = c;
                 st->sortDown = c != WC_SYM;
@@ -1941,7 +1915,10 @@ static void watchlist(AppState *st, float paneW, int rowH) {
     rcBox(.w = "grow", .h = "grow") {
         if (n == 0) {
             table_empty("Nothing to show", "No symbol passes this filter");
-        } else if (begin_table("watch_table", cols, ncols)) {
+        } else if (begin_table("watch_table", cols, WC_COUNT)) {
+            /* Past rcBeginTable the answer is this frame's: the cells follow it. */
+            const uint64_t hidden = rcTableHiddenColumns("watch_table");
+
             for (int r = 0; r < n; r++) {
                 const int i = order[r];
                 const TrInstrument *it = &t->inst[i];
@@ -1956,8 +1933,8 @@ static void watchlist(AppState *st, float paneW, int rowH) {
                         run_bold(it->symbol, 13, s.text);
                     }
                 }
-                if (keep >> WC_TREND & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, WC_TREND)) {
                     rcBox(.px = 4, .py = 7, .w = "grow", .hType = RC_PX(rowH)) {
                         trend(st, i, it, dir);
                     }
@@ -2009,7 +1986,8 @@ static bool side_segment(const char *id, const char *label, bool active, bool bu
 
     rcBox(.id = id, .focusable = true, .align = "cc", .borderRadius = "all-sm", .w = "grow",
           .hType = RC_PX(h), .className = look) {
-        run_bold(label, 14, active ? pal.onSide : s.textMuted);
+        rcTextC(label, .font = rcFontSemibold(14.0f), .color = active ? pal.onSide : s.textMuted,
+                .wrap = "n", .select = RC_SELECT_NONE);
     }
     return rcClicked(id);
 }
@@ -2058,8 +2036,10 @@ static void order_ticket(AppState *st, bool finger) {
         if (side_segment("seg_sell", "Sell", !buy, false, h - 4))
             st->orderSide = TR_SELL;
     }
+    /* A label beside a field is set at the field's own text size, so the two share one line
+       box and sit level. */
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
-        run("Order type", 13, s.textMuted);
+        run("Order type", TR_BODY_SIZE, s.textMuted);
         rcSpacer() {}
         rcBox(.wType = RC_PX(128)) {
             if (rcCombo("order_type", &st->orderType, ORDER_TYPES, 3, .className = fieldClass)
@@ -2068,7 +2048,7 @@ static void order_ticket(AppState *st, bool finger) {
         }
     }
     rcRow(.gap = 4, .align = "cl", .w = "grow") {
-        run("Shares", 13, s.textMuted);
+        run("Shares", TR_BODY_SIZE, s.textMuted);
         rcSpacer() {}
         if (rcButton("qty_less", "", .disabled = st->ticketQty <= 1, .className = fieldClass,
                      .leadingIcon = rcIconMinus))
@@ -2084,7 +2064,8 @@ static void order_ticket(AppState *st, bool finger) {
     }
     if (st->orderType != TR_MARKET) {
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
-            run(st->orderType == TR_LIMIT ? "Limit price" : "Stop price", 13, s.textMuted);
+            run(st->orderType == TR_LIMIT ? "Limit price" : "Stop price", TR_BODY_SIZE,
+                s.textMuted);
             rcSpacer() {}
             rcBox(.wType = RC_PX(128)) {
                 rcTextInput("price_in", st->priceText, (int)sizeof st->priceText,
@@ -2094,10 +2075,10 @@ static void order_ticket(AppState *st, bool finger) {
             keep_number(st->priceText, true);
         }
     }
-    hline();
+    hairline();
     rcColumn(.w = "grow") {
-        ticket_value(st->orderType == TR_MARKET ? "Est. price" : "Price", st->avgStr, s.text,
-                     false);
+        ticket_value(st->orderType == TR_MARKET ? "Estimated price" : "Price", st->avgStr,
+                     s.text, false);
         ticket_value(buy ? "Estimated cost" : "Estimated credit", st->estimateStr, s.text, true);
     }
     const char *title = rcFormat(&st->frame, "Review %s %s", buy ? "buy" : "sell",
@@ -2163,7 +2144,9 @@ static void depth_ladder(AppState *st, int availH, bool sideBySide) {
         if (t->bids[l].size > maxSize)
             maxSize = t->bids[l].size;
     }
-    rcRow(.gap = 8, .px = 12, .align = "cl", .w = "grow", .h = "34px") {
+    /* The heading keeps the rows' own 8 px, so its title stands over the prices and the spread
+       over the sizes. */
+    rcRow(.gap = 8, .px = 8, .align = "cl", .w = "grow", .h = "34px") {
         run_bold("Order book", 13, s.text);
         rcSpacer() {}
         run("Spread", 12, s.textMuted);
@@ -2206,20 +2189,22 @@ static const TrCol POS_COLS[PC_COUNT] = {
     { "P&L %", "+100.00%", 0, true, 1, true }, { "", "", 92, false, 0, true },
 };
 
-static void positions_table(AppState *st, unsigned keep, const int *px, int rowH) {
+static void positions_table(AppState *st, int rowH) {
     TrStore *t = &st->store;
     RC_TableColumn cols[PC_COUNT];
-    const int ncols = table_columns(PC_COUNT, keep, px, cols);
     int picked = -1, closing = -1;
 
     if (t->holdings == 0) {
         table_empty("No open positions", "Fills from the ticket appear here");
         return;
     }
-    table_head(POS_COLS, PC_COUNT, keep, px, NULL, -1, false);
+    table_columns(POS_COLS, PC_COUNT, cols);
+    table_head("pos_table", POS_COLS, PC_COUNT, NULL, -1, false);
     rcBox(.w = "grow", .h = "grow") {
-        if (begin_table("pos_table", cols, ncols)) {
+        if (begin_table("pos_table", cols, PC_COUNT)) {
             const RC_Style s = rcGetStyle();
+            const uint64_t hidden = rcTableHiddenColumns("pos_table");
+
             for (int i = 0; i < t->count; i++) {
                 const TrInstrument *it = &t->inst[i];
                 if (!it->shares)
@@ -2232,24 +2217,20 @@ static void positions_table(AppState *st, unsigned keep, const int *px, int rowH
                 cell_bold(it->symbol, s.text, rowH);
                 rcTableNext();
                 cell(it->sharesStr, 13, s.text, true, rowH);
-                if (keep >> PC_AVG & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, PC_AVG))
                     cell(it->avgStr, 13, s.text, true, rowH);
-                }
-                if (keep >> PC_LAST & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, PC_LAST))
                     cell(it->priceStr, 13, s.text, true, rowH);
-                }
-                if (keep >> PC_VALUE & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, PC_VALUE))
                     cell(it->valueStr, 13, s.text, true, rowH);
-                }
                 rcTableNext();
                 cell(it->plStr, 13, pl, true, rowH);
-                if (keep >> PC_PCT & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, PC_PCT))
                     cell(it->plPctStr, 13, pl, true, rowH);
-                }
                 rcTableNext();
                 if (cell_action(row_id(st, ID_POS_CLOSE, i), "Close", rowH))
                     closing = i;
@@ -2282,20 +2263,22 @@ static const TrCol ORDER_COLS[OC_COUNT] = {
     { "Placed", "12:42", 0, true, 1, true }, { "", "", 92, false, 0, true },
 };
 
-static void orders_table(AppState *st, unsigned keep, const int *px, int rowH) {
+static void orders_table(AppState *st, int rowH) {
     TrStore *t = &st->store;
     RC_TableColumn cols[OC_COUNT];
-    const int ncols = table_columns(OC_COUNT, keep, px, cols);
     int cancel = -1, picked = -1;
 
     if (t->workingCount == 0) {
         table_empty("No working orders", "A limit or stop order rests here until it fills");
         return;
     }
-    table_head(ORDER_COLS, OC_COUNT, keep, px, NULL, -1, false);
+    table_columns(ORDER_COLS, OC_COUNT, cols);
+    table_head("ord_table", ORDER_COLS, OC_COUNT, NULL, -1, false);
     rcBox(.w = "grow", .h = "grow") {
-        if (begin_table("ord_table", cols, ncols)) {
+        if (begin_table("ord_table", cols, OC_COUNT)) {
             const RC_Style s = rcGetStyle();
+            const uint64_t hidden = rcTableHiddenColumns("ord_table");
+
             for (int k = 0; k < t->workingCount; k++) {
                 const TrWorking *o = &t->working[k];
                 const TrInstrument *it = &t->inst[o->inst];
@@ -2305,22 +2288,19 @@ static void orders_table(AppState *st, unsigned keep, const int *px, int rowH) {
                 cell_bold(it->symbol, s.text, rowH);
                 rcTableNext();
                 cell_side(o->side == TR_BUY, rowH);
-                if (keep >> OC_TYPE & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, OC_TYPE))
                     cell(ORDER_TYPES[o->type], 13, s.textMuted, false, rowH);
-                }
                 rcTableNext();
                 cell(o->qtyStr, 13, s.text, true, rowH);
                 rcTableNext();
                 cell(o->priceStr, 13, s.text, true, rowH);
-                if (keep >> OC_LAST & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, OC_LAST))
                     cell(it->priceStr, 13, s.textMuted, true, rowH);
-                }
-                if (keep >> OC_TIME & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, OC_TIME))
                     cell(o->placedStr, 13, s.textMuted, true, rowH);
-                }
                 rcTableNext();
                 if (cell_action(row_id(st, ID_ORDER_X, o->tag), "Cancel", rowH))
                     cancel = k;
@@ -2346,10 +2326,9 @@ static const TrCol FILL_COLS[HC_COUNT] = {
 };
 
 /* The fill log, newest first, each row a real entry in the account's books. */
-static void history_table(AppState *st, unsigned keep, const int *px, int rowH) {
+static void history_table(AppState *st, int rowH) {
     TrStore *t = &st->store;
     RC_TableColumn cols[HC_COUNT];
-    const int ncols = table_columns(HC_COUNT, keep, px, cols);
     const RC_Style s = rcGetStyle();
     int picked = -1;
 
@@ -2357,9 +2336,12 @@ static void history_table(AppState *st, unsigned keep, const int *px, int rowH) 
         table_empty("No fills yet", "Every fill from the ticket is logged here");
         return;
     }
-    table_head(FILL_COLS, HC_COUNT, keep, px, NULL, -1, false);
+    table_columns(FILL_COLS, HC_COUNT, cols);
+    table_head("fill_table", FILL_COLS, HC_COUNT, NULL, -1, false);
     rcBox(.w = "grow", .h = "grow") {
-        if (begin_table("fill_table", cols, ncols)) {
+        if (begin_table("fill_table", cols, HC_COUNT)) {
+            const uint64_t hidden = rcTableHiddenColumns("fill_table");
+
             for (int k = t->fillCount - 1; k >= 0; k--) {
                 const TrFill *f = &t->fills[k];
                 const char *id = row_id(st, ID_FILL, f->tag);
@@ -2370,21 +2352,18 @@ static void history_table(AppState *st, unsigned keep, const int *px, int rowH) 
                 cell_bold(t->inst[f->inst].symbol, s.text, rowH);
                 rcTableNext();
                 cell_side(f->side == TR_BUY, rowH);
-                if (keep >> HC_QTY & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, HC_QTY))
                     cell(f->qtyStr, 13, s.text, true, rowH);
-                }
                 rcTableNext();
                 cell(f->priceStr, 13, s.text, true, rowH);
-                if (keep >> HC_VALUE & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, HC_VALUE))
                     cell(f->valueStr, 13, s.text, true, rowH);
-                }
-                if (keep >> HC_PL & 1u) {
-                    rcTableNext();
+                rcTableNext();
+                if (column_shown(hidden, HC_PL))
                     cell(f->realizedStr, 13,
                          f->side == TR_SELL ? tr_dir(f->realized) : s.textMuted, true, rowH);
-                }
                 if (rcClicked(id))
                     picked = f->inst;
             }
@@ -2399,23 +2378,36 @@ static void history_table(AppState *st, unsigned keep, const int *px, int rowH) 
 }
 
 /* The equity curve's axes, in the words a reader wants: dollars and clock times. */
-static int equity_axis_money(double v, char *out, int cap, void *user) {
+static int equity_axis_money(double v, char *out, int cap, void *userData) {
     const int k = tr_fmt_cash((int64_t)(v * 100.0), out, cap) - 3;
 
-    (void)user;
+    (void)userData;
     out[k] = '\0';     /* a tick reads in whole dollars */
     return k;
 }
 
-static int equity_readout_money(double v, char *out, int cap, void *user) {
-    (void)user;
+static int equity_readout_money(double v, char *out, int cap, void *userData) {
+    (void)userData;
     return tr_fmt_cash((int64_t)(v * 100.0), out, cap);
 }
 
-static int equity_axis_time(double v, char *out, int cap, void *user) {
-    const TrStore *t = (const TrStore *)user;
+static int equity_axis_time(double v, char *out, int cap, void *userData) {
+    const TrStore *t = (const TrStore *)userData;
 
     return tr_fmt_time(t->equityStart + (int64_t)v * t->equityStep, out, cap);
+}
+
+/* The phone curve's scrub: the time within a day, the day and time within a week, and past a
+   week only the day, as a phone broker reads its own. */
+static int equity_scrub_time(double v, char *out, int cap, void *userData) {
+    const TrStore *t = (const TrStore *)userData;
+    const int64_t sec = t->equityStart + (int64_t)v * t->equityStep;
+    const int64_t span = (int64_t)t->equityStep * (TR_EQUITY_N - 1);
+
+    if (span <= TR_SESSION_SEC)
+        return tr_fmt_time(sec, out, cap);
+    tr_fmt_stamp(sec, span > 5 * TR_SESSION_SEC ? TR_SESSION_SEC : 0, out, cap);
+    return (int)strlen(out);
 }
 
 /* A figure of the account: its name over its value. */
@@ -2520,12 +2512,13 @@ static void account_panel(AppState *st) {
         }
         rcBox(.w = "grow", .h = "grow") {
             rcChart("equity_chart", &equity, 1, .className = "text-[12px]", .x = x, .y = y,
-                    .tooltip = true);
+                    .tooltip = true, .tooltipPlace = RC_CHART_TOOLTIP_PLACE_CORNER);
         }
     }
 }
 
-/* A tab over the bottom panel, and a keyboard stop: Tab reaches it, and Enter or Space opens it. */
+/* A tab over the bottom panel, and a keyboard stop: Tab reaches it, and Enter or Space opens it.
+   `px` is its padding either side. */
 static bool panel_tab(const char *id, const char *label, const char *count, bool active, int px) {
     const RC_Style s = rcGetStyle();
 
@@ -2534,9 +2527,11 @@ static bool panel_tab(const char *id, const char *label, const char *count, bool
     rcColumn(.id = id, .focusable = true, .pt = 2, .px = (float)px, .align = "cc", .h = "grow") {
         rcBox(.h = "grow") {}
         rcRow(.gap = 6, .align = "cl") {
-            run(label, 13, active || rcShowsHover(id) ? s.text : s.textMuted);
+            rcTextC(label, .color = active || rcShowsHover(id) ? s.text : s.textMuted,
+                    .size = 13, .wrap = "n", .select = RC_SELECT_NONE);
             if (count)
-                run(count, 12, s.textMuted);
+                rcTextC(count, .color = s.textMuted, .size = 12, .wrap = "n",
+                        .select = RC_SELECT_NONE);
         }
         rcBox(.h = "grow") {}
         rcBox(.bg = active ? s.primary : RC_UNSET_COLOR, .w = "grow", .h = "2px") {}
@@ -2553,32 +2548,31 @@ static void strip_figure(const char *label, const char *value, RC_Color color) {
 }
 
 /* The trading panel under the chart: tabs on the left, the account strip on the right, the
-   book in a column of its own when there is room. The open table's columns are resolved first,
-   because its +N tip stands in the tab row above it, in flow, where it can cover nothing. */
+   book in a column of its own when there is room. The open table's +N tip stands in the tab row
+   above it, in flow, where it can cover nothing. */
 static void trading_panel(AppState *st, TrArm arm, float panelW, int panelH, bool finger) {
     const RC_Style s = rcGetStyle();
     TrStore *t = &st->store;
     const int rowH = finger ? TR_FINGER_H : TR_ROW_H;
     const bool depthColumn = arm == TR_ARM_DESK;
     const float tableW = panelW - (depthColumn ? (float)TR_DEPTH_W + 1.0f : 0.0f);
-    const int tabPx = depthColumn ? 12 : 8;
-    int px[TR_MAX_COLS], hidden = 0;
-    unsigned keep = 0;
     int tab = st->tab;
 
     if (depthColumn && tab == TR_TAB_DEPTH)
         tab = TR_TAB_POSITIONS;
-    if (tab == TR_TAB_POSITIONS && t->holdings)
-        keep = fit_columns(POS_COLS, PC_COUNT, body_width("pos_table", tableW), px, &hidden);
-    else if (tab == TR_TAB_ORDERS && t->workingCount)
-        keep = fit_columns(ORDER_COLS, OC_COUNT, body_width("ord_table", tableW), px, &hidden);
-    else if (tab == TR_TAB_HISTORY && t->fillCount)
-        keep = fit_columns(FILL_COLS, HC_COUNT, body_width("fill_table", tableW), px, &hidden);
+    const char *table = tab == TR_TAB_POSITIONS && t->holdings ? "pos_table"
+                      : tab == TR_TAB_ORDERS && t->workingCount ? "ord_table"
+                      : tab == TR_TAB_HISTORY && t->fillCount ? "fill_table" : NULL;
     const char *nPos = rcFormat(&st->frame, "%d", t->holdings).chars;
     const char *nOrd = rcFormat(&st->frame, "%d", t->workingCount).chars;
     const char *nFil = rcFormat(&st->frame, "%d", t->fillCount).chars;
+    /* Beside the order book a tab is padded as a table's cell is, so the first tab's label stands
+       over the first column. Without it the pane holds a fifth tab, and at the 760 px window floor
+       a cell's padding on all five pushes the +N tip past the pane's edge. */
+    const int tabPx = depthColumn ? TR_CELL_PL : 8;
     rcRow(.bg = s.border, .gap = 1, .w = "grow", .hType = RC_PX(panelH)) {
-        rcColumn(.bg = s.surface, .w = "grow", .h = "grow") {
+        /* min-w-0 here too: beside the order book the tables' columns are no floor either. */
+        rcColumn(.bg = s.surface, .w = "grow", .h = "grow", .className = "min-w-0") {
             rcRow(.gap = 2, .pr = 8, .align = "cl", .w = "grow", .hType = RC_PX(TR_TAB_H)) {
                 if (panel_tab("tab_pos", "Positions", nPos, tab == TR_TAB_POSITIONS, tabPx))
                     st->tab = TR_TAB_POSITIONS;
@@ -2597,18 +2591,18 @@ static void trading_panel(AppState *st, TrArm arm, float panelW, int panelH, boo
                     strip_figure("Unrealized", t->unrealizedStr, tr_dir(t->unrealized));
                     rcBox(.w = "4px") {}
                 }
-                hidden_tip("panel_hidden", hidden);
+                hidden_tip("panel_hidden", table);
             }
-            hline();
+            hairline();
             switch (tab) {
             case TR_TAB_POSITIONS:
-                positions_table(st, keep, px, rowH);
+                positions_table(st, rowH);
                 break;
             case TR_TAB_ORDERS:
-                orders_table(st, keep, px, rowH);
+                orders_table(st, rowH);
                 break;
             case TR_TAB_HISTORY:
-                history_table(st, keep, px, rowH);
+                history_table(st, rowH);
                 break;
             case TR_TAB_ACCOUNT:
                 account_panel(st);
@@ -2692,7 +2686,8 @@ static void chart_toolbar(AppState *st, bool roomy) {
           .borderRadius = "all-sm", .noDrag = true, .hType = RC_PX(TR_BAR_CTL),
           .tooltip = "Search symbols (" PRIMARY_KEY "+K)", .className = control_class(false)) {
         rcIconSearch(15.0f, s.textMuted);
-        run_bold(it->symbol, 14, s.text);
+        rcTextC(it->symbol, .font = rcFontSemibold(14.0f), .color = s.text, .wrap = "n",
+                .select = RC_SELECT_NONE);
     }
     if (rcClicked("sym_btn"))
         open_search(st);
@@ -2738,16 +2733,18 @@ static void chart_toolbar(AppState *st, bool roomy) {
 /* The desks' top band. It is the window's titlebar too: RC_ID_WINDOW_DRAG moves the window from
    anywhere not marked .noDrag, and the band keeps its height under zoom, because the drag
    strip the OS tracks is pinned at .titlebar.height. */
-static void top_bar(AppState *st, TrArm arm, float viewW) {
+static void titlebar(AppState *st, TrArm arm, float viewW) {
     const RC_Style s = rcGetStyle();
+    /* The phone's pages stand on a 16 px margin, and the band over them starts on it too. */
+    const float startPad = arm == TR_ARM_PHONE ? 16.0f : 12.0f;
     /* On a desktop the window controls close the band at the window's edge, as an OS
        titlebar's do. A phone draws none and has no focus button, so its last control
        keeps the margin the band's left end has. */
-    const float endPad = arm == TR_ARM_PHONE && rcWindowControlsWidth() <= 0.0f ? 12.0f : 0.0f;
+    const float endPad = arm == TR_ARM_PHONE && rcWindowControlsWidth() <= 0.0f ? startPad : 0.0f;
 
     rcUnzoomed()
-    rcRow(.id = RC_ID_WINDOW_DRAG, .bg = s.chrome, .gap = 8, .pl = 12, .pr = endPad, .align = "cl",
-          .w = "grow", .hType = RC_PX(TR_TOPBAR_H)) {
+    rcRow(.id = RC_ID_WINDOW_DRAG, .bg = s.chrome, .gap = 8, .pl = startPad, .pr = endPad,
+          .align = "cl", .w = "grow", .hType = RC_PX(TR_TOPBAR_H)) {
         rcIconRayClayLogo(22.0f);
         if (arm == TR_ARM_PHONE) {
             run_bold("RayClay Markets", 14, s.text);
@@ -2768,7 +2765,7 @@ static void top_bar(AppState *st, TrArm arm, float viewW) {
             rcRow(.gap = 2, .align = "cl", .noDrag = true) {
                 if (icon_button("focus_btn", st->focusMode ? rcIconShrink : rcIconExpand,
                                 st->focusMode, true, TR_BAR_CTL,
-                                st->focusMode ? "Show the panels (F)" : "Chart only (F)"))
+                                st->focusMode ? "Show the panels (f)" : "Chart only (f)"))
                     st->focusMode = !st->focusMode;
             }
         }
@@ -2799,12 +2796,12 @@ static void tool_rail(AppState *st, bool finger) {
         tool_button(st, "t_hline", rcIconSeparatorHorizontal, TR_TOOL_HLINE, side,
                     "Horizontal line: click a price");
         tool_button(st, "t_meas", rcIconRuler, TR_TOOL_MEASURE, side, "Measure: click two points");
-        rcBox(.bg = s.border, .w = "24px", .h = "1px") {}
+        rcBox(.w = "24px", .hType = RC_PX(1), .className = "border-t border-border") {}
         if (icon_button("z_in", rcIconZoomIn, false, st->barPx < 40.0f, side, "Zoom in (+)"))
             zoom_at(st, mid, 1.3f);
         if (icon_button("z_out", rcIconZoomOut, false, st->barPx > 2.0f, side, "Zoom out (-)"))
             zoom_at(st, mid, 1.0f / 1.3f);
-        rcBox(.bg = s.border, .w = "24px", .h = "1px") {}
+        rcBox(.w = "24px", .hType = RC_PX(1), .className = "border-t border-border") {}
         if (icon_button("t_magnet", rcIconMagnet, st->magnet, true, side,
                         "Magnet: snap to open, high, low, close"))
             st->magnet = !st->magnet;
@@ -2891,6 +2888,7 @@ static void equity_curve(AppState *st, float base, RC_Color color) {
     series[0].count = TR_EQUITY_N;
     series[0].kind = RC_SERIES_AREA;
     series[0].color = color;
+    series[0].label = "Portfolio";
     series[0].thickness = 1.25f;
     if (level) {               /* a full arena draws the curve alone */
         level[0] = level[1] = base;
@@ -2904,9 +2902,15 @@ static void equity_curve(AppState *st, float base, RC_Color color) {
     x.hide = y.hide = true;
     x.min = RC_VAL(0.0f);
     x.max = RC_VAL((float)(TR_EQUITY_N - 1));
+    /* A finger on the curve reads its time and value, as Robinhood's scrub does; the level
+       line is unlabeled, so the readout takes it for a helper and gives it no row. */
+    x.format = equity_scrub_time;
+    x.formatUserData = &st->store;
+    y.readoutFormat = equity_readout_money;
     y.min = RC_VAL(lo - span * 0.25f);
     y.max = RC_VAL(hi + span * 0.08f);
-    rcChart("phone_equity", series, level ? 2 : 1, .x = x, .y = y);
+    rcChart("phone_equity", series, level ? 2 : 1, .x = x, .y = y, .tooltip = true,
+            .tooltipPlace = RC_CHART_TOOLTIP_PLACE_FIXED, .tooltipAnchor = RC_ANCHOR_TOP_CENTER);
 }
 
 static void phone_watchlist(AppState *st, bool shortWindow, bool finger) {
@@ -2954,7 +2958,8 @@ static void phone_watchlist(AppState *st, bool shortWindow, bool finger) {
                             rcBox(.px = 12, .align = "cc", .borderRadius = "all-full", .h = "28px",
                                   .className = !on ? control_class(false)
                                                : change >= 0 ? "bg-success/16" : "bg-danger/16") {
-                                run(TR_SPANS[r].label, 13, ink);
+                                rcTextC(TR_SPANS[r].label, .color = ink, .size = 13,
+                                        .wrap = "n", .select = RC_SELECT_NONE);
                             }
                         }
                     }
@@ -2963,7 +2968,7 @@ static void phone_watchlist(AppState *st, bool shortWindow, bool finger) {
                 }
             }
         }
-        hline();
+        hairline();
         for (int i = 0; i < t->count; i++)
             phone_watch_row(st, i);
     }
@@ -2988,13 +2993,16 @@ static void phone_chart(AppState *st, float viewW, bool shortWindow, bool finger
     const int ctl = finger ? TR_FINGER_H : TR_BAR_CTL;
 
     rcColumn(.w = "grow", .h = "grow") {
-        rcRow(.gap = 12, .px = 12, .py = (float)(shortWindow ? 4 : 8), .align = "cl",
+        /* The symbol button's own 8 px puts its glyph on the page's 16 px margin, under the
+           band's logo, and the row's last control ends on that margin, as a phone's band does. */
+        rcRow(.gap = 12, .pl = 8, .pr = 16, .py = (float)(shortWindow ? 4 : 8), .align = "cl",
               .w = "grow") {
             rcRow(.id = "sym_btn", .focusable = true, .gap = 6, .px = 8, .align = "cl",
                   .borderRadius = "all-sm", .hType = RC_PX(ctl),
                   .className = control_class(false)) {
                 rcIconSearch(15.0f, s.textMuted);
-                run_bold(it->symbol, 16, s.text);
+                rcTextC(it->symbol, .font = rcFontSemibold(16.0f), .color = s.text, .wrap = "n",
+                        .select = RC_SELECT_NONE);
             }
             if (rcClicked("sym_btn"))
                 open_search(st);
@@ -3022,9 +3030,9 @@ static void phone_chart(AppState *st, float viewW, bool shortWindow, bool finger
                 }
             }
         }
-        chart_pane(st, viewW, true, !shortWindow);
+        chart_pane(st, viewW, true, !shortWindow, 16.0f);
         if (!shortWindow) {
-            rcRow(.bg = s.surface, .gap = 8, .px = 12, .py = 8, .w = "grow") {
+            rcRow(.bg = s.surface, .gap = 8, .px = 16, .py = 8, .w = "grow") {
                 phone_trade_button(st, "act_buy", true, 44);
                 phone_trade_button(st, "act_sell", false, 44);
             }
@@ -3075,7 +3083,7 @@ static void phone_portfolio(AppState *st) {
             account_figure("Unrealized P&L", t->unrealizedStr, tr_dir(t->unrealized));
             account_figure("Realized P&L", t->realizedStr, tr_dir(t->realized));
         }
-        hline();
+        hairline();
         rcRow(.pt = 12, .pb = 4, .px = 16, .w = "grow") {
             run_bold("Positions", 14, s.text);
         }
@@ -3121,7 +3129,7 @@ static bool page_tab(const char *id, RC_IconCallback icon, const char *label, bo
 
     rcColumn(.id = id, .focusable = true, .gap = 2, .align = "cc", .w = "grow", .h = "grow") {
         icon(20.0f, ink);
-        run(label, 11, ink);
+        rcTextC(label, .color = ink, .size = 11, .wrap = "n", .select = RC_SELECT_NONE);
     }
     return rcClicked(id);
 }
@@ -3192,7 +3200,7 @@ static void confirm_modal(AppState *st, bool phone) {
         rcColumn(.gap = 2, .w = "grow") {
             ticket_value("Company", it->name, s.text, false);
             ticket_value("Order type", ORDER_TYPES[type], s.text, false);
-            ticket_value(type == TR_MARKET ? "Est. price"
+            ticket_value(type == TR_MARKET ? "Estimated price"
                          : type == TR_LIMIT ? "Limit price" : "Stop price", avg, s.text, false);
             ticket_value(buy ? "Estimated cost" : "Estimated credit", est, s.text, true);
             ticket_value("Buying power after", after, s.textMuted, false);
@@ -3228,8 +3236,7 @@ static void search_modal(AppState *st, bool phone) {
     if (!rcBeginModal("modal_search", &st->modalSearch))
         return;
     for (int i = 0; i < t->count; i++)
-        if (contains_nocase(t->inst[i].symbol, st->search) ||
-            contains_nocase(t->inst[i].name, st->search))
+        if (contains(t->inst[i].symbol, st->search) || contains(t->inst[i].name, st->search))
             match[n++] = i;
     const bool down = rcKeyPressed(RC_KEY_DOWN) && st->searchRow < n - 1;
     const bool up = rcKeyPressed(RC_KEY_UP) && st->searchRow > 0;
@@ -3252,7 +3259,9 @@ static void search_modal(AppState *st, bool phone) {
                 st->searchFocus = false;
             }
         }
-        rcColumn(.id = "find_list", .scroll = "v", .w = "grow", .h = "grow") {
+        /* Each row is a choice, as a menu's item is, so the list takes no selection. */
+        rcColumn(.id = "find_list", .scroll = "v", .w = "grow", .h = "grow",
+                 .className = "select-none") {
             if (n == 0) {
                 rcBox(.align = "cc", .w = "grow", .h = "120px") {
                     run("No symbol matches", 14, s.textMuted);
@@ -3318,7 +3327,7 @@ static void settings_modal(AppState *st, bool phone) {
                     st->store.speed = SPEED_VALUES[st->speedIndex];
             }
         }
-        hline();
+        hairline();
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             rcColumn(.gap = 2, .w = "grow") {
                 run("Reset the account", 14, s.text);
@@ -3488,16 +3497,6 @@ static int panel_height(float vh, int rowH) {
     return chrome + (rows < 3 ? 3 : rows > 8 ? 8 : rows) * rowH;
 }
 
-/* The watchlist's height: what the ticket leaves, down to a whole row, so that the ticket keeps
-   its whole height with Review showing. Both boxes are last frame's, as the plot's is. */
-static int watch_height(int rowH) {
-    const RC_Box col = rcGetElementBox("right_col"), body = rcGetElementBox("ticket_body");
-    const int chrome = 36 + TR_HEAD_H + 1;
-    const int rows = ((int)(col.height - body.height) - 1 - chrome) / rowH;
-
-    return chrome + (rows < 1 ? 1 : rows) * rowH;
-}
-
 void trader_layout(AppState *st, const AppCtx *ctx) {
     rcArenaReset(&st->frame);
     rcSetStyle(trader_style(st->darkMode));
@@ -3526,12 +3525,13 @@ void trader_layout(AppState *st, const AppCtx *ctx) {
     const int watchRowH = finger ? TR_FINGER_H : 30;
 
     /* The root's ground shows only in the safe insets. On a phone they continue the top bar and
-       the tab bar (one panel color), so the page between them takes the chart ground itself. */
+       the tab bar (one panel color), so the page between them takes the chart ground itself.
+       A terminal is controls and figures, never prose: select-none once, here. */
     rcColumn(.id = "root", .bg = phone ? s.surface : s.background, .pt = safe.top,
              .pb = safe.bottom, .pl = safe.left, .pr = safe.right,
-             .w = "grow", .h = "grow") {
-        top_bar(st, arm, vw);
-        hline();
+             .w = "grow", .h = "grow", .className = "select-none") {
+        titlebar(st, arm, vw);
+        hairline();
         if (phone) {
             rcBox(.bg = s.background, .w = "grow", .h = "grow") {
                 const int page = phone_page(st, vh < 520.0f);
@@ -3543,28 +3543,35 @@ void trader_layout(AppState *st, const AppCtx *ctx) {
                 else
                     phone_portfolio(st);
             }
-            hline();
+            hairline();
             phone_tabbar(st, vh < 520.0f);
         } else {
             /* The panes sit on the border color one pixel apart, so every seam is a hairline
                without a single separator element. */
             rcRow(.bg = s.border, .gap = 1, .w = "grow", .h = "grow") {
                 tool_rail(st, finger);
-                rcColumn(.bg = s.border, .gap = 1, .w = "grow", .h = "grow") {
-                    chart_pane(st, centerW, finger, true);
+                /* min-w-0, as a flex item between the rail and the right column: a table's
+                   columns would otherwise be this pane's least width and push that column out
+                   of a narrow window; with it the table takes the pane and hides columns. */
+                rcColumn(.bg = s.border, .gap = 1, .w = "grow", .h = "grow",
+                         .className = "min-w-0") {
+                    chart_pane(st, centerW, finger, true, 8.0f);
                     if (!st->focusMode)
                         trading_panel(st, arm, centerW, panelH, finger);
                 }
                 if (!st->focusMode) {
-                    rcColumn(.id = "right_col", .bg = s.border, .gap = 1, .h = "grow",
-                             .wType = RC_PX(rightW)) {
-                        rcColumn(.bg = s.surface, .w = "grow",
-                                 .hType = RC_PX(watch_height(watchRowH))) {
-                            watchlist(st, rightW, watchRowH);
+                    rcColumn(.bg = s.border, .gap = 1, .h = "grow", .wType = RC_PX(rightW)) {
+                        /* The ticket keeps its whole height, with Review showing, and the
+                           watchlist takes what it leaves, never less than its heading and one
+                           row. Only when the two do not fit does the ticket scroll. */
+                        rcColumn(.bg = s.surface, .w = "grow", .h = "grow",
+                                 .hMin = RC_VAL(36 + TR_HEAD_H + 1 + watchRowH)) {
+                            watchlist(st, watchRowH);
                         }
                         rcColumn(.id = "ticket", .bg = s.surface, .align = "tl", .scroll = "v",
-                                 .w = "grow", .h = "grow") {
-                            rcColumn(.id = "ticket_body", .gap = 10, .p = 12, .w = "grow") {
+                                 .w = "grow") {
+                            rcColumn(.gap = 10, .pl = TR_CELL_PL, .pr = 12, .py = 12,
+                                     .w = "grow") {
                                 order_ticket(st, finger);
                             }
                         }

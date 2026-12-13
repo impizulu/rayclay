@@ -98,7 +98,7 @@ static void notes_install_theme(bool dark) {
 
     rcSetStyle(notes_style(dark));
     if (classesFor != (int)dark) {
-        notes_define_classes(dark);
+        notes_classes(dark);
         classesFor = (int)dark;
     }
 }
@@ -131,7 +131,8 @@ static void notes_open(AppState *st, int index) {
     st->activeHeading  = 0;
     st->readProgress   = 0.0f;
     st->pageY          = 0.0f;
-    st->pageToEnd      = 0;
+    st->pageToEnd      = false;
+    st->sourceCaret    = -1;
     if (n)
         st->pane = PANE_EDITOR;
 }
@@ -306,12 +307,11 @@ static void notes_enter_reader(AppState *st) {
     st->pickedHeading  = -1;
 }
 
-/* Text the Append menu adds. A text field keeps its caret to itself, so a block goes
-   to the end of the note, and focusing the field then brings that end into view. */
-static const char *const APPEND_LABELS[] = {
+/* Text the Insert menu adds, each a block of whole lines. */
+static const char *const INSERT_LABELS[] = {
     "Heading", "Task list", "Quote", "Callout", "Table", "Code block", "Divider",
 };
-static const char *const APPEND_TEXT[] = {
+static const char *const INSERT_TEXT[] = {
     "## Heading\n",
     "- [ ] First task\n- [ ] Second task\n",
     "> A line worth keeping.\n",
@@ -321,21 +321,44 @@ static const char *const APPEND_TEXT[] = {
     "---\n",
 };
 
+/* A BLOCK GOES IN AT THE CARET, as in Bear. Opening the menu takes focus from the source,
+   and a blur forgets the caret, so notes_source keeps the last one it read. The field is
+   focused again with its caret after the block, ready for the next line. A note whose
+   source has not had focus takes the block at its end, and a Split view's page follows
+   it there. */
+static void notes_insert_block(AppState *st, Note *n, const char *text, bool pageShown) {
+    if (st->sourceCaret < 0) {
+        note_append(&st->store, n, text);
+        st->pageToEnd = pageShown;
+    } else {
+        int after = note_insert(&st->store, n, st->sourceCaret, text);
+
+        if (after < 0) {
+            notes_toast(st, "This note is full", UNDO_NONE, -1);
+            return;
+        }
+        st->sourceCaret = after;
+    }
+    st->backlinksStale = true;
+    st->focusField     = true;
+}
+
 /* -- small controls ---------------------------------------------------------------- */
 
 /* The ink of an icon in a band: the soft ink, the accent of a toggle that is on, or the
    muted ink of the region it sits in, which graphite_style makes the column's own. */
 typedef enum { INK_SOFT = 0, INK_ON, INK_MUTED } IconInk;
 
-/* The library's icon-only button, its look its class: the ink, and a mouse's 32 px or a
-   finger's 44. A button has no tooltip of its own, so the box around it carries one,
-   and .noDrag because it may sit in the window's drag band, where a press would
-   otherwise move the window. */
+/* The library's icon-only button, its look its class: the ink, a 16 px glyph (icon-4),
+   the size of the sidebar's icons, and a mouse's 32 px or a finger's 44. A button has
+   no tooltip of its own, so the box around it carries one, and .noDrag because it may
+   sit in the window's drag band, where a press would otherwise move the window. */
 static bool icon_button(const char *id, RC_IconCallback icon, IconInk ink, const char *tip,
                         bool coarse) {
     static const char *const LOOK[2][3] = {
-        { "h-8 ink-soft", "h-8 text-primary", "h-8 text-muted-foreground" },
-        { "h-11 ink-soft", "h-11 text-primary", "h-11 text-muted-foreground" },
+        { "h-8 icon-4 ink-soft", "h-8 icon-4 text-primary", "h-8 icon-4 text-muted-foreground" },
+        { "h-11 icon-4 ink-soft", "h-11 icon-4 text-primary",
+          "h-11 icon-4 text-muted-foreground" },
     };
     bool hit = false;
 
@@ -353,9 +376,8 @@ static bool segment(const NotesPalette *t, const char *id, const char *label, bo
                     uint16_t size) {
     rcBox(.id = id, .focusable = true, .px = 12, .align = "cc", .borderRadius = "all-sm",
           .h = rcPointerIsCoarse() ? "44px" : "29px",
-          .className = active ? "bg-surface" : "hover:bg-surface-alt") {
-        rcTextC(label, .color = active ? t->ink : t->inkSoft, .size = size,
-                .select = RC_SELECT_NONE);
+          .className = active ? "bg-surface select-none" : "hover:bg-surface-alt select-none") {
+        rcTextC(label, .color = active ? t->ink : t->inkSoft, .size = size);
     }
     return rcClicked(id);
 }
@@ -421,11 +443,10 @@ static bool side_row(const NotesPalette *t, AppState *st, const char *id, RC_Ico
         }
         icon(16.0f, muted);
         rcBox(.pl = 2, .overflow = "hidden", .w = "grow") {
-            rcTextC(label, .color = ink, .size = 14, .wrap = "e", .select = RC_SELECT_NONE);
+            rcTextC(label, .color = ink, .size = 14, .wrap = "e");
         }
         if (count > 0)
-            rcText(rcFormat(&st->arena, "%d", count), .color = muted, .size = 13,
-                   .select = RC_SELECT_NONE);
+            rcText(rcFormat(&st->arena, "%d", count), .color = muted, .size = 13);
     }
     if (chevronId && rcClicked(chevronId)) {
         *toggled = true;
@@ -454,7 +475,7 @@ static void notes_sidebar(AppState *st, const NotesPalette *t, const NotesArms *
 
     /* The scrollbar takes its own 12 px on the right while the rows overflow, under every
        pointer (it has a class), so the rows' rounded fills end clear of its track. */
-    rcColumn(.id = "Sidebar", .bg = t->sidebar, .gap = 1, .pt = 4, .pb = 12, .pl = 8, .pr = 8,
+    rcColumn(.id = "sidebar", .bg = t->sidebar, .gap = 1, .pt = 4, .pb = 12, .pl = 8, .pr = 8,
              .scroll = "v", .h = "grow", .wType = a->onePane ? RC_GROW : RC_PX(a->sidebarW)) {
         if (side_row(t, st, "sec_all", rcIconFileText, "Notes",
                      note_section_count(store, NOTE_SEC_ALL, NULL), 0,
@@ -517,7 +538,7 @@ static void notes_sidebar(AppState *st, const NotesPalette *t, const NotesArms *
     }
     /* The column's own colors (side-scrollbar). A bar with a class is one bar under every
        pointer, so a finger gets this track and thumb too, not the fading indicator. */
-    rcScrollbar("Sidebar", .className = "side-scrollbar");
+    rcScrollbar("sidebar", .className = "side-scrollbar");
 }
 
 /* -- the note list ----------------------------------------------------------------- */
@@ -538,21 +559,20 @@ static void note_row(AppState *st, const NotesPalette *t, int index, bool coarse
         rcColumn(.gap = 2, .pt = 10, .pb = 8, .pl = 11, .pr = 12, .w = "grow",
                  .hMin = coarse ? RC_VAL(88.0f) : RC_UNSET_VAL) {
             rcBox(.overflow = "hidden", .w = "grow") {
-                rcTextC(n->title, .font = st->faces.bold, .color = t->ink, .size = 14, .wrap = "e",
-                        .select = RC_SELECT_NONE);
+                rcTextC(n->title, .font = st->faces.bold, .color = t->ink, .size = 14, .wrap = "e");
             }
             rcBox(.overflow = "hidden", .w = "grow", .className = "items-stretch") {
                 rcTextC(n->snippet, .color = t->inkSoft, .size = 13, .lineHeight = 18,
-                        .select = RC_SELECT_NONE, .lineClamp = 2);
+                        .lineClamp = 2);
             }
             rcRow(.gap = 4, .pt = 4, .align = "cl", .w = "grow") {
                 if (n->pinned)
                     rcIconPin(12.0f, t->accent);
-                rcTextC(n->ageText, .color = t->inkMuted, .size = 13, .select = RC_SELECT_NONE);
+                rcTextC(n->ageText, .color = t->inkMuted, .size = 13);
                 rcSpacer() {}
                 if (n->tasksTotal > 0) {
                     rcText(rcFormat(&st->arena, "%d/%d", n->tasksDone, n->tasksTotal),
-                           .color = t->inkMuted, .size = 13, .select = RC_SELECT_NONE);
+                           .color = t->inkMuted, .size = 13);
                     rcIconSquareCheck(12.0f, n->tasksDone == n->tasksTotal ? t->tipBar
                                                                            : t->inkMuted);
                 }
@@ -571,7 +591,8 @@ static void note_row(AppState *st, const NotesPalette *t, int index, bool coarse
     }
     if (!last && !active) {
         rcBox(.pl = 14, .pr = 12, .w = "grow") {
-            rcBox(.bg = t->rule, .w = "grow", .h = "1px") {}
+            rcBox(.border = { .color = t->rule }, .w = "grow", .hType = RC_PX(1),
+                  .className = "border-t") {}
         }
     }
 }
@@ -593,7 +614,7 @@ static void notes_list_empty(AppState *st, const NotesPalette *t) {
         hint = "Archive a note to keep it out of the way.";
     } else if (st->section == NOTE_SEC_TODO) {
         head = "All done";
-        hint = "Every task in every note is ticked.";
+        hint = "Every task in every note is checked off.";
     }
     rcColumn(.gap = 6, .px = 24, .align = "cc", .w = "grow", .h = "grow") {
         rcTextC(head, .font = st->faces.bold, .color = t->ink, .size = 16);
@@ -606,7 +627,9 @@ static void notes_list_empty(AppState *st, const NotesPalette *t) {
 }
 
 static void notes_list(AppState *st, const NotesPalette *t, const NotesArms *a) {
-    rcColumn(.id = "ListPane", .bg = t->list, .h = "grow",
+    const bool fab = a->onePane && a->coarse;
+
+    rcColumn(.id = "list_pane", .bg = t->list, .h = "grow",
              .wType = a->onePane ? RC_GROW : RC_PX(a->listW)) {
         if (st->searchOpen) {
             rcBox(.pb = 8, .pl = 12, .pr = 12, .w = "grow") {
@@ -623,17 +646,28 @@ static void notes_list(AppState *st, const NotesPalette *t, const NotesArms *a) 
         if (st->orderCount == 0) {
             notes_list_empty(st, t);
         } else {
-            rcColumn(.id = "NoteList", .pb = 8, .pl = 6, .pr = 6, .scroll = "v", .w = "grow",
-                     .h = "grow") {
+            rcColumn(.id = "note_list", .pb = fab ? 88.0f : 8.0f, .pl = 6, .pr = 6,
+                     .scroll = "v", .w = "grow", .h = "grow") {
                 for (int i = 0; i < st->orderCount; i++)
                     note_row(st, t, st->order[i], a->coarse, i + 1 == st->orderCount, a->onePane);
             }
-            rcScrollbar("NoteList");
+            rcScrollbar("note_list");
         }
         if (st->section == NOTE_SEC_TRASH && st->orderCount > 0) {
             rcBox(.p = 12, .w = "grow") {
                 if (rcButton("empty_trash", "Empty Trash"))
                     st->modalEmptyTrash = true;
+            }
+        }
+        /* A phone writes from the corner under the thumb, as Bear and Notes do; the list's
+           foot pads past the button so the last row scrolls clear of it. */
+        if (fab) {
+            rcBox(.floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_RIGHT,
+                                .element = RC_ANCHOR_BOTTOM_RIGHT, .offset = { -20.0f, -20.0f } }) {
+                if (rcButton("new_note", "",
+                             .className = "w-14 h-14 px-0 rounded-full icon-6 shadow-lg",
+                             .variant = RC_BTN_PRIMARY, .leadingIcon = rcIconSquarePen))
+                    notes_new(st, NULL);
             }
         }
     }
@@ -662,7 +696,8 @@ static void notes_backlinks(AppState *st, const NotesPalette *t) {
     if (st->backlinkCount == 0)
         return;
     rcColumn(.gap = 4, .pt = 24, .w = "grow") {
-        rcBox(.bg = t->rule, .w = "grow", .h = "1px") {}
+        rcBox(.border = { .color = t->rule }, .w = "grow", .hType = RC_PX(1),
+              .className = "border-t") {}
         rcBox(.pt = 12, .pb = 4) {
             rcText(rcFormat(&st->arena, "Linked from %d note%s", st->backlinkCount,
                             st->backlinkCount == 1 ? "" : "s"),
@@ -675,11 +710,11 @@ static void notes_backlinks(AppState *st, const NotesPalette *t) {
 
             if (n) {
                 rcColumn(.id = id, .focusable = true, .gap = 2, .px = 8, .py = 6,
-                         .borderRadius = "all-md", .w = "grow", .className = "list-row") {
-                    rcTextC(n->title, .color = t->link, .size = 14, .select = RC_SELECT_NONE);
+                         .borderRadius = "all-md", .w = "grow",
+                         .className = "list-row select-none") {
+                    rcTextC(n->title, .color = t->link, .size = 14);
                     rcBox(.overflow = "hidden", .w = "grow") {
-                        rcTextC(n->snippet, .color = t->inkMuted, .size = 13, .wrap = "e",
-                                .select = RC_SELECT_NONE);
+                        rcTextC(n->snippet, .color = t->inkMuted, .size = 13, .wrap = "e");
                     }
                 }
                 if (rcClicked(id))
@@ -706,15 +741,16 @@ static void notes_preview(AppState *st, const NotesPalette *t, Note *n, const ch
 
     if (place.found)
         st->pageY = place.offsetY;
-    /* An append grows the page this frame, and a scroll acts on the page as last laid
-       out, so the jump to its end waits one frame. */
-    if (st->pageToEnd > 0) {
-        if (--st->pageToEnd == 0)
-            rcScrollToBottom(id);
-        st->requestFrame = true;
+    /* An append grows the page this frame. An offset past any page's end is cut to the
+       range of the layout before it, and rcScrollTo puts it again when this frame's layout
+       ends, on the grown range, so the jump lands on the appended block. */
+    if (st->pageToEnd) {
+        rcScrollTo(id, 0.0f, 1.0e6f);
+        st->pageToEnd = false;
     }
     rcColumn(.id = id, .pt = 36, .pb = 64, .pl = 32, .pr = 32, .align = "tc", .scroll = "v",
-             .w = "grow", .h = "grow", .scrollOffset = { 0.0f, st->pageY }) {
+             .w = "grow", .h = "grow", .className = "select-text",
+             .scrollOffset = { 0.0f, st->pageY }) {
         rcColumn(.id = colId, .w = "grow", .wMax = RC_VAL(measure)) {
             md_render(&page);
             notes_backlinks(st, t);
@@ -732,8 +768,9 @@ static void notes_source(AppState *st, Note *n, bool centered) {
     const char *id      = rcFormat(&st->arena, "src.%d", st->openNote).chars;
     float       measure = notes_measure_px(st) + 48.0f;
     const NotesTypeStep *rs = &NOTES_TYPE_STEPS[st->textStep];
-    const char *look    = rcFormat(&st->arena, "border-0 flex-1 min-h-32 font-[%d] leading-[%dpx]",
-                                   st->faces.source[st->textStep], rs->bodyLine).chars;
+    const char *look    = rcFormat(&st->arena,
+                                   "border-0 flex-1 min-h-32 text-[%dpx] leading-[%dpx]",
+                                   rs->body, rs->bodyLine).chars;
 
     rcColumn(.pt = 20, .pb = 8, .pl = 16, .pr = 16, .align = "tc", .w = "grow", .h = "grow") {
         rcColumn(.w = "grow", .h = "grow",
@@ -741,13 +778,24 @@ static void notes_source(AppState *st, Note *n, bool centered) {
             if (rcTextArea(id, n->body, NOTE_BODY_CAP, .className = look,
                            .placeholder = "Start with a title")) {
                 note_touch(&st->store, n);
-                st->backlinksStale = true;
+                /* The page's foot and the status declare the backlinks after the source, so
+                   counting them here draws them right in this edit's own frame. */
+                st->backlinkCount = note_backlinks(&st->store, st->openNote, st->backlinks,
+                                                   NOTES_MAX_BACKLINKS);
             }
         }
     }
     if (st->focusField) {
         rcSetFocus(id);
+        /* A focus puts the caret at the text's end; an inserted block asks for its own. */
+        if (st->sourceCaret >= 0)
+            rcSetFieldSelection(id, st->sourceCaret, st->sourceCaret);
         st->focusField = false;
+    } else {
+        RC_FieldSelection sel = rcGetFieldSelection(id);
+
+        if (sel.found)
+            st->sourceCaret = sel.caret;
     }
 }
 
@@ -777,7 +825,8 @@ static void notes_status(AppState *st, const NotesPalette *t, const Note *n, con
     RC_Arena *ar    = &st->arena;
     bool      roomy = a->editorW >= 720.0f;   /* the facts win over the notice beside them */
 
-    rcBox(.bg = t->rule, .w = "grow", .h = "1px") {}
+    rcBox(.border = { .color = t->rule }, .w = "grow", .hType = RC_PX(1),
+          .className = "border-t") {}
     rcRow(.gap = 16, .px = 16, .align = "cl", .w = "grow", .h = "28px") {
         if (st->faces.failed && roomy) {
             rcIconTriangleAlert(14.0f, t->warnBar);
@@ -826,7 +875,7 @@ static NoteView notes_shown_view(const AppState *st, const Note *n, const NotesA
 static void notes_editor(AppState *st, const NotesPalette *t, const NotesArms *a) {
     Note *n = note_at(&st->store, st->openNote);
 
-    rcColumn(.id = "Editor", .bg = t->paper, .w = "grow", .h = "grow") {
+    rcColumn(.id = "editor", .bg = t->paper, .w = "grow", .h = "grow") {
         if (!n) {
             rcColumn(.gap = 8, .align = "cc", .w = "grow", .h = "grow") {
                 rcTextL("Select a note", .font = st->faces.bold, .color = t->ink, .size = 20);
@@ -905,10 +954,9 @@ static void notes_contents(AppState *st, const NotesPalette *t, Note *n, bool co
     rcBox(.pb = 6, .pl = 8) {
         if (st->tocSearch[0])
             rcText(rcFormat(&st->arena, "%d OF %d SECTIONS", shown, total), .color = t->inkMuted,
-                   .size = 13, .letterSpacing = 1, .select = RC_SELECT_NONE);
+                   .size = 13, .letterSpacing = 1);
         else
-            rcTextL("CONTENTS", .color = t->inkMuted, .size = 13, .letterSpacing = 1,
-                    .select = RC_SELECT_NONE);
+            rcTextL("CONTENTS", .color = t->inkMuted, .size = 13, .letterSpacing = 1);
     }
     for (int h = st->firstSection; h < st->headingCount; h++) {
         const NoteHeading *head = &st->headings[h];
@@ -926,8 +974,7 @@ static void notes_contents(AppState *st, const NotesPalette *t, Note *n, bool co
             rcBox(.w = "grow") {
                 rcText(md_slice(n->body + head->offset, head->length),
                        .font = current ? st->faces.bold : (uint16_t)0,
-                       .color = current ? t->ink : t->inkSoft, .size = 14,
-                       .select = RC_SELECT_NONE);
+                       .color = current ? t->ink : t->inkSoft, .size = 14);
             }
         }
         if (rcClicked(id)) {
@@ -990,20 +1037,13 @@ static void notes_scroll_spy(AppState *st, MdPage *page, const char *pageId) {
     }
 }
 
-/* THE SCROLL IS WRITTEN BEFORE THE PAGE IS DECLARED: a container takes its offset as
-   it opens. rcScrollIntoView acts on last frame's boxes, so it waits until the page
-   has been laid out at least once, and it fires once, as it asks to be. */
+/* rcScrollIntoView moves the page when this frame's layout ends, so it finds a heading
+   on the first frame its page is declared, and one call is the whole jump. */
 static void notes_reader_seek(AppState *st, MdPage *page, const char *pageId) {
-    const char *target;
-
     if (st->pendingHeading < 0)
         return;
-    target = md_heading_id(page, st->pendingHeading);
-    if (rcGetElementBox(target).found) {
-        rcScrollIntoView(pageId, target, RC_SCROLL_START);
-        st->pendingHeading = -1;
-    }
-    st->requestFrame = true;
+    rcScrollIntoView(pageId, md_heading_id(page, st->pendingHeading), RC_SCROLL_START);
+    st->pendingHeading = -1;
 }
 
 /* The same letter at the sizes it selects: a control that spells its options out costs
@@ -1025,21 +1065,22 @@ static void notes_reader(AppState *st, const NotesPalette *t, Note *n, float inn
     float       measure = notes_measure_px(st);
     float       paneW   = rail ? innerW - NOTES_TOC_W - 1.0f : innerW;
     float       width   = paneW - 48.0f < measure ? paneW - 48.0f : measure;
-    const char *pageId  = "ReadPage";
+    const char *pageId  = "read_page";
     MdPage      page    = notes_page(st, t, n, "rd", width, &st->arena, n->trashed);
 
     md_outline(st, n->body);
-    rcRow(.id = "ReaderBody", .bg = t->paper, .w = "grow", .h = "grow") {
+    rcRow(.id = "reader_body", .bg = t->paper, .w = "grow", .h = "grow") {
         if (rail) {
-            rcColumn(.id = "Toc", .bg = t->list, .gap = 1, .p = 12, .scroll = "v", .h = "grow",
+            rcColumn(.id = "toc", .bg = t->list, .gap = 1, .p = 12, .scroll = "v", .h = "grow",
                      .wType = RC_PX(NOTES_TOC_W)) {
                 notes_contents(st, t, n, a->coarse);
             }
-            rcScrollbar("Toc");
-            rcBox(.bg = t->rule, .w = "1px", .h = "grow") {}
+            rcScrollbar("toc");
+            rcBox(.border = { .color = t->rule }, .h = "grow", .wType = RC_PX(1),
+                  .className = "border-l") {}
         }
         if (!rail && st->readerContents) {
-            rcColumn(.id = "TocPane", .gap = 1, .p = 16, .scroll = "v", .w = "grow", .h = "grow") {
+            rcColumn(.id = "toc_pane", .gap = 1, .p = 16, .scroll = "v", .w = "grow", .h = "grow") {
                 /* One pane's band has no room for these, so they wait here. */
                 if (a->onePane) {
                     rcRow(.pb = 12, .align = "cl", .w = "grow") {
@@ -1050,12 +1091,13 @@ static void notes_reader(AppState *st, const NotesPalette *t, Note *n, float inn
                 }
                 notes_contents(st, t, n, a->coarse);
             }
-            rcScrollbar("TocPane");
+            rcScrollbar("toc_pane");
         } else {
             notes_reader_seek(st, &page, pageId);
             notes_scroll_spy(st, &page, pageId);
             rcColumn(.id = pageId, .pt = 40, .pb = NOTES_READ_FOOT, .pl = 24, .pr = 24,
-                     .align = "tc", .scroll = "v", .w = "grow", .h = "grow") {
+                     .align = "tc", .scroll = "v", .w = "grow", .h = "grow",
+                     .className = "select-text") {
                 rcColumn(.w = "grow", .wMax = RC_VAL(measure)) {
                     md_render(&page);
                 }
@@ -1106,7 +1148,8 @@ static void band_list(AppState *st, const NotesPalette *t, const NotesArms *a) {
     rcBox(.overflow = "hidden", .w = "grow") {
         rcTextC(title, .font = st->faces.bold, .color = t->ink, .size = 16, .wrap = "e");
     }
-    if (icon_button("new_note", rcIconSquarePen, INK_SOFT, "New note", a->coarse))
+    if (!(a->onePane && a->coarse)
+        && icon_button("new_note", rcIconSquarePen, INK_SOFT, "New note", a->coarse))
         notes_new(st, NULL);
     if (icon_button("toggle_search", rcIconSearch, st->searchOpen ? INK_ON : INK_SOFT,
                     "Search all text", a->coarse)) {
@@ -1143,14 +1186,11 @@ static void band_editor(AppState *st, const NotesPalette *t, const NotesArms *a,
     notes_view_switch(st, t, n, a);
     if (n && !n->trashed && !a->onePane && notes_shown_view(st, n, a) != VIEW_PREVIEW) {
         rcBox(.noDrag = true) {
-            if (rcBeginMenu("append_menu", "Append", .caret = true)) {
-                for (int i = 0; i < (int)(sizeof APPEND_LABELS / sizeof APPEND_LABELS[0]); i++) {
-                    if (rcMenuItem(APPEND_LABELS[i])) {
-                        note_append(&st->store, n, APPEND_TEXT[i]);
-                        st->backlinksStale = true;
-                        st->focusField     = true;
-                        st->pageToEnd      = 2;
-                    }
+            if (rcBeginMenu("insert_menu", "Insert", .caret = true)) {
+                for (int i = 0; i < (int)(sizeof INSERT_LABELS / sizeof INSERT_LABELS[0]); i++) {
+                    if (rcMenuItem(INSERT_LABELS[i]))
+                        notes_insert_block(st, n, INSERT_TEXT[i],
+                                           notes_shown_view(st, n, a) == VIEW_SPLIT);
                 }
                 rcEndMenu();
             }
@@ -1166,7 +1206,7 @@ static void band_editor(AppState *st, const NotesPalette *t, const NotesArms *a,
                                        n->pinned ? "Unpin" : "Pin to top", a->coarse))
             notes_toggle_pin(st, n);
         rcBox(.noDrag = true) {
-            if (rcBeginMenu("note_menu", "", .className = a->coarse ? "h-11" : "h-8",
+            if (rcBeginMenu("note_menu", "", .className = a->coarse ? "h-11 icon-4" : "h-8 icon-4",
                             .variant = RC_BTN_GHOST, .leadingIcon = rcIconEllipsisVertical)) {
                 if (a->onePane && rcMenuItem("Reader mode", .leadingIcon = rcIconBookOpen))
                     notes_enter_reader(st);
@@ -1206,7 +1246,8 @@ static void notes_band(AppState *st, const NotesPalette *t, const NotesArms *a) 
     RC_Color ground = a->editor ? t->paper : (a->list ? t->list : t->sidebar);
 
     rcUnzoomed()
-    rcRow(.id = RC_ID_WINDOW_DRAG, .bg = ground, .align = "cl", .w = "grow", .h = "48px") {
+    rcRow(.id = RC_ID_WINDOW_DRAG, .bg = ground, .align = "cl", .w = "grow",
+          .hType = RC_PX(NOTES_BAR_H)) {
         if (a->sidebar) {
             rcSetStyle(graphite_style(t, st->dark));
             rcRow(.bg = t->sidebar, .gap = 4, .pl = 12, .pr = 4, .align = "cl", .h = "grow",
@@ -1220,15 +1261,17 @@ static void notes_band(AppState *st, const NotesPalette *t, const NotesArms *a) 
             rcSetStyle(notes_style(st->dark));
         if (a->list) {
             /* With no sidebar button before it, the title starts where the rows' text does:
-               NoteList's 6, the selection bar's 3 and the row's 11. */
-            rcRow(.bg = t->list, .gap = 2, .pl = (float)(a->sidebar ? 20 : 12), .pr = 6,
+               the list's 6, the selection bar's 3 and the row's 11. With the button, its
+               glyph starts there: the button's own inset makes up the rest. */
+            rcRow(.bg = t->list, .gap = 2, .pl = (float)(a->sidebar ? 20 : 4), .pr = 6,
                   .align = "cl", .h = "grow",
                   .wType = a->onePane ? RC_GROW : RC_PX(a->listW * a->zoom),
                   .className = "min-w-0") {
                 band_list(st, t, a);
             }
             if (a->editor) {
-                rcBox(.bg = t->rule, .w = "1px", .h = "grow") {}
+                rcBox(.border = { .color = t->rule }, .h = "grow", .wType = RC_PX(1),
+                      .className = "border-l") {}
             }
         }
         if (a->editor) {
@@ -1251,10 +1294,10 @@ static void notes_reader_band(AppState *st, const NotesPalette *t, const NotesAr
                               bool rail) {
     rcUnzoomed()
     rcRow(.id = RC_ID_WINDOW_DRAG, .bg = t->paper, .gap = 8, .pl = 10, .align = "cl", .w = "grow",
-          .h = "48px") {
+          .hType = RC_PX(NOTES_BAR_H)) {
         rcBox(.noDrag = true) {
             if (rcButton("reader_back", a->onePane ? "" : "Notes",
-                         .className = a->coarse ? "h-11 ink-soft" : "h-8 ink-soft",
+                         .className = a->coarse ? "h-11 icon-4 ink-soft" : "h-8 icon-4 ink-soft",
                          .variant = RC_BTN_GHOST, .leadingIcon = rcIconArrowLeft))
                 st->reader = false;
         }
@@ -1305,13 +1348,13 @@ static void shortcut_row(const NotesPalette *t, const AppState *st, const char *
 }
 
 /* The rows scroll and the title and Done stay, so a short window still shows the way out.
-   viewH less the panel's padding, the title, Done and the gaps between them. */
-static void notes_modals(AppState *st, const NotesPalette *t, bool compact, float viewH) {
+   The dialog caps its panel at the window's room, and min-h-0 lets this column shrink to
+   that cap, so the rows, the one child that scrolls, give up the height. */
+static void notes_modals(AppState *st, const NotesPalette *t, bool compact) {
     if (rcBeginModal("modal_settings", &st->modalSettings)) {
-        rcColumn(.gap = 16, .w = compact ? "84vw" : "440px") {
+        rcColumn(.gap = 16, .w = compact ? "84vw" : "440px", .className = "min-h-0") {
             rcTextL("Settings", .font = st->faces.bold, .color = t->ink, .size = 20);
-            rcColumn(.id = "SettingsBody", .gap = 16, .scroll = "v", .w = "grow",
-                     .hMax = RC_VAL(viewH - 190.0f)) {
+            rcColumn(.id = "settings_body", .gap = 16, .scroll = "v", .w = "grow") {
                 rcRow(.gap = 16, .align = "cl", .w = "grow") {
                     settings_row(t, "Theme", "Paper by day, Night for the dark");
                     rcRow(.bg = t->control, .gap = 2, .p = 2, .borderRadius = "all-md") {
@@ -1350,20 +1393,20 @@ static void notes_modals(AppState *st, const NotesPalette *t, bool compact, floa
                                  "Saves after each edit. When off, edits last until you quit");
                     rcToggle("set_keep", "", &st->keepOnDevice);
                 }
-                rcBox(.bg = t->rule, .w = "grow", .h = "1px") {}
+                rcBox(.border = { .color = t->rule }, .w = "grow", .hType = RC_PX(1),
+                      .className = "border-t") {}
                 rcColumn(.gap = 6, .w = "grow") {
-                    rcTextL("Keyboard: Ctrl, or Cmd on a Mac", .font = st->faces.bold,
-                            .color = t->ink, .size = 14);
-                    shortcut_row(t, st, "Ctrl+N", "New note");
-                    shortcut_row(t, st, "Ctrl+F", "Search all text");
-                    shortcut_row(t, st, "Ctrl+G", "Find the search in the note");
-                    shortcut_row(t, st, "Ctrl+1 2 3", "Write, Split, Preview");
-                    shortcut_row(t, st, "Ctrl+Shift+E", "Reader mode");
-                    shortcut_row(t, st, "Ctrl+\\", "Hide the sidebar");
-                    shortcut_row(t, st, "Ctrl+Z", "Undo a delete, outside a field");
+                    rcTextL("Keyboard", .font = st->faces.bold, .color = t->ink, .size = 14);
+                    shortcut_row(t, st, "Cmd/Ctrl+N", "New note");
+                    shortcut_row(t, st, "Cmd/Ctrl+F", "Search all text");
+                    shortcut_row(t, st, "Cmd/Ctrl+G", "Find the search in the note");
+                    shortcut_row(t, st, "Cmd/Ctrl+1 2 3", "Write, Split, Preview");
+                    shortcut_row(t, st, "Cmd/Ctrl+Shift+E", "Reader mode");
+                    shortcut_row(t, st, "Cmd/Ctrl+\\", "Hide the sidebar");
+                    shortcut_row(t, st, "Cmd/Ctrl+Z", "Undo a delete, outside a field");
                 }
             }
-            rcScrollbar("SettingsBody");
+            rcScrollbar("settings_body");
             rcRow(.pr = 12, .align = "cr", .w = "grow") {
                 if (rcButton("settings_done", "Done", .variant = RC_BTN_PRIMARY))
                     st->modalSettings = false;
@@ -1398,7 +1441,7 @@ static void notes_modals(AppState *st, const NotesPalette *t, bool compact, floa
 static void notes_toast_view(AppState *st, const NotesPalette *t) {
     if (st->toastLeft <= 0.0f)
         return;
-    rcRow(.id = "Toast", .bg = t->toast, .gap = 12, .pl = 16, .pr = 8, .py = 8, .align = "cl",
+    rcRow(.id = "toast", .bg = t->toast, .gap = 12, .pl = 16, .pr = 8, .py = 8, .align = "cl",
           .borderRadius = "all-lg",
           .shadow = { .color = rcWithAlpha(RC_BLACK, 0.275f), .y = 6, .blur = 18, .spread = -2 },
           .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_BOTTOM_CENTER,
@@ -1489,7 +1532,7 @@ static void notes_keys(AppState *st, bool onePane) {
 
 /* One column's piece of a phone's status and home bands, x from the screen's left edge.
    A float, so the panes keep their places inside the safe area; it covers only an inset,
-   where nothing but Root's ground is drawn, and takes no touch. */
+   where nothing but the root's ground is drawn, and takes no touch. */
 static void inset_column(RC_Color color, float x, float w, RC_Insets safe) {
     if (safe.top > 0.0f)
         rcBox(.bg = color, .wType = RC_PX(w), .hType = RC_PX(safe.top),
@@ -1502,7 +1545,23 @@ static void inset_column(RC_Color color, float x, float w, RC_Insets safe) {
                             .capture = RC_CAPTURE_PASSTHROUGH }) {}
 }
 
-/* Root's ground is the last pane's, so each pane before it carries its own color through
+/* The rule between the list and the editor, through the same two bands: a border, as the
+   rule is, so the two are one thickness at any scale. */
+static void inset_rule(RC_Color color, float x, RC_Insets safe) {
+    if (safe.top > 0.0f)
+        rcBox(.border = { .color = color }, .wType = RC_PX(1), .hType = RC_PX(safe.top),
+              .floating = { .to = RC_ATTACH_PARENT, .offset = { x, 0.0f },
+                            .capture = RC_CAPTURE_PASSTHROUGH },
+              .className = "border-l") {}
+    if (safe.bottom > 0.0f)
+        rcBox(.border = { .color = color }, .wType = RC_PX(1), .hType = RC_PX(safe.bottom),
+              .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_BOTTOM_LEFT,
+                            .element = RC_ANCHOR_BOTTOM_LEFT, .offset = { x, 0.0f },
+                            .capture = RC_CAPTURE_PASSTHROUGH },
+              .className = "border-l") {}
+}
+
+/* The root's ground is the last pane's, so each pane before it carries its own color through
    the bands above and below it, and the first one through the left inset too: the panes
    run to the screen's edges, with no frame of a third color around the list. */
 static void notes_inset_columns(const NotesPalette *t, const NotesArms *a, RC_Insets safe) {
@@ -1522,7 +1581,7 @@ static void notes_inset_columns(const NotesPalette *t, const NotesArms *a, RC_In
     if (a->list) {
         w += a->listW;
         inset_column(t->list, x, w, safe);
-        inset_column(t->rule, x + w, 1.0f, safe);
+        inset_rule(t->rule, x + w, safe);
     }
 }
 
@@ -1615,13 +1674,15 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
     a.editorW = innerW - (a.sidebar && !a.onePane ? a.sidebarW : 0.0f) -
                 (a.list && !a.onePane ? a.listW + 1.0f : 0.0f);
 
-    /* Root's ground shows only in the safe insets, so it is the ground of the last pane,
+    /* The root's ground shows only in the safe insets, so it is the ground of the last pane,
        the one at the screen's right edge: a phone's bands continue that pane, not a third
        color, and notes_inset_columns carries the panes before it out to theirs. The reader
        is paper whichever pane opened it. */
     ground = (st->reader && open) || a.editor ? t.paper : (a.list ? t.list : t.sidebar);
-    rcColumn(.id = "Root", .bg = ground, .pt = safe.top, .pb = safe.bottom,
-             .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
+    /* The app is chrome, select-none once here; the rendered pages say select-text. */
+    rcColumn(.id = "root", .bg = ground, .pt = safe.top, .pb = safe.bottom,
+             .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow",
+             .className = "select-none") {
         if (st->reader && open) {
             /* The rail stays only while the page beside it still holds its measure. */
             bool rail = innerW - NOTES_TOC_W - notes_measure_px(st) - 96.0f >= 0.0f;
@@ -1631,13 +1692,14 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
         } else {
             notes_inset_columns(&t, &a, safe);
             notes_band(st, &t, &a);
-            rcRow(.id = "Body", .w = "grow", .h = "grow") {
+            rcRow(.id = "body", .w = "grow", .h = "grow") {
                 if (a.sidebar)
                     notes_sidebar(st, &t, &a);
                 if (a.list) {
                     notes_list(st, &t, &a);
                     if (a.editor) {
-                        rcBox(.bg = t.rule, .w = "1px", .h = "grow") {}
+                        rcBox(.border = { .color = t.rule }, .h = "grow", .wType = RC_PX(1),
+                              .className = "border-l") {}
                     }
                 }
                 if (a.editor)
@@ -1646,7 +1708,7 @@ void notes_layout(AppState *st, const AppCtx *ctx) {
         }
         notes_toast_view(st, &t);
     }
-    notes_modals(st, &t, a.onePane, app_view_h(ctx) - safe.top - safe.bottom);
+    notes_modals(st, &t, a.onePane);
 
     /* Any command this frame may have left the backlinks to recompute in notes_update. */
     if (st->backlinksStale)
@@ -1661,7 +1723,7 @@ void notes_note_window(AppState *st, int noteIndex, RC_Arena *arena) {
     Note        *n = note_at(&st->store, noteIndex);
 
     notes_install_theme(st->dark);
-    rcColumn(.id = "WindowRoot", .bg = t.paper, .w = "grow", .h = "grow") {
+    rcColumn(.id = "window_root", .bg = t.paper, .w = "grow", .h = "grow") {
         rcUnzoomed()
         rcRow(.id = RC_ID_WINDOW_DRAG, .bg = t.list, .gap = 10, .pl = 16, .align = "cl",
               .w = "grow", .h = "44px") {
@@ -1672,15 +1734,15 @@ void notes_note_window(AppState *st, int noteIndex, RC_Arena *arena) {
             rcWindowControls();
         }
         if (n) {
-            RC_Box col  = rcGetElementBox("WindowCol");
+            RC_Box col  = rcGetElementBox("window_col");
             MdPage page = notes_page(st, &t, n, "win", col.found ? col.width : 460.0f, arena, true);
 
-            rcColumn(.id = "WindowPage", .p = 24, .scroll = "v", .w = "grow", .h = "grow") {
-                rcColumn(.id = "WindowCol", .w = "grow") {
+            rcColumn(.id = "window_page", .p = 24, .scroll = "v", .w = "grow", .h = "grow") {
+                rcColumn(.id = "window_col", .w = "grow") {
                     md_render(&page);
                 }
             }
-            rcScrollbar("WindowPage");
+            rcScrollbar("window_page");
         } else {
             rcColumn(.align = "cc", .w = "grow", .h = "grow") {
                 rcTextL("This note is not in the notebook.", .color = t.inkMuted, .size = 14);
@@ -1729,7 +1791,7 @@ void notes_bench_step(AppState *st, const AppInputSink *in, int frame) {
         return;
 
     if (frame == 6) {
-        RC_Box list = rcGetElementBox("NoteList");
+        RC_Box list = rcGetElementBox("note_list");
 
         if (list.found)
             in->move(in->ctx, list.x + list.width * 0.5f, list.y + list.height * 0.5f);
@@ -1761,7 +1823,7 @@ void notes_bench_step(AppState *st, const AppInputSink *in, int frame) {
         /* Pin it back and scroll back up, so the frozen frame shows the selected row. */
         bench_press(in, "toggle_pin");
     } else if (frame == 52) {
-        RC_Box list = rcGetElementBox("NoteList");
+        RC_Box list = rcGetElementBox("note_list");
 
         if (list.found)
             in->move(in->ctx, list.x + list.width * 0.5f, list.y + list.height * 0.5f);

@@ -13,7 +13,7 @@
 
 /* The frozen bench scenario's version. Bump ONLY when the scripted path's rendered
    output changes, never for demo-only chrome. */
-#define NOTES_BENCH_VERSION 22
+#define NOTES_BENCH_VERSION 24
 
 /* How the open note is shown. Reader mode is separate (AppState.reader): it replaces
    the whole window, not just the editor pane. */
@@ -32,9 +32,12 @@ typedef struct {
     uint16_t bold;
     uint16_t italic;
     uint16_t mono;
-    uint16_t source[3];    /* regular at each step's body size, for the text area */
     bool     failed;       /* the runner could not read the font files */
 } NoteFaces;
+
+/* The band's height in window px: what RC_AppOptions.titlebar.height tells the OS and
+   what the two bands draw, so the strip the window drags by is the band. */
+#define NOTES_BAR_H 48
 
 #define NOTES_MAX_HEADINGS 48
 #define NOTES_MAX_BACKLINKS 8
@@ -56,7 +59,7 @@ typedef struct {
     char        tag[NOTE_TAG_CAP];   /* the tag path, for NOTE_SEC_TAG                */
     NoteView    view;
     NotePane    pane;           /* the one-pane arm's current pane                    */
-    bool        sidebarHidden;  /* the wide arm's sidebar, Ctrl+\                     */
+    bool        sidebarHidden;  /* the wide arm's sidebar, Cmd/Ctrl+\                 */
     bool        notesOpen;      /* the sidebar's Notes group is expanded              */
     int         order[NOTE_MAX_NOTES];  /* the list's rows this frame                 */
     int         orderCount;
@@ -95,9 +98,11 @@ typedef struct {
     int         backlinkCount;
     bool        backlinksStale;
 
-    bool        focusField;     /* a new note or an append: focus its text area       */
+    bool        focusField;     /* a new note or a new block: focus its text area     */
+    int         sourceCaret;    /* the open note's caret, a byte of its text, as its  */
+                                /* source last had focus; -1 = it has not had it      */
     float       pageY;          /* where the open note's page was, to hand back       */
-    int         pageToEnd;      /* frames until an append's page jumps to its end     */
+    bool        pageToEnd;      /* an append: its page jumps to its end this frame    */
     bool        modalSettings;
     bool        modalEmptyTrash;
 

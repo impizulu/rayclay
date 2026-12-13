@@ -1,16 +1,17 @@
 # PINS - the three upstream tarballs of RayClay's Linux network profile (TOML).
 #
 # The pristine release tarballs, their licence texts (LICENSES/) and this file are DATA ONLY. RayClay's own
-# profile code (rc_net_profile.c, rc_net_profile.h, rc_net_profile_psa.h and the profile's CMakeLists.txt) is
-# first-party; RayClay ships it beside this file, in the same netprofile/ directory.
+# profile code (the profile's CMakeLists.txt, its bridge and the bridge's table header) is first-party;
+# RayClay ships the CMakeLists.txt beside this file, in the same netprofile/ directory, and the other two
+# inside rayclay.h.
 #
 # Read by:
 #   - a checksum check: each [[pin]]'s `file` must hash to its `sha256`;
 #   - an advisory check: each feed, against `version` and the [[vex]] lines;
 #   - the profile's identity TAG, a hash of its pins and its sources taken whenever they change:
-#     the anchor lines in rc_net_profile.h and rayclay.h name it, so a profile change renames the
-#     anchor, and every program that calls rcFetch, rcWebSocket or rcUpdateCheck is rebuilt against
-#     the new archive. A build recomputes nothing: the TAG is the string the profile shipped with.
+#     the anchor lines in rayclay.h name it, so a profile change renames the anchor, and every
+#     program that calls rcFetch, rcWebSocket or rcUpdateCheck is rebuilt against the new archive.
+#     A build recomputes nothing: the TAG is the string the profile shipped with.
 #
 # Imported 2026-10-27. Each sha256 was checked on import against three independent sources:
 #   - the value recorded when the three releases were chosen;
@@ -136,7 +137,7 @@ primitives: per the advisory, 32- and 64-bit Arm and x86 are not affected where 
 a GCC-like compiler builds them. tf-psa-crypto/utilities/constant_time_impl.h:35-48 picks the assembly from \
 those compiler, configuration and architecture macros, and each primitive's branch also depends on the \
 condition width. The profile keeps the default MBEDTLS_HAVE_ASM (tf-psa-crypto/include/psa/crypto_config.h:1728; \
-rc_net_profile_psa.h does not undefine it). RayClay's own coverage is NARROWER than that scope, a qualification \
+its CMakeLists.txt does not undefine it). RayClay's own coverage is NARROWER than that scope, a qualification \
 boundary and not a statement of where the advisory applies: built and tested for x86-64 Linux with gcc 12 to \
 15 and clang 18 to 21, and built for arm64-v8a Android with the NDK r28c's clang 19. It admits a gcc or clang \
 of any version on x86-64 Linux, and the NDK's clang 19 or later on arm64-v8a Android, by the two checks \

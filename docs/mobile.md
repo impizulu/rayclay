@@ -4,15 +4,14 @@
 
 **Android.** Copy `third_parties/SDL3/android-project`, then RayClay's `mobile/android` over it
 once: its manifest is SDL's with `org.rayclay.RCActivity` as the activity and
-`android:glEsVersion="0x00030000"`, its `app/build.gradle` targets API 36, which Google Play
-requires, its `mipmap-*` folders are the RayClay launcher icon (put yours there), and
-`RCActivity.java` and `RayClayMedia.java` land in `java/org/rayclay/`, beside SDL's
-`java/org/libsdl/app/`; an app with its own manifest copies only `app/src/main/res` and
-`app/src/main/java` and targets API 36 itself. `app/jni/CMakeLists.txt` becomes yours:
-`add_subdirectory(<RayClay> rayclay)`, then `add_library(main SHARED ...)` linked to `rayclay`.
-Recopy both Java folders at each RayClay update (a mismatched `SDLActivity.java` fails at launch),
-or have `app/build.gradle` copy them each build (then delete the project's `java/org/libsdl` and
-`java/org/rayclay`):
+`android:glEsVersion="0x00030000"`, its `app/build.gradle` targets API 36, its `mipmap-*` folders
+are the RayClay launcher icon (put yours there), and `RCActivity.java` and `RayClayMedia.java` land
+in `java/org/rayclay/`, beside SDL's `java/org/libsdl/app/`; an app with its own manifest copies
+only `app/src/main/res` and `app/src/main/java` and targets API 36 itself. `app/jni/CMakeLists.txt`
+becomes yours: `add_subdirectory(<RayClay> rayclay)`, then `add_library(main SHARED ...)` linked to
+`rayclay`. Recopy both Java folders at each RayClay update (a mismatched `SDLActivity.java` fails at
+launch), or have `app/build.gradle` copy them each build (then delete the project's
+`java/org/libsdl` and `java/org/rayclay`):
 
 ```groovy
 def rayclayDir = rootProject.file("vendor/rayclay")   // where you unpacked RayClay
@@ -46,9 +45,9 @@ account there, pass `-DCMAKE_XCODE_ATTRIBUTE_CODE_SIGN_STYLE=Automatic`
 -allowProvisioningUpdates`. `rc_ios_app` fills `mobile/ios/Info.plist.in` and adds RayClay's icon;
 off iOS it does nothing. `rc_ios_app(myapp ICONS <dir>)` packages PNGs named like the template's. A
 target's own `MACOSX_BUNDLE_INFO_PLIST` stays: start it from the template, whose `UILaunchScreen`
-stops letterboxing. App Store builds add `PrivacyInfo.xcprivacy` declaring the file timestamp and
-system boot time API categories. Relative paths read the bundle. A C app exports nothing with
-`XCODE_ATTRIBUTE_LD_EXPORT_SYMBOLS NO`, unless an XCTest bundle loads it.
+stops letterboxing. `rc_ios_privacy_manifest(myapp)` adds RayClay's `PrivacyInfo.xcprivacy` (file
+timestamp, system boot time); an app's own replaces it, declaring both. Relative paths read the
+bundle. A C app exports nothing; `ENABLE_EXPORTS ON` keeps them for XCTest.
 
 **Both.** Phones take the launcher icon from the app package, never `.iconBytes`. SDL calls
 a phone's `main(int argc, char *argv[])`; include `<SDL3/SDL_main.h>`:
@@ -56,7 +55,6 @@ a phone's `main(int argc, char *argv[])`; include `<SDL3/SDL_main.h>`:
 <!-- compile: c -->
 ```c
 #include "rayclay.h"
-#include <math.h>
 #ifdef __APPLE__
 #include <TargetConditionals.h>
 #endif
@@ -68,8 +66,8 @@ static void layout(RC_App *app, void *user) {
     RC_Viewport v = rcViewport();
 
     (void)app; (void)user;
-    rcColumn(.id = "root", .pt = ceilf(v.safe.top), .pb = ceilf(v.safe.bottom),
-             .pl = ceilf(v.safe.left), .pr = ceilf(v.safe.right), .w = "grow", .h = "grow") {
+    rcColumn(.id = "root", .pt = v.safe.top, .pb = v.safe.bottom, .pl = v.safe.left,
+             .pr = v.safe.right, .w = "grow", .h = "grow") {
         rcTextL("My app");
     }
 }
@@ -88,8 +86,8 @@ int main(int argc, char *argv[]) {
   reads at launch, or the app starts as held and turns: Android's
   `android:screenOrientation="portrait"` or `"userLandscape"`; iOS's `rc_ios_app(myapp ORIENTATION
   portrait)` or `landscape`.
-- **Safe area.** Spend `rcViewport().safe` once, at the root; a scrolling root spends the bottom
-  inset at its content's end, like `env(safe-area-inset-bottom)`.
+- **Safe area.** Spend `rcViewport().safe` once, at the root; a scrolling root's `.pb` and
+  `.scrollPb` take the bottom inset, like `env(safe-area-inset-bottom)`.
 - **Status bar.** Its icons, and Android's navigation bar's, follow the colors under them; over a
   picture, choose them with `.statusBar` or `rcSetStatusBar()`. Content scrolled under the clock
   shows: float a page-colored box `rcViewport().safe.top` tall on the root. On iOS leave
@@ -97,7 +95,7 @@ int main(int argc, char *argv[]) {
 - **Keyboard.** A focused field in a `.scroll = "v"` container scrolls clear of the keyboard;
   elsewhere the view pans to the caret until the field blurs, unless the root pads by
   `rcViewport().keyboard.bottom`. Leave the manifest's soft input mode unset: `RCActivity` sets
-  `adjustResize`. An input method's text shows on iOS once committed, on Android as typed text.
+  `adjustResize`. IME text shows once committed on iOS, as typed on Android.
 - **Finger sizes.** Under a coarse pointer, buttons, menu items, combos and their rows, fields and
   the rows of checkboxes, radios, toggles and sliders are at least 44 px tall. A `min-h-*` in the
   control's `.className` (`.itemClassName` for a combo's rows) replaces that floor; an `h-*` is
@@ -105,10 +103,9 @@ int main(int argc, char *argv[]) {
   `h-*` a slider's track.
 - **Drags.** A finger dragging in a `.scroll` box pans it, canceling the press; a handle you drag
   yourself keeps the finger with `.captureTouch = RC_TOUCH_AXIS_X` (`_Y`, `_BOTH`).
-- **Back.** Android's Back arrives as `RC_KEY_ESCAPE`: it closes an open dialog, combo or menu or
-  blurs a focused field, else goes to an app reading Escape that frame, else backgrounds the app.
-  Read Escape only where Back does something; `rcKeyPressedOn(id, RC_KEY_ESCAPE)` owns Back only
-  while that stop holds focus.
+- **Back.** Android's Back arrives as `RC_KEY_ESCAPE`: it closes a dialog, combo or menu or blurs a
+  focused field, else goes to an app reading Escape that frame, else leaves the app.
+  `rcKeyPressedOn(id, RC_KEY_ESCAPE)` owns Back only while that stop holds focus.
 - **Background.** Save on `RC_APP_EVENT_SUSPENDED` (`rcSetAppEventHandler`):
   `RC_APP_EVENT_TERMINATING` is not guaranteed. Media pauses there, or as headphones go
   (`RC_APP_EVENT_AUDIO_OUTPUT_LOST`), until `rcMediaPlay`.
@@ -119,6 +116,8 @@ int main(int argc, char *argv[]) {
 - **Deep links.** Declare the scheme (an intent filter on the activity, `CFBundleURLTypes` on iOS)
   and poll `rcFileDialogPoll(RC_FILE_DIALOG_OPENED_BY_OS)` each frame: its `paths` hold the URL
   verbatim, at launch or later (on iOS, a file URL's path).
+- **iOS clipboard.** `rcClipboardRequest` of another app's text waits on "Allow Paste"; edit menus
+  never ask.
 - **Networking.** On Android declare `android.permission.INTERNET` and build `arm64-v8a` alone (NDK
   r28+, `minSdk` 21+). Plain `http://` fails `SECURITY` unless Android's network security config or
   iOS's App Transport Security allows its host; that config also trusts a named test CA. On iOS a

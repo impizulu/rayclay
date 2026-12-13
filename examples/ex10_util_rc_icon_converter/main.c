@@ -118,8 +118,7 @@ typedef struct {
     Ground    ground;
     int       tint;                      /* 0: the ground's contrast color */
     int       zoomStep;
-    int       recenter;                  /* frames until the canvas scrolls to its middle */
-    bool      canvasDrawn;               /* this frame laid out the canvas, so recenter counts */
+    bool      recenter;                  /* a zoom: center the artboard at its new size, once */
     bool      anchors;
     bool      original;
     RC_Svg   *originalSvg;
@@ -208,7 +207,7 @@ static Palette app_palette(void) {
     p.keyword        = rcColor("#569CD6");
     p.type           = rcColor("#4EC9B0");
     p.function       = rcColor("#DCDCAA");
-    p.lineNumber     = rcColor("#6E7681");
+    p.lineNumber     = rcColor("#858585");
     return p;
 }
 
@@ -267,12 +266,12 @@ static int compare_nocase(const char *x, const char *y) {
     return (unsigned char)*x - (unsigned char)*y;
 }
 
-static bool contains_nocase(const char *haystack, const char *needle) {
+static bool contains(const char *text, const char *needle) {
     size_t n = strlen(needle);
-    for (; *haystack; haystack++) {
+    for (; *text; text++) {
         size_t i = 0;
-        while (i < n && haystack[i] &&
-               tolower((unsigned char)haystack[i]) == tolower((unsigned char)needle[i]))
+        while (i < n && text[i] &&
+               tolower((unsigned char)text[i]) == tolower((unsigned char)needle[i]))
             i++;
         if (i == n)
             return true;
@@ -280,12 +279,12 @@ static bool contains_nocase(const char *haystack, const char *needle) {
     return n == 0;
 }
 
-static RC_String format_bytes(RC_Arena *ar, long bytes) {
+static RC_String format_bytes(RC_Arena *mem, long bytes) {
     if (bytes < 1024)
-        return rcFormat(ar, "%ld B", bytes);
+        return rcFormat(mem, "%ld B", bytes);
     if (bytes < 1024 * 1024)
-        return rcFormat(ar, "%.1f KB", (double)bytes / 1024.0);
-    return rcFormat(ar, "%.1f MB", (double)bytes / (1024.0 * 1024.0));
+        return rcFormat(mem, "%.1f KB", (double)bytes / 1024.0);
+    return rcFormat(mem, "%.1f MB", (double)bytes / (1024.0 * 1024.0));
 }
 
 /* Strip the EXTENSION, not the first dot: "chevron.right.svg" cut at the first dot would write
@@ -568,7 +567,7 @@ static bool add_file(AppState *st, const char *path) {
         rcReleaseFile(path);
         return false;
     }
-    snprintf(e->path, sizeof e->path, "%s", path);
+    rcStrCopy(e->path, path, sizeof e->path);
     file_stem(path_leaf(path), e->stem, ICONV_NAME_CAP);
     unique_stem(st, e->stem, e->symbol);
     e->key = ++st->nextKey;
@@ -600,8 +599,8 @@ typedef struct {
 /* A typed folder adds the files directly in it, as a file manager lists them; the folder dialog
    answers with every file under the folder it picked (RC_FILE_DIALOG_FOLDER). A folder named
    icons.svg is not an icon, so a folder is skipped whatever its name. */
-static bool scan_entry(const char *name, bool isDirectory, void *user) {
-    ScanJob *job = (ScanJob *)user;
+static bool scan_entry(const char *name, bool isDirectory, void *userData) {
+    ScanJob *job = (ScanJob *)userData;
     char     path[ICONV_PATH_CAP * 2];
     size_t   n = strlen(job->dir);
     bool     sep = n > 0 && (job->dir[n - 1] == '/' || job->dir[n - 1] == '\\');
@@ -650,7 +649,7 @@ static void finish_adding(AppState *st, int added, bool reported, const char *fr
     char keep[ICONV_PATH_CAP] = "";
 
     if (st->selected >= 0)
-        snprintf(keep, sizeof keep, "%s", st->files[st->selected].path);
+        rcStrCopy(keep, st->files[st->selected].path, sizeof keep);
     qsort(st->files, (size_t)st->fileCount, sizeof st->files[0], entry_cmp);
     st->selected = -1;
     for (int i = 0; i < st->fileCount && keep[0]; i++) {
@@ -722,7 +721,7 @@ static void poll_dialogs(AppState *st) {
         if (st->openReplaces)
             clear_files(st);
         if (r.folder)
-            snprintf(st->folder, sizeof st->folder, "%s", r.folder);
+            rcStrCopy(st->folder, r.folder, sizeof st->folder);
         for (int i = 0; i < r.count; i++)
             added += add_file(st, r.paths[i]) ? 1 : 0;
         finish_adding(st, added, false, r.folder ? r.folder : "the file dialog");
@@ -864,7 +863,7 @@ static void tally_files(AppState *st) {
         /* A failed file or a clashing name cannot be written, so neither joins the batch. */
         st->checkedCount += e->checked && e->state != ICON_FAIL && stem_owner(st, i) < 0;
         st->totalBytes   += e->headerBytes;
-        if (shown && contains_nocase(path_leaf(e->path), st->filter))
+        if (shown && contains(path_leaf(e->path), st->filter))
             st->visible[st->visibleCount++] = i;
     }
 }
@@ -1049,19 +1048,26 @@ static void section_title(const char *title) {
     rcTextC(title, .font = rcFontSemibold(12.0f), .color = rcGetStyle().text, .wrap = "n");
 }
 
+/* A border, not a filled box: a 1 px border is one thickness wherever it lands on a fractional
+   scale, where a 1 px fill is two device pixels in one place and three in another. */
 static void hairline(void) {
-    rcBox(.bg = rcGetStyle().border, .w = "grow", .h = "1px") {}
+    rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
 }
 
-/* A button with no label says what it does on dwell. Under a finger it drops h-7 and keeps
-   rcButton's own 44 px row. */
-static bool tool_button(const char *id, const char *tip, RC_IconCallback icon, bool disabled) {
-    const char *size = rcViewport().coarsePointer ? NULL : "h-7";
-    bool        hit  = false;
+/* A button's or a field's class height, under a mouse only. An h-* is exact, so under a finger
+   it would hold the control below the 44 px row a coarse pointer gives it; with no class the
+   control keeps that floor. */
+static const char *mouse_h(const char *h) {
+    return rcPointerIsCoarse() ? NULL : h;
+}
+
+/* A button with no label says what it does on dwell. */
+static bool icon_button(const char *id, const char *tip, RC_IconCallback icon, bool disabled) {
+    bool hit = false;
 
     rcBox(.tooltip = tip) {
-        hit = rcButton(id, "", .disabled = disabled, .className = size, .variant = RC_BTN_GHOST,
-                       .leadingIcon = icon);
+        hit = rcButton(id, "", .disabled = disabled, .className = mouse_h("h-7"),
+                       .variant = RC_BTN_GHOST, .leadingIcon = icon);
     }
     return hit;
 }
@@ -1070,13 +1076,12 @@ static bool tool_button(const char *id, const char *tip, RC_IconCallback icon, b
    bundled controls. It grows to a finger's height under a coarse pointer. */
 static bool seg_button(const char *id, const char *label, bool active) {
     RC_Style s = rcGetStyle();
-    float    h = rcViewport().coarsePointer ? 40.0f : 24.0f;
+    float    h = rcPointerIsCoarse() ? 40.0f : 24.0f;
 
     rcBox(.id = id, .focusable = true, .px = 8, .align = "cc", .borderRadius = "all-sm",
           .w = "grow", .hType = RC_PX(h),
           .className = active ? "bg-primary" : "hover:bg-border") {
-        rcTextC(label, .color = active ? RC_WHITE : s.textMuted, .size = 12, .wrap = "n",
-                .select = RC_SELECT_NONE);
+        rcTextC(label, .color = active ? RC_WHITE : s.textMuted, .size = 12, .wrap = "n");
     }
     return rcClicked(id);
 }
@@ -1084,15 +1089,15 @@ static bool seg_button(const char *id, const char *label, bool active) {
 /* The left pane: where icons come in, and which of them go out. */
 
 static void list_row(RC_App *app, AppState *st, int index, float rowH) {
-    RC_Style   s  = rcGetStyle();
-    RC_Arena  *ar = rcAppArena(app);
-    IconEntry *e  = &st->files[index];
-    bool       on = index == st->selected;
+    RC_Style   s   = rcGetStyle();
+    RC_Arena  *mem = rcAppArena(app);
+    IconEntry *e   = &st->files[index];
+    bool       on  = index == st->selected;
     /* The ids follow the file, not its place: a sort, a removal or the filter moves the row, and
        its focus, press and open menu move with it. */
-    const char *id   = rcFormat(ar, "row-%u", e->key).chars;
-    const char *box  = rcFormat(ar, "chk-%u", e->key).chars;
-    const char *menu = rcFormat(ar, "ctx-%u", e->key).chars;
+    const char *id   = rcFormat(mem, "row_%u", e->key).chars;
+    const char *box  = rcFormat(mem, "chk_%u", e->key).chars;
+    const char *menu = rcFormat(mem, "ctx_%u", e->key).chars;
 
     /* The selection is a typed fill, which beats the class's hover as an inline style beats a
        stylesheet; RC_UNSET_COLOR sets no fill, so the hover shows on every other row. */
@@ -1105,7 +1110,7 @@ static void list_row(RC_App *app, AppState *st, int index, float rowH) {
         }
         rcBox(.align = "cl", .overflow = "hidden", .w = "grow") {
             rcTextC(path_leaf(e->path), .color = e->state == ICON_FAIL ? s.textMuted : s.text,
-                    .wrap = "e", .select = RC_SELECT_NONE);
+                    .wrap = "e");
         }
         /* A name another file holds is as unexportable as a failed file, so it wears that mark,
            stays out of the batch, and its box shows clear and cannot be checked. */
@@ -1114,9 +1119,11 @@ static void list_row(RC_App *app, AppState *st, int index, float rowH) {
             rcIconCircleX(14.0f, s.danger);
         else if (e->state == ICON_WARN)
             rcIconTriangleAlert(14.0f, s.warning);
+        /* The batch mark is quiet gray, so blue means the selection alone, as in Figma's
+           layer list. */
         bool cannot = false;
         if (cannotExport) rcCheckbox(box, "", &cannot, .disabled = true);
-        else               rcCheckbox(box, "", &e->checked);
+        else               rcCheckbox(box, "", &e->checked, .className = "accent-zinc-500");
     }
     if (rcClicked(id)) {
         select_entry(st, index);
@@ -1141,8 +1148,8 @@ static void list_row(RC_App *app, AppState *st, int index, float rowH) {
 
 static void pane_batch(RC_App *app, AppState *st, bool side) {
     RC_Style  s    = rcGetStyle();
-    RC_Arena *ar   = rcAppArena(app);
-    bool      finger = rcViewport().coarsePointer;
+    RC_Arena *mem  = rcAppArena(app);
+    bool      finger = rcPointerIsCoarse();
     float     rowH = finger ? 44.0f : 32.0f;
     st->listDrawn = true;
     rcColumn(.id = "pane_batch", .bg = s.surface, .border = { .color = s.border }, .h = "grow",
@@ -1152,32 +1159,36 @@ static void pane_batch(RC_App *app, AppState *st, bool side) {
             rcTextL("Icons", .font = rcFontSemibold(14.0f), .wrap = "n");
             rcBox(.w = "4px") {}
             rcBox(.bg = s.surfaceAlt, .px = 8, .py = 1, .borderRadius = "all-full") {
-                rcText(rcFormat(ar, "%d", st->fileCount), .color = s.textMuted, .size = 12,
+                rcText(rcFormat(mem, "%d", st->fileCount), .color = s.textMuted, .size = 12,
                        .wrap = "n");
             }
             rcSpacer() {}
             if (!st->noDialogs) {
-                if (tool_button("open_folder", "Open folder", rcIconFolder, false))
+                if (icon_button("open_folder", "Open folder", rcIconFolder, false))
                     ask_for_files(st, RC_FILE_DIALOG_FOLDER);
-                if (tool_button("add_files", "Add SVG files", rcIconPlus, false))
+                if (icon_button("add_files", "Add SVG files", rcIconPlus, false))
                     ask_for_files(st, RC_FILE_DIALOG_FILES);
             }
         }
         rcColumn(.gap = 8, .pb = 8, .px = 12, .w = "grow") {
-            rcTextInput("folder", st->folder, ICONV_PATH_CAP, .className = "h-7",
-                        .placeholder = "Type a folder, press Enter", .leadingIcon = rcIconFolder,
-                        .clearButton = true);
-            rcTextInput("filter", st->filter, (int)sizeof st->filter, .className = "h-7",
-                        .placeholder = "Filter icons", .leadingIcon = rcIconSearch,
-                        .clearButton = true);
+            /* A short window, a phone on its side, gives the list the folder field's row: the
+               header's folder button and a drop still bring a folder in. A host with no file
+               dialog has no such button, so there the field stays: a typed path is what is left. */
+            if (st->noDialogs || rcViewport().height >= 480.0f)
+                rcTextInput("folder", st->folder, ICONV_PATH_CAP, .className = mouse_h("h-7"),
+                            .placeholder = "Type a folder, press Enter",
+                            .leadingIcon = rcIconFolder, .clearButton = true);
+            rcTextInput("filter", st->filter, (int)sizeof st->filter,
+                        .className = mouse_h("h-7"), .placeholder = "Filter icons",
+                        .leadingIcon = rcIconSearch, .clearButton = true);
             rcRow(.bg = s.surfaceAlt, .gap = 2, .p = 2, .borderRadius = "all-md", .w = "grow") {
-                if (seg_button("show_all", rcFormat(ar, "All %d", st->fileCount).chars,
+                if (seg_button("show_all", rcFormat(mem, "All %d", st->fileCount).chars,
                                st->show == SHOW_ALL))
                     st->show = SHOW_ALL;
-                if (seg_button("show_warn", rcFormat(ar, "Warnings %d", st->warnCount).chars,
+                if (seg_button("show_warn", rcFormat(mem, "Warnings %d", st->warnCount).chars,
                                st->show == SHOW_WARNINGS))
                     st->show = SHOW_WARNINGS;
-                if (seg_button("show_fail", rcFormat(ar, "Failed %d", st->failCount).chars,
+                if (seg_button("show_fail", rcFormat(mem, "Failed %d", st->failCount).chars,
                                st->show == SHOW_FAILED))
                     st->show = SHOW_FAILED;
             }
@@ -1214,12 +1225,12 @@ static void pane_batch(RC_App *app, AppState *st, bool side) {
         rcScrollbar("list");
         hairline();
         rcRow(.gap = 4, .pl = 12, .pr = 8, .py = 4, .align = "cl", .w = "grow") {
-            rcText(rcFormat(ar, "%d of %d in batch", st->checkedCount, st->fileCount),
+            rcText(rcFormat(mem, "%d of %d in batch", st->checkedCount, st->fileCount),
                    .color = s.textMuted, .size = 12, .wrap = "n");
             rcSpacer() {}
-            bool setAll  = rcButton("batch_all", "All", .className = "h-6",
+            bool setAll  = rcButton("batch_all", "All", .className = mouse_h("h-6"),
                                     .variant = RC_BTN_GHOST);
-            bool setNone = rcButton("batch_none", "None", .className = "h-6",
+            bool setNone = rcButton("batch_none", "None", .className = mouse_h("h-6"),
                                     .variant = RC_BTN_GHOST);
             /* They act on the rows on show, so a filter picks what a batch takes. */
             for (int i = 0; i < st->visibleCount && (setAll || setNone); i++)
@@ -1235,7 +1246,8 @@ static void canvas_header(RC_App *app, AppState *st, bool stacked) {
 
     rcBox(.bg = s.surface, .gap = 8, .px = 16, .py = 8, .w = "grow",
           .className = stacked ? "flex flex-col" : "flex flex-row items-center") {
-        rcRow(.gap = 8, .align = "cl", .overflow = "hidden", .w = "grow") {
+        /* Two sizes on one line: a baseline row sets the name and its details on one baseline. */
+        rcRow(.gap = 8, .overflow = "hidden", .w = "grow", .className = "items-baseline") {
             if (st->selected >= 0) {
                 const IconEntry *e = &st->files[st->selected];
                 const RcSvgIcon *ic = e->icon;
@@ -1274,7 +1286,8 @@ static void canvas_header(RC_App *app, AppState *st, bool stacked) {
 static void warning_strip(const RcSvgIcon *icon) {
     RC_Style s = rcGetStyle();
 
-    rcColumn(.bg = rcWithAlpha(s.warning, 0.12f), .gap = 4, .px = 16, .py = 8, .w = "grow") {
+    rcColumn(.bg = rcWithAlpha(s.warning, 0.12f), .gap = 4, .px = 16, .py = 8, .w = "grow",
+             .className = "select-text") {
         for (int i = 0; i < icon->warnCount && i < 3; i++) {
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
                 rcIconTriangleAlert(14.0f, s.warning);
@@ -1297,10 +1310,10 @@ static void drop_prompt(AppState *st) {
                 .color = s.textMuted, .size = 13);
         if (!st->noDialogs) {
             rcRow(.gap = 8, .pt = 4) {
-                if (rcButton("empty_open", "Open folder", .className = "h-8",
+                if (rcButton("empty_open", "Open folder", .className = mouse_h("h-8"),
                              .variant = RC_BTN_PRIMARY, .leadingIcon = rcIconFolder))
                     ask_for_files(st, RC_FILE_DIALOG_FOLDER);
-                if (rcButton("empty_add", "Add files", .className = "h-8",
+                if (rcButton("empty_add", "Add files", .className = mouse_h("h-8"),
                              .leadingIcon = rcIconPlus))
                     ask_for_files(st, RC_FILE_DIALOG_FILES);
             }
@@ -1339,18 +1352,20 @@ static void artboard(AppState *st) {
     }
 }
 
-/* A zoom keeps the artboard's middle in view, as a design tool's does. The new size is laid out
-   the frame after the click and its scroll range is known the frame after that. */
-static void set_zoom(AppState *st, int step) {
+/* A zoom keeps the artboard's middle in view, as a design tool's does. The artboard drew before
+   this frame's click, so this asks for the frame that lays out its new size, and that frame
+   centers it (pane_canvas). */
+static void set_zoom(RC_App *app, AppState *st, int step) {
     st->zoomStep = step;
-    st->recenter = 2;
+    st->recenter = true;
+    rcWindowRequestFrame(rcAppMainWindow(app));
 }
 
 static void canvas_tools(RC_App *app, AppState *st) {
     RC_Style s = rcGetStyle();
-    RC_Arena *ar = rcAppArena(app);
+    RC_Arena *mem = rcAppArena(app);
     const RcSvgIcon *icon = selected_icon(st);
-    const bool finger = rcViewport().coarsePointer;
+    const bool finger = rcPointerIsCoarse();
 
     hairline();
     rcRow(.bg = s.surface, .gap = 8, .px = 16, .py = 6, .align = "cl", .w = "grow",
@@ -1364,33 +1379,36 @@ static void canvas_tools(RC_App *app, AppState *st) {
                 st->ground = GROUND_DARK;
         }
         /* Color artwork brings its own colors, so a tint has nothing to do on it. Under a finger
-           each swatch pads its 14 px dot out to a 42 px target. */
+           each swatch pads out to a 44 px target; the ring that marks the chosen tint is a box
+           of its own inside it, so it hugs the 14 px dot at either size. */
         rcRow(.gap = finger ? 8.0f : 4.0f, .px = 4, .align = "cl",
               .disabled = !icon || icon->colored) {
             for (int i = 0; i < TINT_COUNT; i++) {
                 RC_Color ink = i == 0 ? s.text : rcColor(TINTS[i]);
-                rcBox(.id = SWATCH_IDS[i], .focusable = true, .p = finger ? 13.0f : 2.0f,
-                      .borderRadius = "all-full", .tooltip = TINT_NAMES[i],
-                      .className = st->tint == i ? "border border-foreground"
-                                   : "border border-transparent hover:border-muted-foreground") {
-                    rcBox(.bg = ink, .borderRadius = "all-full", .w = "14px", .h = "14px") {}
+                rcBox(.id = SWATCH_IDS[i], .focusable = true, .p = finger ? 12.0f : 0.0f,
+                      .borderRadius = "all-full", .tooltip = TINT_NAMES[i]) {
+                    rcBox(.p = 2, .borderRadius = "all-full",
+                          .className = st->tint == i ? "border border-foreground"
+                                     : "border border-transparent hover:border-muted-foreground") {
+                        rcBox(.bg = ink, .borderRadius = "all-full", .w = "14px", .h = "14px") {}
+                    }
                 }
                 if (rcClicked(SWATCH_IDS[i]))
                     st->tint = i;
             }
         }
         rcRow(.gap = 2, .align = "cr", .w = "grow") {
-            if (tool_button("zoom_out", "Zoom out", rcIconMinus, st->zoomStep == 0))
-                set_zoom(st, st->zoomStep - 1);
+            if (icon_button("zoom_out", "Zoom out", rcIconMinus, st->zoomStep == 0))
+                set_zoom(app, st, st->zoomStep - 1);
             /* A fixed width, so "25%" and "Fit" leave the zoom buttons where the pointer is. */
             rcBox(.w = "48px", .tooltip = "Back to fit") {
                 const char *label = st->zoomStep == ZOOM_FIT
-                                  ? "Fit" : rcFormat(ar, "%d%%", ZOOMS[st->zoomStep]).chars;
+                                  ? "Fit" : rcFormat(mem, "%d%%", ZOOMS[st->zoomStep]).chars;
                 if (seg_button("zoom_fit", label, false))
-                    set_zoom(st, ZOOM_FIT);
+                    set_zoom(app, st, ZOOM_FIT);
             }
-            if (tool_button("zoom_in", "Zoom in", rcIconPlus, st->zoomStep == ZOOM_STEPS - 1))
-                set_zoom(st, st->zoomStep + 1);
+            if (icon_button("zoom_in", "Zoom in", rcIconPlus, st->zoomStep == ZOOM_STEPS - 1))
+                set_zoom(app, st, st->zoomStep + 1);
         }
     }
 }
@@ -1398,7 +1416,7 @@ static void canvas_tools(RC_App *app, AppState *st) {
 static void size_group(RC_App *app, const AppState *st, bool onLight) {
     static const int SIZES[] = { 16, 20, 24, 32, 48 };
     RC_Style s = rcGetStyle();
-    RC_Arena *ar = rcAppArena(app);
+    RC_Arena *mem = rcAppArena(app);
     const RcSvgIcon *icon = selected_icon(st);
 
     /* Bottom-aligned, so the five captions share one baseline. */
@@ -1410,9 +1428,9 @@ static void size_group(RC_App *app, const AppState *st, bool onLight) {
                 rcBox(.overflow = "hidden") {
                     rcIconEmit((float)SIZES[i], icon_color(st, onLight), plain_icon_draw, icon);
                 }
-                rcText(rcFormat(ar, "%d", SIZES[i]),
+                rcText(rcFormat(mem, "%d", SIZES[i]),
                        .color = onLight ? pal.captionOnLight : s.textMuted, .size = 11,
-                       .wrap = "n", .select = RC_SELECT_NONE);
+                       .wrap = "n");
             }
         }
     }
@@ -1425,7 +1443,6 @@ static void pane_canvas(RC_App *app, AppState *st, bool stacked) {
     /* A short window keeps the artboard and gives up the strip. */
     bool showStrip = icon && rcViewport().height >= 560.0f;
 
-    st->canvasDrawn = true;
     /* min-w-0, as on the web: a zoomed artboard scrolls the canvas instead of widening the pane. */
     rcColumn(.id = "pane_canvas", .bg = s.background, .w = "grow", .h = "grow",
              .className = "min-w-0") {
@@ -1445,14 +1462,13 @@ static void pane_canvas(RC_App *app, AppState *st, bool stacked) {
                     rcTextC(st->files[st->selected].icon->err, .color = s.textMuted);
                 }
             } else {
+                /* Resolved after this frame's layout, which is the one with the zoom's new size. */
+                if (st->recenter) {
+                    rcScrollIntoView("canvas", "artboard", RC_SCROLL_CENTER);
+                    st->recenter = false;
+                }
                 artboard(st);
             }
-        }
-        if (st->recenter > 0 && --st->recenter == 0) {
-            RC_ScrollInfo info = rcGetScrollInfo("canvas");
-            rcScrollBy("canvas", info.maxOffsetX * 0.5f - info.offsetX,
-                       info.maxOffsetY * 0.5f - info.offsetY);
-            rcWindowRequestFrame(rcAppMainWindow(app));
         }
         rcScrollbar("canvas");
         canvas_tools(app, st);
@@ -1563,10 +1579,11 @@ static void code_listing(RC_App *app, AppState *st) {
     float    chars = rcTextWidth(st->mono, 12, "0", 1);
 
     /* Each bar takes its own 12 px of the pane while the listing overflows that way, so
-       scrolled to an end, the longest line's end and the last line clear them. */
+       scrolled to an end, the longest line's end and the last line clear them. The C is text to
+       copy (select-text), its line numbers are not, so a drag takes the code alone. */
     rcColumn(.id = "code", .bg = s.background, .pt = 4, .scroll = "b",
              .borderRadius = "all-md", .border = { .color = s.border, .width = 1 },
-             .w = "grow", .h = "grow", .hMin = RC_VAL(140.0f)) {
+             .w = "grow", .h = "grow", .hMin = RC_VAL(140.0f), .className = "select-text") {
         rcVirtualList(row, "code", st->lineCount, (float)ICONV_LINE_H) {
             /* Every row is as wide as the longest, so the sideways range stays put while the
                list declares different rows. */
@@ -1587,14 +1604,17 @@ static void code_listing(RC_App *app, AppState *st) {
    and the C it makes. */
 static void export_settings(RC_App *app, AppState *st, int owner) {
     RC_Style  s     = rcGetStyle();
-    RC_Arena *ar    = rcAppArena(app);
+    RC_Arena *mem   = rcAppArena(app);
     bool      have  = st->selected >= 0;
     bool      taken = owner >= 0;
-    /* The form's own fields, 28 px tall. A field's text starts 10 px in, 9 and the frame's
-       hairline, and so does the "Call as" value under them. A name another file already makes
-       is edged in the theme's danger red. */
-    const char *fieldClass = "h-7 pl-[9px]";
-    const char *nameClass  = taken ? "h-7 pl-[9px] border-danger" : fieldClass;
+    /* The form's own fields, 28 px tall under a mouse; under a finger they drop the exact h-7
+       and keep a field's own 44 px. A field's text starts 10 px in, 9 and the frame's hairline,
+       and so does the "Call as" value under them. A name another file already makes is edged
+       in the theme's danger red. */
+    bool        finger     = rcPointerIsCoarse();
+    const char *fieldClass = finger ? "pl-[9px]" : "h-7 pl-[9px]";
+    const char *nameClass  = !taken ? fieldClass
+                           : finger ? "pl-[9px] border-danger" : "h-7 pl-[9px] border-danger";
 
     rcColumn(.gap = 8, .pt = 14, .pb = 12, .px = 12, .disabled = !have, .w = "grow") {
         section_title("Output");
@@ -1615,7 +1635,7 @@ static void export_settings(RC_App *app, AppState *st, int owner) {
             rcRow(.gap = 6, .pl = 92, .align = "cl", .w = "grow") {
                 rcIconCircleX(14.0f, s.danger);
                 rcBox(.align = "cl", .overflow = "hidden", .w = "grow") {
-                    rcText(rcFormat(ar, "%s already makes %s",
+                    rcText(rcFormat(mem, "%s already makes %s",
                                     path_leaf(st->files[owner].path),
                                     st->files[owner].symbol),
                            .color = s.danger, .size = 12, .wrap = "e");
@@ -1629,14 +1649,16 @@ static void export_settings(RC_App *app, AppState *st, int owner) {
             rcTextInput("outdir", st->outDir, ICONV_PATH_CAP, .className = fieldClass,
                         .placeholder = ICONV_OUT_DIR, .clearButton = true);
         }
-        rcRow(.gap = 8, .align = "cl", .w = "grow") {
+        /* Two faces on one line: a baseline row sets the label and the value on one baseline. */
+        rcRow(.gap = 8, .w = "grow", .className = "items-baseline") {
             form_label("Call as");
-            rcBox(.pl = 10, .align = "cl", .overflow = "hidden", .w = "grow") {
+            rcBox(.pl = 10, .align = "cl", .overflow = "hidden", .w = "grow",
+                  .className = "select-text") {
                 /* A colored icon bakes its own colors, so its function takes the size alone. */
                 const IconEntry *e = have ? &st->files[st->selected] : NULL;
                 bool colored = e && e->state != ICON_FAIL && e->state != ICON_PENDING && e->icon
                                && e->icon->colored;
-                rcTextC(e ? rcFormat(ar, "%s(size%s)", e->symbol,
+                rcTextC(e ? rcFormat(mem, "%s(size%s)", e->symbol,
                                      colored ? "" : ", color").chars : "-",
                         .font = st->mono, .color = pal.function, .wrap = "e");
             }
@@ -1661,8 +1683,8 @@ static void export_settings(RC_App *app, AppState *st, int owner) {
             section_title("Generated C");
             rcSpacer() {}
             if (have && st->codeLen > 0) {
-                rcText(rcFormat(ar, "%d lines, %s", st->lineCount,
-                                format_bytes(ar, st->codeLen).chars),
+                rcText(rcFormat(mem, "%d lines, %s", st->lineCount,
+                                format_bytes(mem, st->codeLen).chars),
                        .color = s.textMuted, .size = 12, .wrap = "n");
             }
         }
@@ -1681,7 +1703,7 @@ static void export_settings(RC_App *app, AppState *st, int owner) {
 
 static void pane_export(RC_App *app, AppState *st, bool side) {
     RC_Style  s    = rcGetStyle();
-    RC_Arena *ar   = rcAppArena(app);
+    RC_Arena *mem  = rcAppArena(app);
     bool      have = st->selected >= 0;
     int       owner = have ? stem_owner(st, st->selected) : -1;
     bool      taken = owner >= 0;
@@ -1711,18 +1733,18 @@ static void pane_export(RC_App *app, AppState *st, bool side) {
                     rcWindowRequestFrameAfter(rcAppMainWindow(app),
                                               st->copiedUntil - rcAppTime(app));
                 if (rcButton("copy_c", copied ? "Copied" : "Copy C",
-                             .disabled = st->codeLen == 0, .className = "h-8",
+                             .disabled = st->codeLen == 0, .className = mouse_h("h-8"),
                              .leadingIcon = copied ? rcIconCheck : rcIconCode))
                     copy_selected(app, st);
                 if (rcButton("save_h", "Save .h",
-                             .disabled = st->codeLen == 0 || taken, .className = "h-8",
+                             .disabled = st->codeLen == 0 || taken, .className = mouse_h("h-8"),
                              .leadingIcon = rcIconDownload))
                     save_selected(st);
                 rcSpacer() {}
-                if (rcButton("export_all", rcFormat(ar, "Export %d icon%s", st->checkedCount,
+                if (rcButton("export_all", rcFormat(mem, "Export %d icon%s", st->checkedCount,
                                                     plural_s(st->checkedCount)).chars,
                              .disabled = st->checkedCount == 0 || st->exporting,
-                             .className = "h-8", .variant = RC_BTN_PRIMARY))
+                             .className = mouse_h("h-8"), .variant = RC_BTN_PRIMARY))
                     start_batch(st);
             }
         }
@@ -1732,18 +1754,18 @@ static void pane_export(RC_App *app, AppState *st, bool side) {
 /* The bottom bar: the last thing that happened, the whole batch in one line, and the way in to
    the full activity log. */
 static void status_bar(RC_App *app, AppState *st, float bottom) {
-    RC_Style  s  = rcGetStyle();
-    RC_Arena *ar = rcAppArena(app);
+    RC_Style  s   = rcGetStyle();
+    RC_Arena *mem = rcAppArena(app);
 
     hairline();
     rcRow(.bg = s.surface, .gap = 8, .pb = (float)bottom, .pl = 12, .pr = 4, .align = "cl",
           .w = "grow", .hMin = RC_VAL(28.0f + bottom)) {
         rcRow(.gap = 6, .align = "cl", .overflow = "hidden", .w = "grow") {
             if (st->exporting) {
-                rcText(rcFormat(ar, "Exporting %d of %d", st->exportDone + st->exportFailed,
+                rcText(rcFormat(mem, "Exporting %d of %d", st->exportDone + st->exportFailed,
                                 st->checkedCount), .color = s.textMuted, .size = 12, .wrap = "n");
             } else if (st->pendingCount > 0) {
-                rcText(rcFormat(ar, "Converting, %d left", st->pendingCount), .color = s.textMuted,
+                rcText(rcFormat(mem, "Converting, %d left", st->pendingCount), .color = s.textMuted,
                        .size = 12, .wrap = "n");
             } else if (st->logCount > 0) {
                 int     last = (st->logHead + st->logCount - 1) % ICONV_LOG_LINES;
@@ -1761,17 +1783,17 @@ static void status_bar(RC_App *app, AppState *st, float bottom) {
             }
         }
         if (rcViewport().width >= (float)ICONV_NARROW_W) {
-            rcText(rcFormat(ar, "%d ready", st->okCount + st->warnCount), .color = s.textMuted,
+            rcText(rcFormat(mem, "%d ready", st->okCount + st->warnCount), .color = s.textMuted,
                    .size = 12, .wrap = "n");
             if (st->warnCount > 0) {
-                rcText(rcFormat(ar, "%d warning%s", st->warnCount, plural_s(st->warnCount)),
+                rcText(rcFormat(mem, "%d warning%s", st->warnCount, plural_s(st->warnCount)),
                        .color = s.warning, .size = 12, .wrap = "n");
             }
             if (st->failCount > 0) {
-                rcText(rcFormat(ar, "%d failed", st->failCount), .color = s.danger, .size = 12,
+                rcText(rcFormat(mem, "%d failed", st->failCount), .color = s.danger, .size = 12,
                        .wrap = "n");
             }
-            rcText(rcFormat(ar, "%s of C", format_bytes(ar, st->totalBytes).chars),
+            rcText(rcFormat(mem, "%s of C", format_bytes(mem, st->totalBytes).chars),
                    .color = s.textMuted, .size = 12, .wrap = "n");
         }
         if (rcButton("activity", "Activity", .className = "h-6", .variant = RC_BTN_GHOST,
@@ -1789,8 +1811,8 @@ static void activity_modal(AppState *st) {
         rcRow(.gap = 8, .align = "cl", .w = "grow") {
             rcTextL("Activity", .font = rcFontSemibold(15.0f));
             rcSpacer() {}
-            if (rcButton("log_clear", "Clear", .disabled = st->logCount == 0, .className = "h-7",
-                         .variant = RC_BTN_GHOST)) {
+            if (rcButton("log_clear", "Clear", .disabled = st->logCount == 0,
+                         .className = mouse_h("h-7"), .variant = RC_BTN_GHOST)) {
                 st->logCount = 0;
                 st->logHead = 0;
             }
@@ -1809,7 +1831,8 @@ static void activity_modal(AppState *st) {
         }
         rcScrollbar("log_list");
         rcRow(.align = "cr", .w = "grow") {
-            if (rcButton("log_close", "Close", .className = "h-8", .variant = RC_BTN_PRIMARY))
+            if (rcButton("log_close", "Close", .className = mouse_h("h-8"),
+                         .variant = RC_BTN_PRIMARY))
                 st->logOpen = false;
         }
     }
@@ -1866,8 +1889,7 @@ static bool view_tab(const char *id, const char *label, bool active) {
              .className = active ? NULL : "hover:bg-surface-alt") {
         rcBox(.align = "cc", .w = "grow", .h = "33px") {
             rcTextC(label, .font = (uint16_t)(active ? rcFontSemibold(13.0f) : 0),
-                    .color = active ? s.text : s.textMuted, .wrap = "n",
-                    .select = RC_SELECT_NONE);
+                    .color = active ? s.text : s.textMuted, .wrap = "n");
         }
         rcBox(.bg = active ? pal.selection : RC_UNSET_COLOR, .w = "grow", .h = "2px") {}
     }
@@ -1947,7 +1969,6 @@ static void layout(RC_App *app, void *userData) {
     float       w    = vp.width - safe.left - safe.right;
 
     st->listDrawn = false;
-    st->canvasDrawn = false;
     /* A removal waits for here: the rows of the frame that asked were still reading the list. */
     if (st->removeIndex >= 0) {
         log_event(st, LOG_INFO, "Removed %s", path_leaf(st->files[st->removeIndex].path));
@@ -1960,9 +1981,13 @@ static void layout(RC_App *app, void *userData) {
     handle_keys(app, st);
 
     /* A phone draws edge to edge. rcViewport().safe is already in layout units: spend each inset
-       once, here at the root, and the bottom one in the status bar so its fill reaches the edge. */
-    rcColumn(.id = "root", .bg = s.background, .pt = safe.top, .pl = safe.left,
-             .pr = safe.right, .w = "grow", .h = "grow") {
+       once, here at the root, and the bottom one in the status bar so its fill reaches the edge.
+       The top one is a band in the bars' own fill, so the first bar runs up under the clock.
+       A tool's labels are pressed, not read: select-none here reaches every run, and the text to
+       copy (the C, its call, the parser's warnings) says select-text. */
+    rcColumn(.id = "root", .bg = s.background, .pl = safe.left, .pr = safe.right, .w = "grow",
+             .h = "grow", .className = "select-none") {
+        rcBox(.bg = s.surface, .w = "grow", .hType = RC_PX(safe.top)) {}
         rcRow(.id = "body", .w = "grow", .h = "grow") {
             if (w >= (float)ICONV_WIDE_W) {
                 pane_batch(app, st, true);
@@ -1979,12 +2004,9 @@ static void layout(RC_App *app, void *userData) {
     }
     activity_modal(st);
     /* The list drew before this frame's click, so ask for the frame that shows what it changed.
-       A recenter counts only on frames that draw the canvas, so it asks only on those: while a
-       tab or a resize hides the canvas mid-count, the window parks. The first frame asks for
-       the one that reads the start folder (update()). */
+       The first frame asks for the one that reads the start folder (update()). */
     st->shown = true;
-    if (!st->opened || (st->reveal && st->listDrawn) || st->removeIndex >= 0 ||
-        (st->recenter > 0 && st->canvasDrawn))
+    if (!st->opened || (st->reveal && st->listDrawn) || st->removeIndex >= 0)
         rcWindowRequestFrame(rcAppMainWindow(app));
 
     if (rcIsDragOver(NULL)) {
@@ -1994,13 +2016,13 @@ static void layout(RC_App *app, void *userData) {
                  .border = { .color = drop, .width = 2 },
                  .w = "100vw", .h = "100vh",
                  .floating = { .to = RC_ATTACH_ROOT, .zIndex = INT16_MAX }) {
-          /* A solid card, so the words read over a filled preview too. */
-          rcColumn(.bg = rcGetStyle().surface, .gap = 8, .p = 20, .align = "cc",
-                   .borderRadius = "all-md", .border = { .color = drop, .width = 1 }) {
-            rcIconUpload(48.0f, rcGetStyle().text);
-            rcTextL("Drop to add to the batch", .font = rcFontSemibold(16.0f),
-                    .color = rcGetStyle().text);
-          }
+            /* A solid card, so the words read over a filled preview too. */
+            rcColumn(.bg = rcGetStyle().surface, .gap = 8, .p = 20, .align = "cc",
+                     .borderRadius = "all-md", .border = { .color = drop, .width = 1 }) {
+                rcIconUpload(48.0f, rcGetStyle().text);
+                rcTextL("Drop to add to the batch", .font = rcFontSemibold(16.0f),
+                        .color = rcGetStyle().text);
+            }
         }
     }
 }
@@ -2017,13 +2039,13 @@ int main(void) {
     state.arcStep    = 7.5f;
     state.precision  = 3.0f;
     state.zoomStep   = ZOOM_FIT;
-    /* The artboard opens in outline mode, a vector editor's view of the paths and their points;
-       the size strip under it still shows each glyph as it will draw. */
-    state.anchors    = true;
+    /* The artboard opens on the glyph as it will draw, as a vector editor opens on its art; the
+       paths and their points are one click away, on the canvas header's Anchors. */
+    state.anchors    = false;
     /* Relative paths that open from the repository root and from the program's own folder, where
        a desktop build copies examples/assets. */
-    snprintf(state.folder, sizeof state.folder, "%s", "examples/assets/icons");
-    snprintf(state.outDir, sizeof state.outDir, "%s", ICONV_OUT_DIR);
+    rcStrCopy(state.folder, "examples/assets/icons", sizeof state.folder);
+    rcStrCopy(state.outDir, ICONV_OUT_DIR, sizeof state.outDir);
 
     rcSetStyle(app_style());
     pal = app_palette();
@@ -2032,6 +2054,7 @@ int main(void) {
         .width             = 1280,
         .height            = 820,
         .title             = "RayClay Icon Converter",
+        .clearColor        = rcGetStyle().background,
         .fontSizes         = sizes,
         .fontCount         = 1,
         .scratchArenaBytes = 64 * 1024,

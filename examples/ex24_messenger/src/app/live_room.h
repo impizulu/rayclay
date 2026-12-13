@@ -210,7 +210,7 @@ static inline void live_fail_pending(AppState *st, int conv) {
             c->items[i].deliv = MSG_DELIV_FAILED;
 }
 
-/* Let the room's socket go. An OPEN one closes with 1000 and @p reason, and is kept as
+/* Let the room's socket go. An OPEN one closes with 1000 and `reason`, and is kept as
    `leaving` until it reads CLOSED, so the Events list shows how it ended. Where the stack
    still reads after its own Close (curl, WinHTTP, the Apple arm), echoes on their way land
    in their room too; the browser drops what comes once it is not OPEN, so there a line
@@ -383,7 +383,7 @@ static inline bool live_is_mine(RC_Json v) {
 /* A wire time on the app's own clock, which the demo chats beside the room run on: as long
    before the app's now as it was before the wall clock's. main.c sets that now from the wall
    clock each frame, so a line reads the local time its server stamped (serve.py: Unix seconds).
-   Returns seconds since midnight, and @p day gets how many days back, for the day's pill. */
+   Returns seconds since midnight, and `day` gets how many days back, for the day's pill. */
 static inline uint32_t live_wire_clock(const AppState *st, int64_t at, uint8_t *day) {
     /* Checked as every integer from the wire is: a time before 1970 is 1970, so the
        subtraction below cannot overflow (an int64 near INT64_MIN would). */
@@ -565,7 +565,7 @@ static inline void live_take_person(RC_App *app, AppState *st, int conv, RC_Json
         live_add_line(st, conv, name, what, when, MSG_KIND_EVENT, MSG_DIR_INCOMING);
 }
 
-/* One text message from the server, a JSON object. @p shown is false for the room being
+/* One text message from the server, a JSON object. `shown` is false for the room being
    left, whose late echoes still land but whose news does not. */
 static inline void live_take_message(RC_App *app, AppState *st, int conv, const char *data,
                                      size_t length, bool shown) {
@@ -630,7 +630,7 @@ static inline void live_take_open(RC_App *app, AppState *st) {
         live_event(app, st, LIVE_TONE_WARN, why);
 }
 
-/* Whether a close is worth another attempt (RECONNECTING above says why). @p fixed: the
+/* Whether a close is worth another attempt (RECONNECTING above says why). `fixed`: the
    token had no events, so its UNAVAILABLE is RayClay out of sockets or memory for now. */
 static inline bool live_comes_back(int code, bool clean, RC_WebSocketError error, int status,
                                    bool fixed) {
@@ -694,7 +694,7 @@ static inline void live_first_failed(RC_App *app, AppState *st, RC_WebSocketErro
     st->store.liveConv = -1;
 }
 
-/* CLOSE, read from the event or, for a token that has none (@p fixed), from the state: what
+/* CLOSE, read from the event or, for a token that has none (`fixed`), from the state: what
    the close was, copied before the socket is freed, and what follows. */
 static inline void live_take_close(RC_App *app, AppState *st, int code, const char *reason,
                                    bool clean, bool fixed) {

@@ -22,7 +22,7 @@
 static inline void row_clicked(AppState *st, int id) {
     bool twice = rcClickCount() == 2;
 
-    if (finger()) {
+    if (rcPointerIsCoarse()) {
         open_node(st, id);
     } else if (rcModDown(RC_MOD_SHIFT)) {
         select_range(st, id);
@@ -79,9 +79,8 @@ static inline void list_heading(AppState *st, const char *id, const char *label,
     rcRow(.id = id, .gap = 4, .px = 6, .align = right ? "cr" : "cl", .overflow = "hidden",
           .wType = width ? RC_PX(width) : RC_GROW, .hType = RC_GROW, .className = "wash") {
         rcTextC(label, .font = (uint16_t)(on ? rcFontSemibold(TEXT_SMALL) : 0),
-                .color = on ? ui.ink : ui.muted, .size = TEXT_SMALL, .wrap = "n",
-                .select = RC_SELECT_NONE);
-        if (on) (st->sortDown ? rcIconChevronDown : rcIconChevronUp)(11.0f, ui.muted);
+                .color = on ? pal.ink : pal.muted, .size = TEXT_SMALL, .wrap = "n");
+        if (on) (st->sortDown ? rcIconChevronDown : rcIconChevronUp)(11.0f, pal.muted);
     }
     if (rcClicked(id)) {
         st->sortDown = on ? !st->sortDown : key == SORT_DATE || key == SORT_SIZE;
@@ -100,10 +99,10 @@ static inline void columns_tip(int count, RC_Arena *a) {
     };
 
     rcBox(.px = 6, .align = "cc", .h = "grow") {
-        rcBox(.bg = ui.segTrack, .px = 8, .py = 2, .borderRadius = "all-full",
+        rcBox(.bg = pal.segTrack, .px = 8, .py = 2, .borderRadius = "all-full",
               .tooltip = TIP[count]) {
             rcText(rcFormat(a, "+%d column%s", count, count == 1 ? "" : "s"),
-                   .color = ui.muted, .size = TEXT_CAPTION, .wrap = "n", .select = RC_SELECT_NONE);
+                   .color = pal.muted, .size = TEXT_CAPTION, .wrap = "n");
         }
     }
 }
@@ -114,7 +113,7 @@ static inline void columns_tip(int count, RC_Arena *a) {
    ends with the band the body's scrollbar takes under a mouse while the rows overflow, so
    each heading stays over its column. The Name heading's label stands over the rows' icons,
    which a short row sets past its inset and triangle and a tall row past its padding alone.
-   @p side holds the safe insets at the view's sides: the band runs into them and pads its
+   `side` holds the safe insets at the view's sides: the band runs into them and pads its
    headings by them, as the rows' box pads the rows. A finger's list has no header, as a
    phone's Files app has none: the toolbar's Sort menu sorts, and the rows take the room. */
 static inline void list_header(AppState *st, uint64_t hidden, bool tall, RC_Arena *a,
@@ -122,9 +121,9 @@ static inline void list_header(AppState *st, uint64_t hidden, bool tall, RC_Aren
     bool band  = rcGetScrollInfo("list").maxOffsetY > 0.0f;
     int  count = 0, k;
 
-    if (finger()) return;
+    if (rcPointerIsCoarse()) return;
     for (k = 1; k < 4; k++) count += (int)(hidden >> k & 1u);
-    rcRow(.bg = ui.barBg, .pl = 8 + side.left, .pr = (float)(band ? 20 : 8) + side.right,
+    rcRow(.bg = pal.barBg, .pl = 8 + side.left, .pr = (float)(band ? 20 : 8) + side.right,
           .align = "cl", .w = "grow", .hType = RC_PX(26)) {
         rcRow(.pl = (float)(tall ? 2 : 16), .w = "grow", .h = "grow") {
             list_heading(st, "sort_name", "Name", SORT_NAME, 0, false);
@@ -139,7 +138,7 @@ static inline void list_header(AppState *st, uint64_t hidden, bool tall, RC_Aren
                 list_heading(st, "sort_kind", "Kind", SORT_KIND, KIND_W, false);
         }
     }
-    rule();
+    hairline();
 }
 
 /* A folder's triangle. It takes its own clicks: a press goes to the innermost element polled
@@ -167,7 +166,7 @@ static inline void disclosure(AppState *st, RC_Arena *a, int id, RC_Color color)
 /* A column's cell in a mouse's row: one line, cut with an ellipsis where it runs long. */
 static inline void list_cell(const char *text, const char *align, RC_Color color, float rowH) {
     rcBox(.px = 6, .align = align, .overflow = "hidden", .w = "grow", .hType = RC_PX(rowH)) {
-        rcTextC(text, .color = color, .size = TEXT_BODY, .wrap = "e", .select = RC_SELECT_NONE);
+        rcTextC(text, .color = color, .size = TEXT_BODY, .wrap = "e");
     }
 }
 
@@ -180,14 +179,14 @@ static inline void list_row(RC_App *app, AppState *st, int index, uint64_t hidde
     Node       *n   = node_of(st, id);
     const char *row = rcFormat(a, "row%d", id).chars;
     bool        on  = n->selected;
-    RC_Color    ink = on ? RC_WHITE : ui.ink, sub = on ? RC_WHITE : ui.muted;
+    RC_Color    ink = on ? RC_WHITE : pal.ink, sub = on ? RC_WHITE : pal.muted;
 
     rcTableRow(.id = row, .className = on          ? "rounded-sm bg-primary"
                                        : index % 2 ? "rounded-sm zebra wash-blue"
                                                    : "rounded-sm wash-blue");
     rcRow(.pl = (float)(4 + 16 * st->depth[index]), .align = "cl", .w = "grow",
           .hType = RC_PX(rowH)) {
-        disclosure(st, a, id, on ? RC_WHITE : ui.faint);
+        disclosure(st, a, id, on ? RC_WHITE : pal.faint);
         row_art(st, n, 16.0f, on);
         rcRow(.gap = 6, .pl = 6, .pr = 6, .align = "cl", .overflow = "hidden", .w = "grow",
               .h = "grow") {
@@ -216,28 +215,27 @@ static inline void list_row_tall(RC_App *app, AppState *st, int index, float row
     Node       *n   = node_of(st, id);
     const char *row = rcFormat(a, "row%d", id).chars;
     bool        on  = n->selected;
-    RC_Color    ink = on ? RC_WHITE : ui.ink, sub = on ? RC_WHITE : ui.muted;
+    RC_Color    ink = on ? RC_WHITE : pal.ink, sub = on ? RC_WHITE : pal.muted;
 
     rcTableRow(.id = row, .className = on ? "rounded-md bg-primary" : "rounded-md wash");
     rcRow(.gap = 12, .px = 8, .align = "cl", .w = "grow", .hType = RC_PX(rowH)) {
         row_art(st, n, 32.0f, on);
         rcColumn(.gap = 2, .overflow = "hidden", .w = "grow") {
-            if (st->renaming == id) {
-                rename_field(st, a, 24);
-            } else {
-                rcRow(.gap = 6, .align = "cl", .overflow = "hidden", .w = "grow") {
-                    line_fill(shown_name(n), TEXT_ROOMY, ink);
-                    if (n->tag) tag_dot(n->tag, 8.0f, on);
-                }
-            }
+            if (st->renaming == id) rename_field(st, a, 24);
+            else                    line_fill(shown_name(n), TEXT_ROOMY, ink);
             rcBox(.overflow = "hidden", .w = "grow") {
                 rcText(n->isDir ? rcFormat(a, "%s", date_text(a, n->modified, false))
-                                : rcFormat(a, "%s  -  %s", date_text(a, n->modified, false),
+                                : rcFormat(a, "%s \xc2\xb7 %s", date_text(a, n->modified, false),
                                            size_text(a, n)),
-                       .color = sub, .size = TEXT_SMALL, .wrap = "e", .select = RC_SELECT_NONE);
+                       .color = sub, .size = TEXT_SMALL, .wrap = "e");
             }
         }
-        if (n->isDir) rcIconChevronRight(16.0f, on ? RC_WHITE : ui.faint);
+        /* A tag's dot stands in a cell as wide as the chevron, so the two trailing marks share
+           a column and the row's center line. It leaves while the name is edited, as the dot
+           beside a name does in the other rows. */
+        if (n->tag && st->renaming != id)
+            rcBox(.align = "cc", .wType = RC_PX(16)) { tag_dot(n->tag, 8.0f, on); }
+        if (n->isDir) rcIconChevronRight(16.0f, on ? RC_WHITE : pal.faint);
     }
     if (rcIsHovered(row)) st->hover = id;
     if (rcClicked(row)) row_clicked(st, id);
@@ -248,7 +246,7 @@ static inline void list_row_tall(RC_App *app, AppState *st, int index, float row
    follow it. Tall rows fold the columns into a second line, so they take the first one
    alone, hide none and need no tip. */
 static inline void list_view(RC_App *app, AppState *st, bool tall, RC_Insets side) {
-    bool           rows2  = tall || finger();
+    bool           rows2  = tall || rcPointerIsCoarse();
     float          rowH   = rows2 ? 56.0f : 24.0f;
     /* Read ahead of the table, this is the last frame's answer, the one on screen. */
     uint64_t       hidden = rows2 ? 0 : rcTableHiddenColumns("list");
@@ -296,8 +294,8 @@ static inline void tile_art(AppState *st, int id, float size) {
 
     if (img && img->handle) {
         rcBox(.align = "cc", .wType = RC_PX(size), .hType = RC_PX(size)) {
-            rcBox(.bg = ui.well, .borderRadius = "all-xs",
-                  .border = { .color = ui.paperLine, .width = 1 },
+            rcBox(.bg = pal.well, .borderRadius = "all-xs",
+                  .border = { .color = pal.paperLine, .width = 1 },
                   .wType = RC_PX(size),
                   .hType = RC_PX(size * (float)img->height / (float)img->width),
                   .shadow = { .color = rcRgb(0, 0, 0, 40 / 255.0f), .y = 1.0f, .blur = 3.0f },
@@ -322,7 +320,7 @@ static inline void icon_tile(RC_App *app, AppState *st, int index, float tileW, 
         /* The art's backdrop lights while the pointer is anywhere on the tile, its name too:
            the look of one box from another's state, which a class does not reach, so it is
            read from rcShowsHover. */
-        rcBox(.bg = on ? ui.tileOn : rcShowsHover(tile) ? ui.hover : RC_UNSET_COLOR, .p = 4,
+        rcBox(.bg = on ? pal.tileOn : rcShowsHover(tile) ? pal.hover : RC_UNSET_COLOR, .p = 4,
               .borderRadius = "all-lg") {
             tile_art(st, id, st->iconSize);
             /* On the art's corner, where a name of any length cannot move it. */
@@ -339,14 +337,14 @@ static inline void icon_tile(RC_App *app, AppState *st, int index, float tileW, 
         } else {
             /* A name wraps at its spaces, to two lines. One word too long for the tile has
                nowhere to break, so it fills the pill and ends in an ellipsis. */
-            rcRow(.bg = on ? ui.select : RC_UNSET_COLOR, .px = 6, .py = 1, .align = "cc",
+            rcRow(.bg = on ? pal.select : RC_UNSET_COLOR, .px = 6, .py = 1, .align = "cc",
                   .overflow = "hidden", .borderRadius = "all-sm",
                   .wType = oneLong ? RC_PX(tileW - 8.0f) : RC_FIT, .wMax = RC_VAL(tileW - 8.0f)) {
                 if (oneLong) {
-                    line_fill(shown_name(n), TEXT_SMALL, on ? RC_WHITE : ui.ink);
+                    line_fill(shown_name(n), TEXT_SMALL, on ? RC_WHITE : pal.ink);
                 } else {
-                    rcText(shown_name(n), .color = on ? RC_WHITE : ui.ink, .size = TEXT_SMALL,
-                           .textAlign = "c", .select = RC_SELECT_NONE, .lineClamp = 2);
+                    rcText(shown_name(n), .color = on ? RC_WHITE : pal.ink, .size = TEXT_SMALL,
+                           .textAlign = "c", .lineClamp = 2);
                 }
             }
         }
@@ -386,21 +384,21 @@ static inline void column_row(RC_App *app, AppState *st, int k, int id, bool onP
     const char *row = rcFormat(a, "c%d", id).chars;
     bool        cur = st->cursor == id;
     bool        menu = st->menuOpen && st->menuTarget == id;
-    float       h   = finger() ? (float)HIT : 24.0f;
+    float       h   = rcPointerIsCoarse() ? (float)HIT : 24.0f;
 
     /* The context menu's row wears a ring where a right click cannot select it (app.h). */
     rcRow(.id = row, .gap = 6, .pl = 6, .pr = 4, .align = "cl", .borderRadius = "all-sm",
-          .border = { .color = menu ? ui.select : RC_UNSET_COLOR, .width = 2 }, .w = "grow",
+          .border = { .color = menu ? pal.select : RC_UNSET_COLOR, .width = 2 }, .w = "grow",
           .hType = RC_PX(h), .className = cur ? "bg-primary" : onPath ? "chosen" : "wash") {
         row_art(st, n, 16.0f, cur);
         if (st->renaming == id) {
             rename_field(st, a, (int)h - 2);
         } else {
-            line_fill(shown_name(n), TEXT_BODY, cur ? RC_WHITE : ui.ink);
+            line_fill(shown_name(n), TEXT_BODY, cur ? RC_WHITE : pal.ink);
             if (n->tag) tag_dot(n->tag, 8.0f, cur);
         }
         /* A file keeps the chevron's room, so every tag dot of a column stands on one line. */
-        if (n->isDir) rcIconChevronRight(12.0f, cur ? RC_WHITE : ui.faint);
+        if (n->isDir) rcIconChevronRight(12.0f, cur ? RC_WHITE : pal.faint);
         else          rcBox(.wType = RC_PX(12)) {}
     }
     if (rcIsHovered(row)) {
@@ -425,8 +423,7 @@ static inline void folder_empty(const AppState *st, int id) {
     else if (dir->real && dir->listed != RC_FILE_OK)
         line = "This folder could not be read.";
     rcColumn(.gap = 8, .px = 16, .align = "cc", .w = "grow", .h = "grow") {
-        rcTextC(line, .color = ui.muted, .size = TEXT_BODY, .textAlign = "c",
-                .select = RC_SELECT_NONE);
+        rcTextC(line, .color = pal.muted, .size = TEXT_BODY, .textAlign = "c");
     }
 }
 
@@ -434,11 +431,10 @@ static inline void folder_empty(const AppState *st, int id) {
    chip fills the bar's HIT of height. */
 static inline void scope_chip(AppState *st, const char *id, const char *label, bool on, bool here) {
     rcBox(.id = id, .px = 8, .py = 2, .align = "cl", .overflow = "hidden",
-          .borderRadius = "all-md", .h = finger() ? "grow" : "fit", .wMax = RC_VAL(180.0f),
-          .className = on ? "chosen" : "wash") {
+          .borderRadius = "all-md", .h = rcPointerIsCoarse() ? "grow" : "fit",
+          .wMax = RC_VAL(180.0f), .className = on ? "chosen" : "wash") {
         rcTextC(label, .font = (uint16_t)(on ? rcFontSemibold(TEXT_SMALL) : 0),
-                .color = on ? ui.ink : ui.muted, .size = TEXT_SMALL, .wrap = "e",
-                .select = RC_SELECT_NONE);
+                .color = on ? pal.ink : pal.muted, .size = TEXT_SMALL, .wrap = "e");
     }
     if (rcClicked(id) && !on) {
         st->searchHere = here;
@@ -449,25 +445,23 @@ static inline void scope_chip(AppState *st, const char *id, const char *label, b
 static inline void scope_bar(AppState *st, RC_Insets side) {
     int root = search_root(st);
 
-    rcRow(.bg = ui.barBg, .gap = 4, .pl = 12 + side.left, .pr = 12 + side.right, .align = "cl",
-          .overflow = "hidden", .w = "grow", .hType = RC_PX(finger() ? HIT : 32)) {
-        rcTextL("Search:", .color = ui.muted, .size = TEXT_SMALL, .wrap = "n",
-                .select = RC_SELECT_NONE);
+    rcRow(.bg = pal.barBg, .gap = 4, .pl = 12 + side.left, .pr = 12 + side.right, .align = "cl",
+          .overflow = "hidden", .w = "grow", .hType = RC_PX(rcPointerIsCoarse() ? HIT : 32)) {
+        rcTextL("Search:", .color = pal.muted, .size = TEXT_SMALL, .wrap = "n");
         scope_chip(st, "scope_all", node_of(st, root)->name, !st->searchHere || st->folder == root,
                    false);
         if (st->folder != root)
             scope_chip(st, "scope_here", node_of(st, st->folder)->name, st->searchHere, true);
         rcSpacer() {}
         if (node_of(st, root)->real) {
-            rcTextL("Folders opened so far", .color = ui.muted, .size = TEXT_CAPTION, .wrap = "n",
-                    .select = RC_SELECT_NONE);
+            rcTextL("Folders opened so far", .color = pal.muted, .size = TEXT_CAPTION, .wrap = "n");
         }
     }
-    rule();
+    hairline();
 }
 
 /* A column view always shows whole columns: they narrow to make room, and past that the ones
-   that do not fit leave whole off the left. @p fit is how many stand beside the preview. */
+   that do not fit leave whole off the left. `fit` is how many stand beside the preview. */
 static inline float column_width(int colCount, float width, int *fit) {
     float room = width - (float)PREVIEW_MIN;
     float w;
@@ -481,7 +475,7 @@ static inline float column_width(int colCount, float width, int *fit) {
 
 static inline void column_view(RC_App *app, AppState *st, float width) {
     RC_Arena *a     = rcAppArena(app);
-    float     rowH  = finger() ? (float)HIT : 24.0f;
+    float     rowH  = rcPointerIsCoarse() ? (float)HIT : 24.0f;
     /* With nothing chosen the last pane describes the folder, so it never stands empty. */
     int       shown = st->cursor >= 0 ? st->cursor : st->folder;
     int       fit, k;

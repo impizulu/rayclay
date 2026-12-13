@@ -26,17 +26,17 @@ int main(void) {
     static AppState state;
     /* Slot 0 sizes the text of the library's own controls: combos, fields, buttons
        and tooltips. Every other run states its size where it is drawn. */
-    static float controlText = 13.0f;
+    static const float sizes[] = { 13.0f };
 
     rcSetStyle(app_style());
-    app_init(&state);
+    app_start(&state);
 
     RC_AppOptions opts = {
         .width  = 1280,
         .height = 820,
         .title  = "RayClay System Monitor",
         .clearColor = rcGetStyle().background,
-        .fontSizes = &controlText,
+        .fontSizes = sizes,
         .fontCount = 1,
         /* Backs every rcFormat in a frame. */
         .scratchArenaBytes = 32768,

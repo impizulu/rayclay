@@ -788,9 +788,6 @@ extern const BLOCK_SIZE txsize_to_bsize[TX_SIZES];
 extern const TX_SIZE tx_mode_to_biggest_tx_size[TX_MODES];
 extern const BLOCK_SIZE ss_size_lookup[BLOCK_SIZES][2][2];
 extern const TX_SIZE uv_txsize_lookup[BLOCK_SIZES][TX_SIZES][2][2];
-#if CONFIG_BETTER_HW_COMPATIBILITY && CONFIG_VP9_HIGHBITDEPTH
-extern const uint8_t need_top_left[INTRA_MODES];
-#endif
 
 #ifdef __cplusplus
 }
@@ -833,10 +830,6 @@ extern const uint8_t need_top_left[INTRA_MODES];
 
 #define CONVERT_TO_SHORTPTR(x) ((uint16_t *)(((uintptr_t)(x)) << 1))
 #define CAST_TO_SHORTPTR(x) ((uint16_t *)((uintptr_t)(x)))
-#if CONFIG_VP9_HIGHBITDEPTH
-#define CONVERT_TO_BYTEPTR(x) ((uint8_t *)(((uintptr_t)(x)) >> 1))
-#define CAST_TO_BYTEPTR(x) ((uint8_t *)((uintptr_t)(x)))
-#endif
 
 #endif
 
@@ -854,15 +847,8 @@ extern "C" {
     (a) = c;                 \
   } while (0)
 
-#if CONFIG_VP9_HIGHBITDEPTH
-
-typedef int64_t tran_high_t;
-typedef int32_t tran_low_t;
-#else
-
 typedef int32_t tran_high_t;
 typedef int16_t tran_low_t;
-#endif
 
 typedef int16_t tran_coef_t;
 
@@ -1133,18 +1119,3 @@ const struct {
   { 0, 8 },
   { 0, 0 },
 };
-
-#if CONFIG_BETTER_HW_COMPATIBILITY && CONFIG_VP9_HIGHBITDEPTH
-const uint8_t need_top_left[INTRA_MODES] = {
-  0,
-  0,
-  0,
-  0,
-  1,
-  1,
-  1,
-  0,
-  0,
-  1,
-};
-#endif

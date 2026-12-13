@@ -9,13 +9,8 @@
 
 #include "rayclay.h"
 
-static inline int str_len(const char *s) {
-    int n = 0;
-
-    while (s[n])
-        n++;
-    return n;
-}
+/* A length is the library's to count: rcStringFromCStr measures a C string as strlen does. */
+static inline int text_len(const char *s) { return (int)rcStringFromCStr(s).length; }
 
 static inline void move_bytes(char *dst, const char *src, int n) {
     int i;
@@ -75,7 +70,7 @@ static inline const char *base_name(const char *path) {
 }
 
 static inline bool ends_with(const char *s, const char *tail) {
-    int ns = str_len(s), nt = str_len(tail), i;
+    int ns = text_len(s), nt = text_len(tail), i;
 
     if (nt > ns)
         return false;

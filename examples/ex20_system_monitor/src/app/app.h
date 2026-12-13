@@ -5,8 +5,8 @@
     the one most people have seen: a breadcrumb and star in the titlebar, the time-range
     and refresh pickers on a toolbar, a row of template variables, collapsible rows, and
     the panels in panels.h. Every control changes the data on screen; none of them is a
-    picture of a control. The titlebar folds away under Ctrl or Cmd + B, leaving a rail
-    lit by the load of each core and the strip the window still drags by.
+    picture of a control. The titlebar folds away under Cmd/Ctrl+B, leaving a rail lit
+    by the load of each core and the strip the window still drags by.
 
     One translation unit: main.c includes this, and every function is `static inline`,
     so a header never forces its includer to call everything in it.
@@ -20,7 +20,6 @@
 #include "app/windows.h"
 #include "app/services.h"
 #include "app/art.h"
-#include "platform/platform.h"
 
 #include "icons/rc_icons_check.h"
 #include "icons/rc_icons_clock.h"
@@ -30,10 +29,11 @@
 #include "icons/rc_icons_star_filled.h"
 #include "icons/rc_icons_x.h"
 
-/* Fraction of the remaining distance the titlebar's fold covers per frame, and the
-   distance at which it snaps. An on-demand window stays awake for as long as an ease
-   takes, so these two numbers are what the animation costs. */
-#define EASE_K    0.35f
+/* How fast the titlebar's fold closes its remaining distance, per second, and the
+   distance at which it snaps. A 60 Hz frame is a step of 32.3 / 60 = 0.54, which covers
+   0.54 / 1.54 = 0.35 of what is left. An on-demand window stays awake for as long as an
+   ease takes, so these two numbers are what the animation costs. */
+#define EASE_RATE 32.3f
 #define EASE_SNAP 1.0f
 
 /* The chrome's own widths, beside the pages' in theme.h. */
@@ -63,8 +63,8 @@ static const struct { const char *id, *title; int panels; } ROW_DEF[ROW_COUNT] =
 
 /* ---- SAMPLING ---------------------------------------------------------------- */
 
-/* One sample of every server, at @p minutes on the shared axis, into @p slot, taken
-   @p seconds after the one before. */
+/* One sample of every server, at `minutes` on the shared axis, into `slot`, taken
+   `seconds` after the one before. */
 static inline void servers_sample(AppState *st, int slot, float minutes, double seconds) {
     int h, i;
 
@@ -130,7 +130,7 @@ static inline void follow_wall_clock(AppState *st, double now) {
 }
 
 /* Seed every host and the dashboard's defaults. Called once, before rcRunApp. */
-static inline void app_init(AppState *st) {
+static inline void app_start(AppState *st) {
     int h, i;
 
     gauge_init();
@@ -163,17 +163,17 @@ static inline void app_init(AppState *st) {
     }
 }
 
-/* Move *cur a fixed fraction of the way to target; snap when the gap closes. True while
-   still moving, the condition for asking for another frame. */
-static inline bool ease_to(float *cur, float target, float k, float snap) {
-    float gap = target - *cur;
+/* Move `*value` the share `rate` of the way to `target`; snap when the gap closes. True
+   while still moving, the condition for asking for another frame. */
+static inline bool approach(float *value, float target, float rate, float snap) {
+    float gap = target - *value;
 
     if (gap < 0.0f) gap = -gap;
     if (gap <= snap) {
-        *cur = target;
+        *value = target;
         return false;
     }
-    *cur += (target - *cur) * k;
+    *value += (target - *value) * rate;
     return true;
 }
 
@@ -243,6 +243,7 @@ static inline void update(RC_App *app, void *userData) {
     double     now     = rcAppTime(app);
     int        period  = REFRESH_SEC[st->refresh];
     bool       sampled = false;
+    float      step;
     int        p;
 
     st->app = app;   /* the detach verb runs inside layout, which has no app */
@@ -336,8 +337,12 @@ static inline void update(RC_App *app, void *userData) {
     track_pointer(st);
     retitle_floating_panels(st, app);
 
-    st->animating = ease_to(&st->barH, st->barOpen ? (float)BAR_OPEN_H : (float)BAR_RAIL_H,
-                            EASE_K, EASE_SNAP);
+    /* The fold covers the same share of what is left per unit of time, 0.35 of the gap in
+       a 60 Hz frame, so a faster screen folds it no sooner. rcWindowFrameTime includes the
+       park a key press ends, so a longer frame takes the 60 Hz step and no more. */
+    step = EASE_RATE * rcWindowFrameTime(win);
+    st->animating = approach(&st->barH, st->barOpen ? (float)BAR_OPEN_H : (float)BAR_RAIL_H,
+                             step > 0.54f ? 0.35f : step / (1.0f + step), EASE_SNAP);
 
     /* The band you draw and the strip the OS drags by are two rectangles, and keeping
        them equal is the app's job: left alone, a folded bar keeps swallowing clicks
@@ -424,7 +429,7 @@ static inline void breadcrumb(AppState *st, bool full) {
 
 /* Grafana's search, which opens the palette. The whole pill is the button, and lights
    under the pointer. */
-static inline void search_pill(AppState *st) {
+static inline void search_pill(AppState *st, RC_Arena *mem) {
     RC_Style s = rcGetStyle();
 
     rcRow(.id = "tb_search", .focusable = true, .gap = 8, .px = 8, .align = "cl",
@@ -434,7 +439,8 @@ static inline void search_pill(AppState *st) {
         rcIconSearch(14.0f, s.textMuted);
         rcTextL("Search or jump to...", .color = s.textMuted, .size = 13);
         rcSpacer() {}
-        rcTextL(PRIMARY_KEY "+K", .color = s.textMuted, .size = 12);
+        rcText(rcFormat(mem, "%s+K", rcModLabel(RC_MOD_PRIMARY)), .color = s.textMuted,
+               .size = 12);
     }
     if (rcClicked("tb_search"))
         st->paletteOpen = true;
@@ -444,24 +450,26 @@ static inline void search_pill(AppState *st) {
    RC_ID_WINDOW_DRAG makes a region move the window, .noDrag carves a clickable hole back
    out of it, and rcWindowControls draws the bundled buttons, each tagging itself. All
    three are inert on the web, where the browser tab is the chrome: one source, one
-   target drawing less. */
+   target drawing less. The band is chrome, kept out of a selection by the root's
+   select-none: the drag region alone would do that on a desktop only. */
 static inline void titlebar(RC_App *app, AppState *st) {
-    RC_Style s = rcGetStyle();
+    RC_Style  s   = rcGetStyle();
+    RC_Arena *mem = rcAppArena(app);
     /* Chrome, not content: the band keeps its size at every zoom, so its branches are
        measured in unzoomed px, the layout width times the zoom. */
     float wide = content_width() * rcWindowZoom(rcAppMainWindow(app));
     /* Open and settled, a hairline is enough; the rail is what a fold leaves. */
     float railH = st->barOpen && st->barH >= (float)BAR_OPEN_H ? 0.0f : (float)BAR_RAIL_H;
     float bandH = st->barH - railH;
-    /* The band's fill reaches past a phone's side cutout and its content stays clear of
-       it; unzoomed, the band pads in the getter's window px. */
+    /* The band's fill reaches up under a phone's status bar and past its side cutout, and
+       its content stays clear of both; unzoomed, the band pads in the getter's window px. */
     RC_Insets safe = rcGetSafeAreaInsets();
 
     if (bandH < 0.0f) bandH = 0.0f;
     rcUnzoomed() {
-        rcColumn(.id = RC_ID_WINDOW_DRAG, .bg = s.chrome, .pl = safe.left, .pr = safe.right,
-                 .border = { .color = s.border }, .w = "grow", .hType = RC_PX(st->barH),
-                 .className = "border-b") {
+        rcColumn(.id = RC_ID_WINDOW_DRAG, .bg = s.chrome, .pt = safe.top, .pl = safe.left,
+                 .pr = safe.right, .border = { .color = s.border }, .w = "grow",
+                 .hType = RC_PX(st->barH + safe.top), .className = "border-b") {
             /* The band collapses to nothing while the rail stays: a folded titlebar with
                no drag region leaves a window that cannot be moved. */
             if (bandH >= 6.0f) {
@@ -473,14 +481,16 @@ static inline void titlebar(RC_App *app, AppState *st) {
                         if (wide < SYS_SEARCH_W) {
                             rcRow(.noDrag = true) {
                                 if (icon_button("tb_search_btn", rcIconSearch, s.textMuted,
-                                                "Search or jump to (" PRIMARY_KEY "+K)", true))
+                                                rcFormat(mem, "Search or jump to (%s+K)",
+                                                         rcModLabel(RC_MOD_PRIMARY)).chars,
+                                                true))
                                     st->paletteOpen = true;
                             }
                         }
                     }
                     if (wide >= SYS_SEARCH_W) {
                         rcRow(.align = "cc", .h = "grow") {
-                            search_pill(st);
+                            search_pill(st, mem);
                         }
                     }
                     /* Growing too only to center the search; narrower, the title gives way
@@ -490,8 +500,7 @@ static inline void titlebar(RC_App *app, AppState *st) {
                            the OS rounds the close slab with the window. Unsized, a slab
                            is the whole title strip, the rail too, so the band's height is
                            written: a length known only at run time is a formatted class. */
-                        rcWindowControls(.className = rcFormat(rcAppArena(app), "h-[%dpx]",
-                                                               (int)bandH).chars);
+                        rcWindowControls(.className = rcFormat(mem, "h-[%dpx]", (int)bandH).chars);
                     }
                 }
             }
@@ -511,9 +520,11 @@ static inline bool var_picker(const char *label, const char *id, int *sel,
     bool changed = false;
 
     rcRow(.align = "cl") {
-        /* No right edge: the combo's own border is the one hairline between them. */
+        /* No right edge: the combo's own border is the one hairline between them. The chip
+           is the combo's label, so it is no text to select, on the page as in the bar. */
         rcBox(.bg = s.surfaceAlt, .px = 8, .align = "cc", .borderRadius = "l-xs",
-              .border = { .color = s.border }, .h = "grow", .className = "border-l border-y") {
+              .border = { .color = s.border }, .h = "grow",
+              .className = "border-l border-y") {
             rcTextC(label, .color = pal.link, .size = 13);
         }
         rcBox(.w = w) {
@@ -553,7 +564,10 @@ static inline void variables_row(AppState *st, bool inBar) {
 static inline void page_tabs(AppState *st, RC_Arena *mem, bool fill) {
     RC_Style s    = rcGetStyle();
     Palette  pal  = app_palette();
-    float    tabH = rcPointerIsCoarse() ? 44.0f : 40.0f;
+    /* The tabs are the band's height, so the bar under the page you are on sits on the
+       band's bottom rule. Sharing a row with the controls they stand taller than them, 40
+       over 30 under a mouse and 52 over 44 under a finger, so no control touches a rule. */
+    float    tabH = rcPointerIsCoarse() ? (fill ? 44.0f : 52.0f) : 40.0f;
     int      down = st->fleet.count[SVC_DOWN];
     int      p;
 
@@ -604,8 +618,8 @@ static inline void menu_caption(const char *text) {
    and ends in an ellipsis. */
 static inline void time_menu(AppState *st, RC_Arena *mem, bool finger, bool tiny, bool fill) {
     const char *label = RANGE_LABEL[st->range];
-    const char *look  = finger ? (fill ? "h-11 flex-1 min-w-0 truncate" : "h-11 truncate")
-                               : (fill ? "h-7.5 flex-1 min-w-0 truncate" : "h-7.5 truncate");
+    const char *look  = finger ? (fill ? "h-11 w-[grow] min-w-0 truncate" : "h-11 truncate")
+                               : (fill ? "h-7.5 w-[grow] min-w-0 truncate" : "h-7.5 truncate");
     int         i;
 
     if (st->zoomed) {
@@ -639,17 +653,19 @@ static inline void time_menu(AppState *st, RC_Arena *mem, bool finger, bool tiny
 /* How much history the panels show, how often they refresh, and the titlebar's fold,
    where Grafana keeps its own collapse control. */
 static inline void time_controls(AppState *st, RC_Arena *mem, bool fill) {
-    RC_Style   s      = rcGetStyle();
-    RC_Window *win    = st->app ? rcAppMainWindow(st->app) : NULL;
+    RC_Style    s      = rcGetStyle();
+    RC_Window  *win    = st->app ? rcAppMainWindow(st->app) : NULL;
     /* The menu stands 30 px tall under a mouse, 44 under a finger, as the combo does. */
-    bool       finger = rcPointerIsCoarse();
+    bool        finger = rcPointerIsCoarse();
     /* On the narrowest phones the clock and the divider give way to the controls. */
-    bool       tiny   = content_width() < 340.0f;
+    bool        tiny   = content_width() < 340.0f;
+    /* The hints name the key as this system's users know it: Apple's symbol, else Ctrl. */
+    const char *key    = rcModLabel(RC_MOD_PRIMARY);
 
     rcRow(.gap = 4, .align = "cl", .w = fill ? "grow" : "fit") {
         time_menu(st, mem, finger, tiny, fill);
         if (st->zoomed && icon_button("nav_zoom_out", rcIconX, s.text,
-                                      "Zoom back out (" PRIMARY_KEY "+Z)", true))
+                                      rcFormat(mem, "Zoom back out (%s+Z)", key).chars, true))
             st->zoomed = false;
         /* A sample taken on request, whatever the interval says: update() reads the flag,
            so ask for the frame that runs it. */
@@ -665,10 +681,10 @@ static inline void time_controls(AppState *st, RC_Arena *mem, bool fill) {
                 rcWindowRequestFrame(win);
         }
         if (!tiny)
-            rcBox(.bg = s.border, .w = "1px", .h = "20px") {}
+            rcBox(.h = "20px", .wType = RC_PX(1), .className = "border-l border-border") {}
         if (icon_button("tb_fold", st->barOpen ? rcIconChevronUp : rcIconChevronDown, s.textMuted,
-                        st->barOpen ? "Fold the titlebar (" PRIMARY_KEY "+B)"
-                                    : "Show the titlebar (" PRIMARY_KEY "+B)", true))
+                        rcFormat(mem, "%s the titlebar (%s+B)",
+                                 st->barOpen ? "Fold" : "Show", key).chars, true))
             st->barOpen = !st->barOpen;
     }
 }
@@ -686,7 +702,7 @@ static inline void top_bar(AppState *st, RC_Arena *mem, bool varsInBar) {
         if (varsInBar) {
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
                 page_tabs(st, mem, false);
-                rcBox(.bg = s.border, .w = "1px", .h = "20px") {}
+                rcBox(.h = "20px", .wType = RC_PX(1), .className = "border-l border-border") {}
                 variables_row(st, true);
                 rcSpacer() {}
                 time_controls(st, mem, false);
@@ -790,7 +806,7 @@ static inline void palette(RC_App *app, AppState *st, RC_Arena *mem) {
         wasOpen = true;
     }
     for (i = 0; i < PALETTE_COUNT; i++)
-        if (text_has(PALETTE[i].label, st->paletteQuery))
+        if (contains(PALETTE[i].label, st->paletteQuery))
             match[n++] = i;
     if (st->paletteSel >= n) st->paletteSel = n > 0 ? n - 1 : 0;
     moved = (rcKeyPressed(RC_KEY_DOWN) && st->paletteSel + 1 < n)
@@ -799,11 +815,13 @@ static inline void palette(RC_App *app, AppState *st, RC_Arena *mem) {
         st->paletteSel += rcKeyPressed(RC_KEY_DOWN) ? 1 : -1;
 
     if (rcBeginModal("palette", &st->paletteOpen)) {
-        rcColumn(.gap = 8, .wType = RC_PX(w > 520.0f ? 520.0f : w)) {
+        /* Every row is a command to run, so the column says select-none; the field's text
+           stays its editor's. */
+        rcColumn(.gap = 8, .wType = RC_PX(w > 520.0f ? 520.0f : w), .className = "select-none") {
             /* The matches were taken before this edit, so the next frame lists the new query;
                emptied, by its x or by typing, the list starts over at its first row. */
             if (rcTextInput("pal_q", st->paletteQuery, sizeof st->paletteQuery,
-                            .className = rcPointerIsCoarse() ? NULL : "h-9",
+                            .className = "h-9 pointer-coarse:h-11",
                             .placeholder = "Search or jump to...", .leadingIcon = rcIconSearch,
                             .clearButton = true)) {
                 if (!st->paletteQuery[0])
@@ -1014,16 +1032,16 @@ static inline void overview_row(AppState *st, RC_Arena *mem) {
    figure on screen is one nobody measured. */
 enum { DEV_CPU = 0, DEV_MEM, DEV_APP_CPU, DEV_APP_MEM, DEV_ELEMENTS, DEV_FRAMES, DEV_COUNT };
 static const StatDef DEV_DEF[DEV_COUNT] = {
-    { "c_dev_cpu", "c_dev_cpu_spark", "i_dev_cpu", "Device CPU",        3 },
-    { "c_dev_mem", "c_dev_mem_spark", "i_dev_mem", "Device memory",     4 },
-    { "c_app_cpu", "c_app_cpu_spark", "i_app_cpu", "This app's CPU",    5 },
-    { "c_app_mem", "c_app_mem_spark", "i_app_mem", "This app's memory", 6 },
-    { "c_decl",    "c_decl_spark",    "i_decl",    "Elements a frame",  7 },
-    { "c_parks",   "c_parks_spark",   "i_parks",   "Frames drawn",      8 },
+    { "c_dev_cpu", "c_dev_cpu_spark", "i_dev_cpu", "Device CPU",         3 },
+    { "c_dev_mem", "c_dev_mem_spark", "i_dev_mem", "Device memory",      4 },
+    { "c_app_cpu", "c_app_cpu_spark", "i_app_cpu", "This app's CPU",     5 },
+    { "c_app_mem", "c_app_mem_spark", "i_app_mem", "This app's memory",  6 },
+    { "c_decl",    "c_decl_spark",    "i_decl",    "Elements per frame", 7 },
+    { "c_parks",   "c_parks_spark",   "i_parks",   "Frames drawn",       8 },
 };
 
-/* One reading's stat: its newest value with @p decimals, and its history inside the time
-   range. @p caption is the live one; NULL draws none, for a caption that needs a value. */
+/* One reading's stat: its newest value with `decimals`, and its history inside the time
+   range. `caption` is the live one; NULL draws none, for a caption that needs a value. */
 static inline void reading_stat(const AppState *st, RC_Arena *mem, const Reading *r,
                                 int decimals, const char *caption, StatValue *d) {
     int first = series_first(st, r->count);
@@ -1040,7 +1058,6 @@ static inline void device_row(RC_App *app, AppState *st, RC_Arena *mem, int perR
     RC_Window     *win = rcAppMainWindow(app);
     RC_FrameCounts fc  = rcWindowFrameCounts(win);
     RC_SchedStats  ss  = rcWindowSchedStats(win);
-    RC_Style       s   = rcGetStyle();
     Palette        pal = app_palette();
     StatValue      d[DEV_COUNT] = { { 0 } };
     const bool     absent[DEV_COUNT] = { dev->machineCpu.absent, dev->machineMem.absent,
@@ -1087,15 +1104,15 @@ static inline void device_row(RC_App *app, AppState *st, RC_Arena *mem, int perR
 
     /* A phone shows no tip, so the caption carries the figure the tip explains. */
     d[DEV_ELEMENTS].value   = rcFormat(mem, "%u", (unsigned)fc.declared).chars;
-    d[DEV_ELEMENTS].caption = rcFormat(mem, "%u reach the screen",
+    d[DEV_ELEMENTS].caption = rcFormat(mem, "%u draw commands",
                                        (unsigned)fc.drawCommands).chars;
-    d[DEV_ELEMENTS].color   = s.text;
+    d[DEV_ELEMENTS].color   = pal.blue;
     d[DEV_ELEMENTS].tip     = rcFormat(mem, "Declared by the layout; %u reach the screen as draw "
                                        "commands", (unsigned)fc.drawCommands).chars;
     d[DEV_FRAMES].value   = rcFormat(mem, "%llu", (unsigned long long)ss.admitted).chars;
     d[DEV_FRAMES].caption = rcFormat(mem, "slept %llu time%s", (unsigned long long)ss.waits,
                                      ss.waits == 1 ? "" : "s").chars;
-    d[DEV_FRAMES].color   = s.text;
+    d[DEV_FRAMES].color   = pal.teal;
     d[DEV_FRAMES].tip     = rcFormat(mem, "The window parked %llu times: it draws only when a "
                                      "sample, an input or an animation asks",
                                      (unsigned long long)ss.waits).chars;
@@ -1212,11 +1229,11 @@ static inline void layout(RC_App *app, void *userData) {
     RC_Style  s   = rcGetStyle();
     RC_Arena *mem = rcAppArena(app);
     /* A phone draws the window edge to edge, under the status bar, the side cutout and
-       the home indicator. Spend each margin once: the root takes the top; the two bands
-       pad their own content by the sides, so their fill runs to the screen's edge; the
-       page sits inside the sides; and the bottom pads the end of the page's scrolled
-       content, which clears the indicator at its end. They are {0,0,0,0} on a desktop,
-       so this is one code path everywhere. */
+       the home indicator. Spend each margin once: the title band takes the top, so the
+       status bar sits on the band's own color; the two bands pad their own content by the
+       sides, so their fill runs to the screen's edge; the page sits inside the sides; and
+       the bottom pads the end of the page's scrolled content, which clears the indicator
+       at its end. They are {0,0,0,0} on a desktop, so this is one code path everywhere. */
     RC_Insets safe = rcViewport().safe;
     /* The variables share the top bar's row where it has room, which keeps them in view
        while the page scrolls; narrower, they open the page instead. */
@@ -1226,9 +1243,10 @@ static inline void layout(RC_App *app, void *userData) {
         aurora_paint(&st->aurora);
         st->auroraPainted = true;
     }
-    /* The aurora stays still behind the page, and every panel is glass over it. */
-    rcColumn(.id = "root", .bg = s.background, .pt = safe.top, .w = "grow", .h = "grow",
-             .image = &st->aurora, .imageFit = RC_IMAGE_COVER) {
+    /* The aurora stays still behind the page, and every panel is glass over it. The root
+       says select-none once: the legend's and the table's figures say select-text. */
+    rcColumn(.id = "root", .bg = s.background, .w = "grow", .h = "grow", .image = &st->aurora,
+             .imageFit = RC_IMAGE_COVER, .className = "select-none") {
         titlebar(app, st);
         top_bar(st, mem, varsInBar);
         rcColumn(.pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
@@ -1243,16 +1261,12 @@ static inline void layout(RC_App *app, void *userData) {
                 else
                     page_body(app, st, mem, varsInBar);
             }
-            /* The alert's jump waits for a frame after one that laid out the cards' toolbar,
-               then runs once: a page coming back takes its .scrollOffset at the next frame's
-               open, which would undo a move made on its first frame. */
+            /* The alert's jump is asked for once, on the frame that declares the page:
+               rcScrollIntoView moves it when that frame's layout ends, and wins over the place
+               the page comes back to (.scrollOffset). */
             if (st->jumpToCards && st->tab == PAGE_SERVICES) {
-                if (rcGetElementBox("svc_toolbar").height > 0.0f) {
-                    rcScrollIntoView("svc_page", "svc_toolbar", RC_SCROLL_START);
-                    st->jumpToCards = false;
-                } else {
-                    rcWindowRequestFrame(rcAppMainWindow(app));
-                }
+                rcScrollIntoView("svc_page", "svc_toolbar", RC_SCROLL_START);
+                st->jumpToCards = false;
             }
             {
                 RC_ScrollInfo si = rcGetScrollInfo(PAGE_DEF[st->tab].scrollId);

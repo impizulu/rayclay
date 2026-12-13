@@ -154,7 +154,7 @@ static const char *const MONTH_NAME[12] = {
     "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"
 };
 
-/** The name of value @p v of dimension @p d: the one lookup every label uses. */
+/* The name of value `v` of dimension `d`: the one lookup every label uses. */
 static inline const char *dim_value(int d, int v) {
     switch (d) {
     case DIM_CATEGORY: return CATEGORY_NAME[v];
@@ -192,8 +192,8 @@ static inline int order_refunded_day(const Order *o, int row) {
     return handed + 4 + row % 6;
 }
 
-/** Calendar date of a day index. Months are walked, not computed: the shop's two
-    years hold one leap-free February each, so a table is the whole calendar. */
+/* Calendar date of a day index. Months are walked, not computed: the shop's two
+   years hold one leap-free February each, so a table is the whole calendar. */
 static inline void day_to_date(int day, int *year, int *month, int *date) {
     static const uint8_t length[12] = { 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31 };
     int y = 2024, m = 10;
@@ -210,9 +210,9 @@ static inline void day_to_date(int day, int *year, int *month, int *date) {
     *date  = day + 1;
 }
 
-/** xorshift32 (Marsaglia 2003). The requirement is reproducibility, not statistical
-    quality: 32-bit shifts and xors are exactly defined, so every target draws the
-    same orders. */
+/* xorshift32 (Marsaglia 2003). The requirement is reproducibility, not statistical
+   quality: 32-bit shifts and xors are exactly defined, so every target draws the
+   same orders. */
 static inline uint32_t order_rnd(uint32_t *s) {
     uint32_t x = *s;
 
@@ -223,7 +223,7 @@ static inline uint32_t order_rnd(uint32_t *s) {
     return x;
 }
 
-/** Pick an index from @p n integer weights, proportionally. */
+/* Pick an index from `n` integer weights, proportionally. */
 static inline int order_pick(uint32_t *s, const uint32_t *weight, int n) {
     uint32_t total = 0, r;
     int      i;
@@ -239,12 +239,12 @@ static inline int order_pick(uint32_t *s, const uint32_t *weight, int n) {
     return n - 1;
 }
 
-/** Fill @p b with the same 12,000 orders every time.
+/* Fill `b` with the same 12,000 orders every time.
 
-    A day's order count follows the season, the weekday and two years of growth.
-    Each order then picks a product by the season (tents sell in summer, jackets
-    at the holidays) and a channel by the year (the apps gain on the web), so the
-    charts have real shapes to show once they are split and filtered. */
+   A day's order count follows the season, the weekday and two years of growth.
+   Each order then picks a product by the season (tents sell in summer, jackets
+   at the holidays) and a channel by the year (the apps gain on the web), so the
+   charts have real shapes to show once they are split and filtered. */
 static inline void orders_init(OrderBook *b, uint32_t seed) {
     static const uint8_t MONTH_DEMAND[12] = {
         72, 62, 78, 96, 112, 118, 104, 92, 84, 88, 134, 158

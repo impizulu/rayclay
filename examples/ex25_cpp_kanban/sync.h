@@ -47,7 +47,7 @@ constexpr int LOG_MAX = 64;
 
 /* The status the top bar and the dialog show. */
 enum SyncState { SYNC_OFF = 0, SYNC_CONNECTING, SYNC_LIVE, SYNC_RECONNECTING, SYNC_OFFLINE };
-static const char *const SYNC_WORD[] = { "Sync off", "Connecting", "Live", "Reconnecting",
+static const char *const SYNC_WORD[] = { "Sync", "Connecting", "Live", "Reconnecting",
                                          "Offline" };
 
 enum CallKind { CALL_BOARD, CALL_NEW_CARD, CALL_CARD, CALL_DROP_CARD, CALL_NEW_LIST, CALL_LIST,
@@ -289,7 +289,7 @@ static inline std::string spaced_json(const char *json) {
     return out;
 }
 
-/* @p json is the body the request sends, or NULL when it sends none. */
+/* `json` is the body the request sends, or NULL when it sends none. */
 static inline void row_start(RC_App *app, Sync &s, LogRow &e, RC_Fetch token, const char *method,
                              const std::string &path, const char *json) {
     if (s.picked == e.seq)
@@ -482,7 +482,7 @@ static inline void sync_new_card(RC_App *app, Sync &s, const Card &c) {
         send_request(app, s, CALL_NEW_CARD, "POST", "/api/cards", body, c.id);
 }
 
-/* @p before is the card as it was: what a failure puts back. */
+/* `before` is the card as it was: what a failure puts back. */
 static inline void sync_card(RC_App *app, Sync &s, const Card &before, const Card &after) {
     if (s.live && after.id < 0) {
         if (Call *create = create_call(s, after.id))

@@ -130,7 +130,7 @@ static inline bool has_char(const char *s, char c) {
     return false;
 }
 
-/* @p src without the white space at either end, copied into @p dst: a pasted
+/* `src` without the white space at either end, copied into `dst`: a pasted
    key often brings a newline with it. */
 static inline void text_trim(char *dst, const char *src, size_t cap) {
     size_t n;
@@ -257,7 +257,9 @@ static inline RC_Color update_status_color(const Updater *up) {
    what is new in it, and the buttons under them, the primary one last. A
    required update (the running version is below the manifest's
    minimumVersion) offers no Later. While the new build downloads the banner
-   shows how far it has come and offers Stop; once it is in place, Restart. */
+   shows how far it has come and offers Stop; once it is in place, Restart.
+   Its words are text a person copies, a version and what is new in it:
+   select-text keeps them so in an app whose root is select-none. */
 static inline void update_banner(RC_App *app, Updater *up) {
     RC_Style        s     = rcGetStyle();
     Palette         pal   = app_palette();
@@ -268,7 +270,7 @@ static inline void update_banner(RC_App *app, Updater *up) {
 
     if (u.state != RC_UPDATE_AVAILABLE && !down && !ready) return;
     rcColumn(.id = "update_banner", .gap = 12, .p = 16, .w = "grow",
-             .className = "card bg-primary/10 border border-primary/45") {
+             .className = "card bg-primary/10 border border-primary/45 select-text") {
         rcRow(.gap = 12, .align = "cl", .w = "grow") {
             rcBox(.bg = s.primary, .align = "cc", .borderRadius = "all-full", .wType = RC_PX(32),
                   .hType = RC_PX(32)) {

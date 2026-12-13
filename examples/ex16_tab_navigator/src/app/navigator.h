@@ -35,6 +35,10 @@
     .className: name it on your own tappable boxes, and a press reads the same on all of them.
     Each also declares .focusable, a Tab stop that Enter and Space press with the focus ring
     around it, as a web app's buttons are: declare it on yours too, or the keys never reach them.
+
+    ITS WORDS ARE CHROME, AND THE APP SAYS SO ONCE. Name select-none in the .className of the box
+    the navigator is declared in, your root, and no tab's title, badge, band or large title is
+    text a drag selects.
 */
 #ifndef APP_NAVIGATOR_H
 #define APP_NAVIGATOR_H
@@ -273,7 +277,7 @@ static bool nav_tab_item(RC_App *app, Navigator *nav, const NavTab *tab, int ind
                                     .element = RC_ANCHOR_TOP_LEFT, .offset = { -9.0f, -5.0f },
                                     .capture = RC_CAPTURE_PASSTHROUGH }) {
                     rcText(rcFormat(rcAppArena(app), "%d", tab->badge), .font = rcFontSemibold(11),
-                           .color = RC_WHITE, .wrap = "n", .select = RC_SELECT_NONE);
+                           .color = RC_WHITE, .wrap = "n");
                 }
             } else if (tab->dot) {
                 rcBox(.bg = s.primary, .borderRadius = "all-full", .wType = RC_PX(8),
@@ -284,7 +288,7 @@ static bool nav_tab_item(RC_App *app, Navigator *nav, const NavTab *tab, int ind
             }
         }
         rcTextC(nav->stack[index].route[0].title, .font = (uint16_t)(on ? rcFontSemibold(11) : 0),
-                .color = fg, .size = 11, .wrap = "n", .select = RC_SELECT_NONE);
+                .color = fg, .size = 11, .wrap = "n");
     }
     if (rcClicked(tab->id))
         top = nav_select(app, nav, index);
@@ -395,15 +399,17 @@ static int nav_top_band(RC_App *app, Navigator *nav, const NavScreen *sc, const 
     const char *backId = rcFormat(m, "nav_back_%d", sc->depth).chars;
     int         tapped = -1, i;
 
-    rcRow(.bg = s.background, .pt = (float)top, .pl = (float)(root ? NAV_GUTTER : 4),
-          .pr = 4, .align = "cc", .w = "grow", .hType = RC_PX(NAV_BAND_H + (int)top)) {
+    rcRow(.bg = s.background, .pt = (float)top, .px = 4, .align = "cc", .w = "grow",
+          .hType = RC_PX(NAV_BAND_H + (int)top)) {
         /* No clip here: the back control clips its own label, and a clip around it, as tall as
-           the control, would cut the focus ring drawn 4 px outside it. */
-        rcRow(.align = "cl", .w = "grow", .hType = RC_PX(NAV_BAND_H), .className = "min-w-0") {
+           the control, would cut the focus ring drawn 4 px outside it. A root's gutter is this
+           side's own padding and not the band's, so the band pads both sides alike and the
+           title, between two sides that grow, is centered on the band. */
+        rcRow(.pl = (float)(root ? NAV_GUTTER - 4 : 0), .align = "cl", .w = "grow",
+              .hType = RC_PX(NAV_BAND_H), .className = "min-w-0") {
             if (root && eyebrow && fade < 1.0f) {
                 rcTextC(eyebrow, .font = rcFontSemibold(13),
-                        .color = rcWithAlpha(s.textMuted, 1.0f - fade),
-                        .wrap = "e", .select = RC_SELECT_NONE);
+                        .color = rcWithAlpha(s.textMuted, 1.0f - fade), .wrap = "e");
             } else if (!root) {
                 /* The back control says where it goes. On the wide arm the first pushed screen has
                    only the list beside it to go back to, so it closes instead. */
@@ -417,7 +423,7 @@ static int nav_top_band(RC_App *app, Navigator *nav, const NavScreen *sc, const 
                     } else {
                         rcIconChevronLeft(28.0f, s.primary);
                         rcTextC(nav->stack[sc->tab].route[sc->depth - 1].title, .color = s.primary,
-                                .size = 16, .wrap = "e", .select = RC_SELECT_NONE);
+                                .size = 16, .wrap = "e");
                     }
                 }
                 if (rcClicked(backId))
@@ -427,7 +433,7 @@ static int nav_top_band(RC_App *app, Navigator *nav, const NavScreen *sc, const 
         /* A title that has fully faded is not declared, so it takes no width from the buttons. */
         if (fade > 0.0f)
             rcTextC(sc->route->title, .font = rcFontSemibold(17),
-                    .color = rcWithAlpha(s.text, fade), .wrap = "n", .select = RC_SELECT_NONE);
+                    .color = rcWithAlpha(s.text, fade), .wrap = "n");
         /* With the title faded out, the buttons give the date the band's spare width. A word is a
            ghost rcButton in the accent, h-11 (NAV_TARGET) tall; a class's color stands on a
            disabled button, so the muted one is spelled for that state. */
@@ -467,7 +473,7 @@ static void nav_large_title(const Navigator *nav, const char *title) {
         return;
     rcBox(.pb = 8, .px = NAV_GUTTER, .align = "bl", .w = "grow", .hType = RC_PX(NAV_TITLE_H)) {
         rcTextC(title, .font = rcFontSemibold(34), .color = rcGetStyle().text, .lineHeight = 41,
-                .wrap = "n", .select = RC_SELECT_NONE);
+                .wrap = "n");
     }
 }
 

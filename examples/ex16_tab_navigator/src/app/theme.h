@@ -27,12 +27,12 @@ enum { RAIL_W = 88, LIST_W = 360, LIST_W_ROOMY = 560, DETAIL_MIN_W = 420 };
 enum { WIDE_W = RAIL_W + LIST_W + DETAIL_MIN_W, ROOMY_W = 1100 };
 
 /* A WINDOW UNDER LOW_H IS LOW: a phone on its side, or a desktop window at a high zoom. Its roots
-   drop the large title and Home its people row, so the posts keep the height. A phone held
-   upright is taller than this. */
+   drop the large title and Home its people row, so the posts keep the height, and the rail drops
+   its mark, so its tabs do. A phone held upright is taller than this. */
 enum { LOW_H = 500 };
 
 /* A reading measure, so a paragraph in a wide window is a column and not a line as long as the
-   pane; the feed takes the same cap, and a sheet its own (the sheet class, main.c). ASIDE_W is
+   pane; the feed takes the same cap, and a sheet its own (the sheet class, below). ASIDE_W is
    the narrower column of the pane with nothing open, a big site's right column: its trends
    and people stay a glance across, never a row with its button a whole pane away. */
 enum { READ_W = 680, ASIDE_W = 400 };
@@ -100,5 +100,16 @@ static const uint16_t POST_PX[TEXT_STEPS] = { 15, 16, 18, 20 };
 static const uint16_t POST_LH[TEXT_STEPS] = { 21, 23, 26, 29 };
 static const uint16_t READ_PX[TEXT_STEPS] = { 16, 18, 20, 22 };
 static const uint16_t READ_LH[TEXT_STEPS] = { 24, 28, 31, 33 };
+
+/* The app's own classes, defined once, from main(). The navigator defines its nav-press itself
+   (nav_init, app/navigator.h). */
+static void app_classes(void) {
+    /* The toast's Undo (app/screens.h): nav-press's hover and press, in the page's ground. */
+    rcDefineClass("toast-press", "hover:bg-background/5 active:bg-background/10");
+    /* A sheet's panel (app/screens.h): no hairline, a shadow cast up, and no padding at the sides,
+       so its rows run edge to edge and pad themselves. */
+    rcDefineClass("sheet", "w-full max-w-[520px] px-0 py-2 gap-0 border-0 "
+                           "shadow-[0_-4px_24px_#00000046]");
+}
 
 #endif /* APP_THEME_H */

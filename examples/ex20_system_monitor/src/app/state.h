@@ -214,7 +214,7 @@ static inline float content_width(void) {
     return vp.width - vp.safe.left - vp.safe.right;
 }
 
-/* A control's height class: @p fine under a mouse. NULL keeps the control's own height,
+/* A control's height class: `fine` under a mouse. NULL keeps the control's own height,
    which under a finger is the 44 px a thumb needs. */
 static inline const char *control_h(const char *fine) {
     return rcPointerIsCoarse() ? NULL : fine;
@@ -233,11 +233,11 @@ static inline int zone_minutes(const AppState *st) {
     return st->zone == ZONE_LOCAL ? st->localMinutes : ZONE_MINUTES[st->zone];
 }
 
-/* True if needle occurs in hay, ignoring ASCII case: the table's filter and the
+/* True if `needle` occurs in `text`, ignoring ASCII case: the table's filter and the
    palette's. An empty needle matches everything. */
-static inline bool text_has(const char *hay, const char *needle) {
-    for (; ; hay++) {
-        const char *h = hay, *n = needle;
+static inline bool contains(const char *text, const char *needle) {
+    for (; ; text++) {
+        const char *h = text, *n = needle;
 
         while (*n) {
             char a = (*h >= 'A' && *h <= 'Z') ? (char)(*h + 32) : *h;
@@ -248,7 +248,7 @@ static inline bool text_has(const char *hay, const char *needle) {
             n++;
         }
         if (!*n) return true;
-        if (!*hay) return false;
+        if (!*text) return false;
     }
 }
 

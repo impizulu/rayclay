@@ -20,7 +20,7 @@ enum { TEXT_TITLE = 24, TEXT_LABEL = 14, TEXT_NOTE = 13 };
 /* ONE HEIGHT FOR EVERY FIELD AND BUTTON: 44, Apple's default for a Sign in with
    Apple button and the smallest finger target any platform guideline allows,
    so a mouse and a finger see the same form. A field or a button takes it as the
-   "control" class (app_define_classes, below); CONTROL_H sizes what floats over
+   "control" class (app_classes, below); CONTROL_H sizes what floats over
    a field. */
 enum { CONTROL_H = 44, HIT_MIN = 44 };
 
@@ -106,7 +106,7 @@ static inline Palette app_palette(bool dark) {
    choice, written as the solid color it comes to (Google's: 8% of the label over
    the fill; Apple's: 85% of the fill over the card), and a press darkens the hover
    to 85%, as a filled button's own press does. */
-static inline void app_define_classes(void) {
+static inline void app_classes(void) {
     rcDefineClass("control", "h-11");
     rcDefineClass("google-on-light", "bg-white border-[#747775] text-[#1F1F1F] font-medium "
                                      "hover:bg-[#EDEDED] active:bg-[#C9C9C9] disabled:opacity-50");

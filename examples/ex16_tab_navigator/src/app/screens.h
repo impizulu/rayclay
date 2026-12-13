@@ -58,17 +58,19 @@ static void copy_post_link(RC_Arena *m, AppState *st, int idx) {
 }
 
 /* An icon, its count, and a target no smaller than a finger. The icon has a box of its own, so a
-   heart that jumps moves nothing beside it. */
+   heart that jumps moves nothing beside it. A counted action leads with the 6 px a bare one's
+   centering gives it, so every glyph starts 12 px inside its target and the row's first and last
+   glyphs stand the same distance in from the post's edges. */
 static bool post_action(const char *id, RC_IconCallback icon, float size, RC_Color ink,
                         RC_String count) {
-    rcRow(.id = id, .focusable = true, .gap = 2, .pr = (float)(count.length ? 8 : 0),
-          .align = "cc", .borderRadius = "all-full", .hType = RC_PX(TARGET), .wMin = RC_VAL(TARGET),
-          .className = "nav-press") {
+    rcRow(.id = id, .focusable = true, .gap = 2, .pl = (float)(count.length ? 6 : 0),
+          .pr = (float)(count.length ? 8 : 0), .align = "cc", .borderRadius = "all-full",
+          .hType = RC_PX(TARGET), .wMin = RC_VAL(TARGET), .className = "nav-press") {
         rcBox(.align = "cc", .wType = RC_PX(32), .hType = RC_PX(32)) {
             icon(size, ink);
         }
         if (count.length)
-            rcText(count, .color = ink, .size = 13, .wrap = "n", .select = RC_SELECT_NONE);
+            rcText(count, .color = ink, .size = 13, .wrap = "n");
     }
     return rcClicked(id);
 }
@@ -135,15 +137,13 @@ static void post_header(RC_App *app, AppState *st, int idx, int scope) {
             avatar(st, who, 40);
             rcColumn(.gap = 1, .overflow = "hidden", .w = "grow") {
                 rcTextC(person_name(st, who), .font = rcFontSemibold(15), .color = s.text,
-                        .wrap = "e", .select = RC_SELECT_NONE);
+                        .wrap = "e");
                 /* The handle gives way first: the age is what a reader looks for. */
                 rcRow(.align = "cl", .w = "grow") {
                     rcBox(.overflow = "hidden", .className = "min-w-0") {
-                        rcText(handle, .color = s.textMuted, .size = 13, .wrap = "e",
-                               .select = RC_SELECT_NONE);
+                        rcText(handle, .color = s.textMuted, .size = 13, .wrap = "e");
                     }
-                    rcText(when, .color = s.textMuted, .size = 13, .wrap = "n",
-                           .select = RC_SELECT_NONE);
+                    rcText(when, .color = s.textMuted, .size = 13, .wrap = "n");
                 }
             }
         }
@@ -169,8 +169,7 @@ static void post_card(RC_App *app, AppState *st, int idx, int scope) {
     rcColumn(.id = id, .focusable = true, .gap = 10, .pt = 12, .pb = 2, .px = GUTTER, .w = "grow",
              .className = row_class(st, scope, ROUTE_POST, idx)) {
         post_header(app, st, idx, scope);
-        rcTextC(p->text, .color = s.text, .size = POST_PX[step], .lineHeight = POST_LH[step],
-                .select = RC_SELECT_NONE);
+        rcTextC(p->text, .color = s.text, .size = POST_PX[step], .lineHeight = POST_LH[step]);
         post_photo(st, idx, RC_FIT);
         post_actions(app, st, idx, scope, false);
     }
@@ -257,7 +256,7 @@ static void people_strip(RC_App *app, AppState *st, int scope) {
                     }
                 }
                 rcText(first_name(m, PERSON[who].name), .color = seen ? s.textMuted : s.text,
-                       .size = 11, .wrap = "n", .select = RC_SELECT_NONE);
+                       .size = 11, .wrap = "n");
             }
             if (rcClicked(id)) {
                 st->ringSeen[i] = true;
@@ -265,9 +264,14 @@ static void people_strip(RC_App *app, AppState *st, int scope) {
             }
         }
     }
-    /* Under a mouse the strip's bar is a thumb with no track under the faces. A finger keeps the
-       fading indicator, which any class would replace with a track (rayclay.h, rcScrollbar). */
-    rcScrollbar("people", .className = rcPointerIsCoarse() ? "" : "bg-transparent");
+    /* Under a mouse the strip's bar is a thumb with no track under the faces, shown only while
+       the pointer is on the strip or the strip is being scrolled, a held thumb included, as an
+       overlay scrollbar is. A finger keeps the fading indicator, which any class would replace
+       with a track (rayclay.h, rcScrollbar). */
+    rcScrollbar("people",
+                .className = rcPointerIsCoarse() ? ""
+                             : rcShowsHover("people") || rcGetScrollInfo("people").userMoving
+                                   ? "bg-transparent" : "bg-transparent accent-transparent");
     feed_gap(st);
 }
 
@@ -300,8 +304,7 @@ static void home_root(RC_App *app, AppState *st, const NavScreen *sc) {
             else
                 rcRow(.gap = 8, .py = 24, .align = "cc", .w = "grow") {
                     rcIconCheck(16.0f, s.textMuted);
-                    rcTextL("You are all caught up", .color = s.textMuted, .size = 13,
-                            .select = RC_SELECT_NONE);
+                    rcTextL("You are all caught up", .color = s.textMuted, .size = 13);
                 }
         }
     }
@@ -337,9 +340,8 @@ static void stat_pair(RC_Arena *m, int value, const char *label) {
     RC_Style s = rcGetStyle();
 
     rcRow(.gap = 4, .align = "cl") {
-        rcText(rcFormatInt(m, value, ","), .font = rcFontSemibold(13), .color = s.text,
-               .select = RC_SELECT_NONE);
-        rcTextC(label, .color = s.textMuted, .size = 13, .select = RC_SELECT_NONE);
+        rcText(rcFormatInt(m, value, ","), .font = rcFontSemibold(13), .color = s.text);
+        rcTextC(label, .color = s.textMuted, .size = 13);
     }
 }
 
@@ -350,13 +352,14 @@ static PersonId reply_author(const Post *p, int i) {
     return (PersonId)(who == (int)p->author ? (who % (PERSON_COUNT - 1)) + 1 : who);
 }
 
+/* A reply is text to read and copy, its author and age with it: select-text on their column. */
 static void reply_row(const AppState *st, RC_Arena *m, const char *id, PersonId who,
                       const char *text, int minutes) {
     RC_Style s = rcGetStyle();
 
     rcRow(.id = id, .gap = 10, .px = GUTTER, .py = 10, .w = "grow") {
         avatar(st, who, 32);
-        rcColumn(.gap = 2, .w = "grow") {
+        rcColumn(.gap = 2, .w = "grow", .className = "select-text") {
             rcRow(.gap = 6, .align = "cl", .w = "grow") {
                 rcTextC(person_name(st, who), .font = rcFontSemibold(13), .color = s.text);
                 rcText(age_text(m, minutes), .color = s.textMuted, .size = 13);
@@ -426,15 +429,18 @@ static void post_screen(RC_App *app, AppState *st, const NavScreen *sc, int idx)
              .h = "grow", .scrollOffset = { 0.0f, sc->scrollY }) {
         rcColumn(.gap = 12, .pt = 12, .px = GUTTER, .w = "grow", .wMax = RC_VAL(READ_W)) {
             post_header(app, st, idx, sc->depth);
-            rcTextC(p->text, .color = s.text, .size = READ_PX[step], .lineHeight = READ_LH[step]);
+            /* On its page a post is text to read and copy, and its age with it: each says
+               RC_SELECT_TEXT, as no box here holds it alone. */
+            rcTextC(p->text, .color = s.text, .size = READ_PX[step], .lineHeight = READ_LH[step],
+                    .select = RC_SELECT_TEXT);
             post_photo(st, idx, st->nav.wide ? RC_VH(PANE_PHOTO_VH) : RC_FIT);
             rcRow(.gap = 4, .align = "cl", .w = "grow") {
-                rcText(age_text(m, p->minutes), .color = s.textMuted, .size = 13);
+                rcText(age_text(m, p->minutes), .color = s.textMuted, .size = 13,
+                       .select = RC_SELECT_TEXT);
                 /* A finger's target is TARGET tall; a mouse's keeps the detail's rhythm. */
                 rcBox(.id = tag, .focusable = true, .px = 6, .align = "cc",
                       .hType = RC_PX(rcPointerIsCoarse() ? TARGET : 24)) {
-                    rcTextC(TOPIC[p->topic].name, .font = rcFontSemibold(13), .color = s.primary,
-                            .select = RC_SELECT_NONE);
+                    rcTextC(TOPIC[p->topic].name, .font = rcFontSemibold(13), .color = s.primary);
                 }
                 if (rcClicked(tag))
                     navigate(st, sc->depth, ROUTE_TOPIC, (int)p->topic);
@@ -506,17 +512,19 @@ static void profile_banner(const AppState *st, PersonId who) {
     }
 }
 
+/* A person's name, handle and bio are text to copy: select-text on the first two's column,
+   RC_SELECT_TEXT on the bio, which shares its column with the counts. */
 static void profile_facts(RC_Arena *m, const AppState *st, PersonId who, const char *bio) {
     RC_Style s = rcGetStyle();
 
     rcColumn(.gap = 8, .pb = 12, .px = GUTTER, .w = "grow") {
-        rcColumn(.gap = 1, .w = "grow") {
+        rcColumn(.gap = 1, .w = "grow", .className = "select-text") {
             rcTextC(person_name(st, who), .font = rcFontSemibold(22), .color = s.text,
                     .lineHeight = 28);
             rcText(rcFormat(m, "@%s" DOT "%s", PERSON[who].handle, PERSON[who].place),
                    .color = s.textMuted, .size = 15);
         }
-        rcTextC(bio, .color = s.text, .size = 15, .lineHeight = 21);
+        rcTextC(bio, .color = s.text, .size = 15, .lineHeight = 21, .select = RC_SELECT_TEXT);
         rcRow(.gap = 16, .align = "cl", .w = "grow") {
             stat_pair(m, who == P_ME ? following_count(st) : PERSON[who].following, "following");
             stat_pair(m, followers_of(st, who), "followers");
@@ -571,12 +579,11 @@ static void topic_screen(RC_App *app, AppState *st, const NavScreen *sc, TopicId
                 rcBox(.p = GUTTER, .align = "bl", .w = "grow", .h = "grow",
                       .gradient = { .from = rcWithAlpha(RC_BLACK, 0),
                                     .to = rcWithAlpha(RC_BLACK, 0.667f), .dir = "v" }) {
-                    rcTextC(tp->name, .font = rcFontSemibold(34), .color = RC_WHITE,
-                            .select = RC_SELECT_NONE);
+                    rcTextC(tp->name, .font = rcFontSemibold(34), .color = RC_WHITE);
                 }
             }
             rcRow(.gap = 12, .px = GUTTER, .py = 8, .align = "cl", .w = "grow") {
-                rcBox(.w = "grow") {
+                rcBox(.w = "grow", .className = "select-text") {   /* a line to read and copy */
                     rcTextC(tp->about, .color = s.textMuted, .size = 15, .lineHeight = 21);
                 }
                 if (pill_button(follow, st->followsTopic[topic] ? "Following" : "Follow topic",
@@ -603,10 +610,8 @@ static void person_row(RC_App *app, AppState *st, int scope, PersonId who) {
           .className = row_class(st, scope, ROUTE_PERSON, (int)who)) {
         avatar(st, who, 44);
         rcColumn(.gap = 1, .overflow = "hidden", .w = "grow") {
-            rcTextC(PERSON[who].name, .font = rcFontSemibold(15), .color = s.text, .wrap = "e",
-                    .select = RC_SELECT_NONE);
-            rcTextC(PERSON[who].bio, .color = s.textMuted, .size = 13, .wrap = "e",
-                    .select = RC_SELECT_NONE);
+            rcTextC(PERSON[who].name, .font = rcFontSemibold(15), .color = s.text, .wrap = "e");
+            rcTextC(PERSON[who].bio, .color = s.textMuted, .size = 13, .wrap = "e");
         }
         follow_button(m, st, scope, 300, who);
     }
@@ -633,13 +638,11 @@ static void trending_list(RC_App *app, AppState *st, int scope) {
               .w = "grow", .hType = RC_PX(60),
               .className = open ? "bg-primary/10 ring-inset" : "nav-press ring-inset") {
             rcBox(.align = "cc", .wType = RC_PX(20)) {
-                rcText(rcFormat(m, "%d", i + 1), .font = rcFontSemibold(17), .color = s.primary,
-                       .select = RC_SELECT_NONE);
+                rcText(rcFormat(m, "%d", i + 1), .font = rcFontSemibold(17), .color = s.primary);
             }
             rcColumn(.gap = 1, .w = "grow") {
-                rcTextC(TREND[i].label, .font = rcFontSemibold(15), .color = s.text,
-                        .select = RC_SELECT_NONE);
-                rcText(meta, .color = s.textMuted, .size = 13, .select = RC_SELECT_NONE);
+                rcTextC(TREND[i].label, .font = rcFontSemibold(15), .color = s.text);
+                rcText(meta, .color = s.textMuted, .size = 13);
             }
             rcIconChevronRight(18.0f, s.textMuted);
         }
@@ -673,8 +676,7 @@ static void topic_tile(RC_Arena *m, AppState *st, int scope, int topic) {
           .image = &st->photo[TOPIC[topic].photo], .imageFit = RC_IMAGE_COVER) {
         rcBox(.p = 10, .align = "bl", .borderRadius = "all-12", .w = "grow", .h = "grow",
               .gradient = { .from = clear, .to = shade, .dir = "v" }) {
-            rcTextC(TOPIC[topic].name, .font = rcFontSemibold(15), .color = RC_WHITE,
-                    .select = RC_SELECT_NONE);
+            rcTextC(TOPIC[topic].name, .font = rcFontSemibold(15), .color = RC_WHITE);
         }
     }
     if (rcClicked(id)) {
@@ -862,17 +864,14 @@ static void activity_root(RC_App *app, AppState *st, const NavScreen *sc) {
                 rcColumn(.gap = 2, .overflow = "hidden", .w = "grow") {
                     rcRow(.gap = 4, .align = "cl", .overflow = "hidden", .w = "grow") {
                         rcTextC(PERSON[a->person].name, .font = rcFontSemibold(15), .color = s.text,
-                                .wrap = "n", .select = RC_SELECT_NONE);
-                        rcTextC(ACT_TEXT[a->kind], .color = s.text, .size = 15, .wrap = "e",
-                                .select = RC_SELECT_NONE);
+                                .wrap = "n");
+                        rcTextC(ACT_TEXT[a->kind], .color = s.text, .size = 15, .wrap = "e");
                     }
                     rcTextC(a->post >= 0 ? st->post[a->post].text : PERSON[a->person].bio,
-                            .color = s.textMuted, .size = 13, .wrap = "e",
-                            .select = RC_SELECT_NONE);
+                            .color = s.textMuted, .size = 13, .wrap = "e");
                 }
                 rcColumn(.gap = 6, .align = "cr", .wType = RC_PX(30)) {
-                    rcText(age_text(m, a->minutes), .color = s.textMuted, .size = 13, .wrap = "n",
-                           .select = RC_SELECT_NONE);
+                    rcText(age_text(m, a->minutes), .color = s.textMuted, .size = 13, .wrap = "n");
                     rcBox(.bg = a->unread ? s.primary : RC_UNSET_COLOR, .borderRadius = "all-full",
                           .wType = RC_PX(8), .hType = RC_PX(8)) {}
                 }
@@ -937,8 +936,7 @@ static RC_Color group_ground(const AppState *st) {
 
 static void group_label(const char *text) {
     rcBox(.pt = 20, .pb = 6, .px = GUTTER, .w = "grow") {
-        rcTextC(text, .font = rcFontSemibold(13), .color = rcGetStyle().textMuted,
-                .select = RC_SELECT_NONE);
+        rcTextC(text, .font = rcFontSemibold(13), .color = rcGetStyle().textMuted);
     }
 }
 
@@ -955,9 +953,8 @@ static bool toggle_row(RC_Arena *m, const char *id, const char *label, const cha
     rcRow(.id = row, .gap = 12, .px = GUTTER, .py = 10, .align = "cl", .w = "grow",
           .hMin = RC_VAL(TARGET), .className = "nav-press") {
         rcColumn(.gap = 2, .w = "grow") {
-            rcTextC(label, .color = s.text, .size = 15, .select = RC_SELECT_NONE);
-            rcTextC(hint, .color = s.textMuted, .size = 13, .lineHeight = 18,
-                    .select = RC_SELECT_NONE);
+            rcTextC(label, .color = s.text, .size = 15);
+            rcTextC(hint, .color = s.textMuted, .size = 13, .lineHeight = 18);
         }
         changed = rcToggle(id, "", value, .className = "accent-[#0095f6]");
     }
@@ -989,7 +986,7 @@ static void settings_screen(RC_App *app, AppState *st, const NavScreen *sc) {
                 }
                 hairline();
                 rcColumn(.gap = 8, .px = GUTTER, .py = 10, .w = "grow") {
-                    rcTextL("Text size", .color = s.text, .size = 15, .select = RC_SELECT_NONE);
+                    rcTextL("Text size", .color = s.text, .size = 15);
                     segmented(m, "text", TEXT_LABEL, TEXT_STEPS, &st->textStep);
                 }
                 hairline();
@@ -1023,7 +1020,9 @@ static void edit_profile_screen(RC_App *app, AppState *st, const NavScreen *sc) 
         nav_pop(&st->nav);
     rcColumn(.id = sc->scrollId, .bg = s.background, .align = "tC", .scroll = "v", .w = "grow",
              .h = "grow", .scrollOffset = { 0.0f, sc->scrollY }) {
-        rcColumn(.gap = 8, .p = GUTTER, .w = "grow", .wMax = RC_VAL(READ_W)) {
+        /* A form's labels and its count are text, as a page's are: select-text on the form. */
+        rcColumn(.gap = 8, .p = GUTTER, .w = "grow", .wMax = RC_VAL(READ_W),
+                 .className = "select-text") {
             rcRow(.pb = 8, .align = "cc", .w = "grow") {
                 avatar(st, P_ME, 76);
             }
@@ -1037,7 +1036,7 @@ static void edit_profile_screen(RC_App *app, AppState *st, const NavScreen *sc) 
             rcTextL("Bio", .font = rcFontSemibold(13), .color = s.textMuted);
             rcTextArea("edit_bio", st->myBio, BIO_CAP, .placeholder = "A line about you",
                        .rows = 4);
-            rcText(rcFormat(m, "%d of %d", text_length(st->myBio), BIO_CAP - 1),
+            rcText(rcFormat(m, "%d of %d", text_len(st->myBio), BIO_CAP - 1),
                    .color = s.textMuted, .size = 13);
         }
     }
@@ -1052,7 +1051,7 @@ static bool sheet_row(RC_Arena *m, const char *key, RC_IconCallback icon, const 
     rcRow(.id = id, .focusable = true, .gap = 14, .px = GUTTER, .align = "cl", .w = "grow",
           .hType = RC_PX(52), .className = "nav-press ring-inset") {
         icon((float)ICON, ink);
-        rcTextC(label, .color = ink, .size = 16, .select = RC_SELECT_NONE);
+        rcTextC(label, .color = ink, .size = 16);
     }
     return rcClicked(id);
 }
@@ -1120,21 +1119,22 @@ static void feed_sheet(RC_App *app, AppState *st) {
 static void compose_sheet(RC_App *app, AppState *st) {
     RC_Style  s      = rcGetStyle();
     RC_Arena *m      = rcAppArena(app);
-    const int used = text_length(st->draft);
+    const int used = text_len(st->draft);
     const int rows = rcViewport().keyboard.bottom > 0.0f ? 3 : 5;
     int       i;
 
     rcColumn(.gap = 12, .w = "grow") {
+        /* The writer's name and the count are text: select-text on the box that holds each. */
         rcRow(.gap = 10, .px = GUTTER, .align = "tl", .w = "grow") {
             avatar(st, P_ME, 40);
-            rcColumn(.gap = 4, .w = "grow") {
+            rcColumn(.gap = 4, .w = "grow", .className = "select-text") {
                 rcTextC(person_name(st, P_ME), .font = rcFontSemibold(15), .color = s.text);
                 rcTextArea("compose_text", st->draft, POST_TEXT_CAP,
                            .className = "border-0 bg-transparent p-0",
                            .placeholder = "What are you reading?", .rows = (uint16_t)rows);
             }
         }
-        rcRow(.px = GUTTER, .w = "grow") {
+        rcRow(.px = GUTTER, .w = "grow", .className = "select-text") {
             rcSpacer() {}
             rcText(rcFormat(m, "%d of %d", used, POST_TEXT_CAP - 1), .color = s.textMuted,
                    .size = 13);
@@ -1248,8 +1248,7 @@ static void sheet_view(RC_App *app, AppState *st) {
                              .className = "h-11 text-primary", .variant = RC_BTN_GHOST))
                     close_sheet(st);
             }
-            rcTextC(title, .font = rcFontSemibold(17), .color = s.text, .wrap = "n",
-                    .select = RC_SELECT_NONE);
+            rcTextC(title, .font = rcFontSemibold(17), .color = s.text, .wrap = "n");
             rcRow(.pr = 6, .align = "cr", .w = "grow") {
                 if (compose && rcButton("compose_post", "Post", .disabled = !ready,
                                         .className = "h-11", .variant = RC_BTN_PRIMARY)) {
@@ -1283,7 +1282,7 @@ static void sheet_view(RC_App *app, AppState *st) {
 /* A word about what just happened, with Undo where there is one to offer. It stands clear of what
    holds the bottom edge: the tab bar or a keyboard, and a post page's reply bar over either.
    Undo is a ghost button whose word is set as the toast's, 15 px semibold, in the page's ground,
-   since the toast's ground is the page's text; its hover and press, toast-press (main.c), take
+   since the toast's ground is the page's text; its hover and press, toast-press (theme.h), take
    nav-press's steps in that ground. Like any button it is a Tab stop that Enter and Space click,
    with the focus ring around it. While Undo has focus or the pointer, the toast stays (update,
    in app.h). */
@@ -1302,8 +1301,7 @@ static void toast_view(AppState *st) {
           .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_BOTTOM_CENTER,
                         .element = RC_ANCHOR_BOTTOM_CENTER, .offset = { 0.0f, -bottom },
                         .zIndex = 8, .clip = RC_CLIP_NONE }) {   /* over a screen's floats */
-        rcTextC(st->toastText, .color = s.background, .size = 15, .wrap = "n",
-                .select = RC_SELECT_NONE);
+        rcTextC(st->toastText, .color = s.background, .size = 15, .wrap = "n");
         if (st->toastUndo != UNDO_NONE &&
             rcButton("toast_undo", "Undo",
                      .className = "h-11 px-2.5 rounded-full text-[15px] font-semibold "

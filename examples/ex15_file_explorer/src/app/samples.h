@@ -133,7 +133,7 @@ static inline Rgb mix(Rgb a, Rgb b, int t, int den) {
 
 static inline int clamp16(int v) { return v < 0 ? 0 : v > 16 ? 16 : v; }
 
-/* Lay a disc over @p under, with an edge softened across one pixel. */
+/* Lay a disc over `under`, with an edge softened across one pixel. */
 static inline Rgb over_disc(Rgb under, Rgb color, int x, int y, int cx, int cy, int radius) {
     int d2 = (x - cx) * (x - cx) + (y - cy) * (y - cy);
     int r2 = radius * radius, band = 2 * radius;
@@ -352,7 +352,7 @@ static inline Rgb paint_pixel(const Scene *s, int x, int y) {
     }
 }
 
-/* Encode scene @p s into @p dst; returns the byte length, or 0 when @p cap is too small,
+/* Encode scene `s` into `dst`; returns the byte length, or 0 when `cap` is too small,
    which the caller treats as a failed load. */
 static inline int sample_bmp(const Scene *s, unsigned char *dst, int cap) {
     const int total = 54 + s->w * s->h * 4;

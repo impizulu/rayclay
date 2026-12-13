@@ -10,9 +10,10 @@
     Bank's daily reference rates, read through rcFetch and rcJsonParse from Frankfurter
     (frankfurter.dev, no key), and only once a currency is picked.
 
-    No assets to ship: the bundled font and generated icons. Build and run the
-    rayclay_ex23_stocks_trader target, or `cmake --preset web` for the browser.
-    RAYCLAY_MAX_FRAMES=N draws N frames headless and exits.
+    No assets to ship: the bundled font and generated icons. `cmake --preset web` builds it
+    for the browser. RAYCLAY_MAX_FRAMES=N draws N frames headless and exits.
+
+    Build target: rayclay_ex23_stocks_trader
 */
 #include "app/trader_app.h"
 
@@ -126,7 +127,7 @@ int main(void) {
     static Runner runner;
     /* Slot 0 is what controls, menus, tooltips and chart text draw in, so it is the
        app's body size. Every other size is written where it is used. */
-    static const float bodySize[] = { (float)TR_BODY_SIZE };
+    static const float sizes[] = { (float)TR_BODY_SIZE };
 
     rcSetStyle(trader_style(true));
 
@@ -135,7 +136,7 @@ int main(void) {
         .height              = 820,
         .title               = "RayClay Markets",
         .clearColor          = rcGetStyle().background,
-        .fontSizes           = bodySize,
+        .fontSizes           = sizes,
         .fontCount           = 1,
         .startLayoutElements = 8192,
         .frame               = RC_WINDOW_FRAME_NONE,
@@ -143,6 +144,7 @@ int main(void) {
         .layoutCallback      = demo_layout,
         .userData            = &runner,
         .titlebar            = { .height = TR_TOPBAR_H },
+        .minWidth            = 376,   /* the narrowest window its band fits */
     };
 
     return rcRunApp(&opts);

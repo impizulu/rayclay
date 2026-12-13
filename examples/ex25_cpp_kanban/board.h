@@ -121,7 +121,7 @@ struct CheckItem {
     int         key = next_check_key();
 };
 
-/* Where the item with @p key sits in a checklist, or -1 when it has gone. */
+/* Where the item with `key` sits in a checklist, or -1 when it has gone. */
 static inline int item_at(const std::vector<CheckItem> &items, int key) {
     for (size_t i = 0; i < items.size(); i++)
         if (items[i].key == key)
@@ -230,7 +230,7 @@ static inline void remove_list(Board &b, int id) {
 
 /* The pos a card takes at `slot` in a list, counting that list's cards without
    the card being moved: halfway between its new neighbors, or one step past the
-   last. @p fits, when given, says whether that pos lies strictly between them: each
+   last. `fits`, when given, says whether that pos lies strictly between them: each
    move into one gap halves it, so about fifty moves between the same two cards use up
    a double, and a pos equal to a neighbor's sorts the card to the wrong side of it. */
 static inline double pos_for_slot(const Board &b, int list, int slot, int moving,
@@ -425,7 +425,7 @@ static inline Board kitchen_board() {
     return b;
 }
 
-/* Move every date on a board by @p days: each one keeps its distance from today. */
+/* Move every date on a board by `days`: each one keeps its distance from today. */
 static inline void shift_days(Board &b, int days) {
     for (Card &c : b.cards) {
         if (c.due)

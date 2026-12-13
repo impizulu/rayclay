@@ -19,11 +19,11 @@
     and asks your app only for answers: while form.busy names a request the form
     is inert, and when the answer comes you clear busy and, if the answer is no,
     call signin_refuse. Copy this file with theme.h's tokens and named looks (its
-    app_define_classes, called once at start-up) and platform.h's one answer:
+    app_classes, called once at start-up) and platform.h's one answer:
     every theme color comes from rcGetStyle() as it is drawn.
 
     THE ORDER IS THE ONE PEOPLE KNOW FROM EVERY SIGN-IN PAGE: the one-tap
-    providers first, an "or", the email and the password, with the way back from
+    providers first, an "OR", the email and the password, with the way back from
     a forgotten password on the password's own label row, then the primary action,
     and the way to an account for someone who has none.
 
@@ -117,11 +117,7 @@ static inline bool signin_email_ok(const char *s) {
 }
 
 static inline int signin_length(const char *s) {
-    int n = 0;
-
-    while (s[n])
-        n++;
-    return n;
+    return (int)rcStringFromCStr(s).length;
 }
 
 /* The message under each field, or NULL. Literals, because rcText borrows its
@@ -319,15 +315,17 @@ static inline void signin_banner(const SigninForm *f) {
     }
 }
 
-/* The "or" between the providers and the fields: a hairline each side. */
+/* The "OR" between the providers and the fields: a hairline each side. Capitals, because
+   the rules cross the line's middle, where a capital's ink is centered and a lowercase
+   word's sits lower. */
 static inline void signin_divider(void) {
     RC_Style s = rcGetStyle();
 
     rcRow(.gap = 12, .align = "cc", .w = "grow") {
-        rcBox(.bg = s.border, .w = "grow", .h = "1") {}
-        rcTextL("or", .color = s.textMuted, .size = TEXT_NOTE,
+        rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
+        rcTextL("OR", .color = s.textMuted, .size = TEXT_NOTE,
                 .select = RC_SELECT_NONE);
-        rcBox(.bg = s.border, .w = "grow", .h = "1") {}
+        rcBox(.w = "grow", .hType = RC_PX(1), .className = "border-t border-border") {}
     }
 }
 
@@ -541,7 +539,7 @@ static inline bool signin_primary(const SigninForm *form) {
 }
 
 /* GOOGLE'S BUTTON TAKES ITS FILL, ITS EDGE AND ITS LABEL FROM GOOGLE'S BRANDING RULES,
-   one look for a light page and one for a dark page (theme.h's app_define_classes):
+   one look for a light page and one for a dark page (theme.h's app_classes):
    a default button, whose hairline the look colors, with the hover and the press each
    look names. Disabled while any request runs, it fades whole, its own included, as
    the filled buttons do. */
@@ -556,10 +554,9 @@ static inline bool signin_google_button(const SigninForm *form) {
 }
 
 /* APPLE'S BUTTON is black on a light page and white on a dark one, as its rules
-   allow (theme.h's app_define_classes), over a filled button: a class fill stands
+   allow (theme.h's app_classes), over a filled button: a class fill stands
    in for the variant's, so disabled while any request runs it fades whole, its own
    included, fill and all. */
-#if PLATFORM_SIGN_IN_WITH_APPLE
 static inline bool signin_apple_button(const SigninForm *form) {
     bool light = signin_is_light(rcGetStylePtr()->surface);
     bool running = form->busy == SIGNIN_APPLE;
@@ -570,7 +567,6 @@ static inline bool signin_apple_button(const SigninForm *form) {
                     .variant = RC_BTN_PRIMARY,
                     .leadingIcon = running ? signin_spinner : SIGNIN_APPLE_ICON);
 }
-#endif
 
 static inline SigninChoice signin_providers(const SigninForm *form) {
     SigninChoice choice = SIGNIN_NONE;
@@ -578,10 +574,10 @@ static inline SigninChoice signin_providers(const SigninForm *form) {
     rcColumn(.gap = 12, .w = "grow", .className = "items-stretch") {
         if (signin_google_button(form))
             choice = SIGNIN_GOOGLE;
-#if PLATFORM_SIGN_IN_WITH_APPLE
-        if (signin_apple_button(form))
-            choice = SIGNIN_APPLE;
-#endif
+        if (PLATFORM_SIGN_IN_WITH_APPLE) {
+            if (signin_apple_button(form))
+                choice = SIGNIN_APPLE;
+        }
     }
     return choice;
 }
@@ -678,7 +674,9 @@ static inline SigninChoice signin_form(RC_App *app, SigninForm *form) {
         rcWindowRequestFrameAfter(rcAppCurrentWindow(app), 1.0 / 12.0);
     }
 
-    rcColumn(.gap = SECTION_GAP, .w = "grow", .className = "items-stretch") {
+    /* A compact height (a phone on its side) spends its sections' air on the button. */
+    rcColumn(.gap = (float)(rcViewport().height < (float)CARD_MIN_VH ? FIELD_GAP : SECTION_GAP),
+             .w = "grow", .className = "items-stretch") {
         signin_banner(form);
         if (providers) {
             choice = signin_providers(form);

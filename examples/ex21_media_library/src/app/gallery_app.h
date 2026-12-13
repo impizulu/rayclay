@@ -12,7 +12,7 @@
 #include "gallery_backend.h"    /* GalStore and the wall's layouts           */
 
 /* The scripted scenario's version. Bump when its rendered output changes. */
-#define GALLERY_BENCH_VERSION 20
+#define GALLERY_BENCH_VERSION 22
 
 /* The toolbar's height in window px, which main.c hands the window as .titlebar.height. It is
    fixed chrome: the wall's bar, the viewer's and the player's are each declared inside
@@ -136,6 +136,6 @@ RC_Style gallery_style(bool dark);
 
 /* True while something moves with no input behind it: a picture still rendering, a zoom in
    flight, a playing story. An on-demand window has to be asked for those frames. */
-bool gallery_wants_frame(const AppState *st);
+bool gallery_wants_frames(const AppState *st);
 
 #endif /* GALLERY_APP_H */

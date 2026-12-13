@@ -34,7 +34,7 @@ opens. On Android, build one as mobile.md's app, its `main` in the `SDL_main.h` 
 - [ex12_signin_form](https://github.com/impizulu/rayclay/blob/main/examples/ex12_signin_form/src/main.c):
   One call to copy: Google and Apple buttons, email, reset, a one-time code, a bearer-token session.
 - [ex13_user_preferences](https://github.com/impizulu/rayclay/blob/main/examples/ex13_user_preferences/src/main.c):
-  A phone-first settings dialog: rows applying live and saving to JSON, and `rcUpdateCheck` against
+  A settings dialog: rows applying live and saving to JSON, and `rcUpdateCheck` against
   its `serve.py`.
 - [ex14_file_selector](https://github.com/impizulu/rayclay/blob/main/examples/ex14_file_selector/src/main.c):
   An in-app open panel to copy, over `rcListDirectory`; Browse opens the system's dialog.

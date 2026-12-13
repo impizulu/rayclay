@@ -1,11 +1,11 @@
 /*
-    platform.h - the OS seam, and it holds three answers.
+    platform.h - the OS seam, and it holds two answers.
 
     A RayClay app branches on the SPACE IT HAS, never on the operating system: the
     selector's sheet and panel, and its table and list, come from rcViewport() and
     its own width. What is here is what space cannot say: whether the sidebar may
-    list the working folder, what the Open shortcut is called, and what the panel's
-    Browse button calls the system's dialog.
+    list the working folder, and what the panel's Browse button calls the system's
+    dialog. The shortcuts' primary key is rcModLabel(RC_MOD_PRIMARY)'s to name.
 */
 #ifndef APP_PLATFORM_H
 #define APP_PLATFORM_H
@@ -36,13 +36,6 @@
 #define PLATFORM_BROWSE_LABEL "Browse files..."
 #else
 #define PLATFORM_BROWSE_LABEL "Browse your computer..."
-#endif
-
-/* The Open shortcut as its keys are labeled. RC_MOD_PRIMARY is the key itself. */
-#if defined(__APPLE__)
-#define PLATFORM_OPEN_SHORTCUT "Cmd+O"
-#else
-#define PLATFORM_OPEN_SHORTCUT "Ctrl+O"
 #endif
 
 #endif /* APP_PLATFORM_H */

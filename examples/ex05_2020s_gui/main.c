@@ -45,7 +45,7 @@ enum { M_REQUESTS, M_VISITORS, M_LATENCY, M_ERRORS, METRIC_COUNT };
 enum { THEME_SYSTEM, THEME_LIGHT, THEME_DARK, THEME_COUNT };
 enum { ST_READY, ST_BUILDING, ST_FAILED, ST_ANY };
 enum { COL_STATUS, COL_BRANCH, COL_TIME, COL_AGE, COL_COUNT };
-enum { PROJECT_COUNT = 3, POINTS = 48, MAX_DEPLOYS = 24, BAR_ROWS = 4 };
+enum { PROJECT_COUNT = 3, POINTS = 48, MAX_DEPLOYS = 24, BAR_ROWS = 4, BAR_H = 52 };
 
 #define COMPACT_W  880.0f   /* below this the sidebar gives way to a tab bar */
 #define BUILD_SECS 6.0      /* how long a simulated deployment takes         */
@@ -79,9 +79,9 @@ static const char *const SLUGS[PROJECT_COUNT] = { "halcyon-web", "halcyon-api", 
 /* share is a project's traffic against the largest; trend is how far each metric drifts
    from the last period, so each project tells its own story and some changes are good news. */
 static const struct { float share, trend[METRIC_COUNT]; uint32_t from, to; } PROJECTS[] = {
-    { 1.00f, { 0.07f, 0.05f, -0.04f, 0.02f }, 0x6366F1, 0xA855F7 },
-    { 0.64f, { 0.04f, -0.03f, 0.05f, -0.06f }, 0x06B6D4, 0x3B82F6 },
-    { 0.31f, { -0.03f, 0.06f, -0.05f, -0.02f }, 0xF59E0B, 0xEC4899 }, };
+    { 1.00f, { 0.07f, 0.05f, -0.04f, 0.02f }, 0x007CF0, 0x00DFD8 },
+    { 0.64f, { 0.04f, -0.03f, 0.05f, -0.06f }, 0x7928CA, 0xFF0080 },
+    { 0.31f, { -0.03f, 0.06f, -0.05f, -0.02f }, 0xFF4D4D, 0xF9CB28 }, };
 
 /* A project's busiest paths, ranked; each bar is a share of all its requests. */
 static const float PATH_SHARES[BAR_ROWS] = { 0.31f, 0.18f, 0.12f, 0.08f };
@@ -126,11 +126,12 @@ static float TOTALS[PROJECT_COUNT][METRIC_COUNT][RANGE_COUNT][2];
 
 /* What a style has no role for. Each theme has its own: a black shadow that lifts a card on
    near-black is a dirty smudge on white, and a picked row is a white wash on near-black but
-   an accent wash on white. */
+   an ink wash on white, Vercel's primary being ink. */
 typedef struct {
     RC_Gradient page, glass;
     RC_Border   rim;
     RC_Shadow   lift, glow;
+    RC_Color    data;     /* the charts' and bars' ink: Vercel's blue, where its buttons are ink */
     const char *picked;   /* a picked row's class: "pickable" and its fill */
 } Palette;
 
@@ -157,8 +158,13 @@ static RC_Style app_style(bool dark) {
     s.text         = rcHex(dark ? 0xF7F8F8 : 0x16171A);
     s.textMuted    = rcHex(dark ? 0x8F949D : 0x62666D);
     s.border       = rcHex(dark ? 0x2A2C31 : 0xD9DBE0);
-    s.primary      = rcHex(dark ? 0x6E78E6 : 0x5661D6);
-    s.primaryHover = rcHex(dark ? 0x8A93F0 : 0x4650C2);
+    s.primary      = rcHex(dark ? 0xEDEDED : 0x171717);
+    s.primaryHover = rcHex(dark ? 0xFFFFFF : 0x383838);
+    /* The stock success and danger are a button's fills. Here they ink a metric's 12 px change
+       and a status dot, so each takes the shade that reads 4.5:1 on its theme's panel, and on
+       the picked tile's fill. */
+    s.success      = dark ? RC_EMERALD_400 : RC_EMERALD_700;
+    s.danger       = dark ? RC_ROSE_400 : RC_ROSE_700;
     return s;
 }
 
@@ -172,8 +178,9 @@ static Palette app_palette(bool dark) {
     p.rim    = RC_LIT(RC_Border){ dark ? rcWithAlpha(RC_WHITE, 0.1f) : rcHex(0xDFE1E6), 1 };
     p.lift   = dark ? RC_LIT(RC_Shadow){ rcWithAlpha(RC_BLACK, 0.353f), 0, 8, 24, -8 }
                     : RC_LIT(RC_Shadow){ rcWithAlpha(rcHex(0x1E2340), 0.086f), 0, 4, 14, -4 };
-    p.glow   = dark ? RC_LIT(RC_Shadow){ rcWithAlpha(rcHex(0x6366F1), 0.157f), 0, 0, 90, -6 }
-                    : RC_LIT(RC_Shadow){ rcWithAlpha(rcHex(0x6366F1), 0.133f), 0, 8, 36, -8 };
+    p.glow   = dark ? RC_LIT(RC_Shadow){ rcWithAlpha(rcHex(0x007CF0), 0.157f), 0, 0, 90, -6 }
+                    : RC_LIT(RC_Shadow){ rcWithAlpha(rcHex(0x007CF0), 0.133f), 0, 8, 36, -8 };
+    p.data   = rcHex(dark ? 0x3291FF : 0x0070F3);
     p.picked = dark ? "pickable bg-foreground/9" : "pickable bg-primary/12";
     return p;
 }
@@ -194,7 +201,7 @@ static float trace_point(int p, int metric, int range, int then, int i) {
     unsigned h = (unsigned)(i + metric * 53 + range * 97 + then * 211 + p * 389) * 2654435761u;
     unsigned c = (unsigned)((int)turn * 40503 ^ (metric * 31 + range * 13 + p * 17)) * 2246822519u;
     float noise = (float)((h >> 13) % 100u) / 100.0f - 0.5f;
-    float v = m->base + m->swing * (0.6f + (float)(c >> 26) / 160.0f) * arc * arc + 0.08f * noise;
+    float v = m->base + m->swing * (0.6f + (float)(c >> 26) / 160.0f) * arc * arc + 0.03f * noise;
 
     if (!then) v += 2.0f * t * PROJECTS[p].trend[metric];   /* averages to the trend */
     if (p == 0 && metric == M_ERRORS && !then && i >= 30 && i < 34) v += 0.34f;   /* incident */
@@ -239,18 +246,18 @@ static int put_label(RC_String text, char *out, int cap) {
 }
 
 /* A y tick or a readout, in the selected metric's units. */
-static int format_y(double v, char *out, int cap, void *user) {
-    const AppState *st = (const AppState *)user;
+static int format_y(double v, char *out, int cap, void *userData) {
+    const AppState *st = (const AppState *)userData;
     return put_label(format_value(st->frame, st->metric, v, true), out, cap);
 }
 
 /* A point's moment on the user's clock and calendar. The last point is st->endsAt and each one
    before it is a 48th of the range earlier: half an hour over 24h, 3.5 hours over 7d and 15
    over 30d. With no clock reading, or no answer from the calendar, a tick prints its number. */
-static int format_x(double v, char *out, int cap, void *user) {
+static int format_x(double v, char *out, int cap, void *userData) {
     static const char *const MONTHS[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
                                             "Aug", "Sep", "Oct", "Nov", "Dec" };
-    const AppState *st   = (const AppState *)user;
+    const AppState *st   = (const AppState *)userData;
     const double    days = st->range == RANGE_24H ? 1.0 : (st->range == RANGE_7D ? 7.0 : 30.0);
     const double    at   = st->endsAt - (POINTS - 1 - v) * days * 86400.0 / (double)POINTS;
     RC_LocalTime    t;
@@ -284,25 +291,14 @@ static void animate(RC_App *app, AppState *st) {
     rcWindowRequestFrameAfter(rcAppMainWindow(app), moving ? 0.0 : 30.0);
 }
 
-/* ASCII letters folded by hand: strcasestr is not on every platform this builds for. Only A-Z
-   fold: an OR of 32 into every byte would match '@' to '`', '[' to '{' and UTF-8 bytes to
-   others. */
-static char lower(char c) { return c >= 'A' && c <= 'Z' ? (char)(c + 'a' - 'A') : c; }
-
-static bool contains(const char *text, const char *query) {
-    for (const char *p = text; ; p++) {
-        size_t i = 0;
-        while (query[i] && p[i] && lower(p[i]) == lower(query[i])) i++;
-        if (!query[i] || !*p) return !query[i];   /* an empty query matches at once */
-    }
-}
-
-/* Whether the Deployments list shows a build: this project's, past the filter and search. */
+/* Whether the Deployments list shows a build: this project's, past the filter and search, which
+   folds A-Z only, as the palette's does. */
 static bool listed(const AppState *st, const Deployment *d) {
     return d->project == st->project
         && (st->statusFilter == ST_ANY || d->status == st->statusFilter)
-        && (contains(d->message, st->deployQuery) || contains(d->branch, st->deployQuery)
-            || contains(d->author, st->deployQuery));
+        && (rcStrFind(d->message, st->deployQuery, true) >= 0
+            || rcStrFind(d->branch, st->deployQuery, true) >= 0
+            || rcStrFind(d->author, st->deployQuery, true) >= 0);
 }
 
 /* Opens the full list on one deployment, with nothing filtering it out of view. */
@@ -343,7 +339,7 @@ static void tick_builds(RC_App *app, AppState *st) {
     }
 }
 
-/* The class of anything selectable: "pickable" tints it under the pointer, and a picked one
+/* The class of anything you can pick: "pickable" tints it under the pointer, and a picked one
    takes its theme's fill. The hover is quieter than the selection on purpose, so the eye
    lands on where you are, not on where the pointer happens to be. */
 static const char *row_class(const AppState *st, bool on) {
@@ -364,7 +360,7 @@ static void swatch(int project) {
 
 /* A control's class height, under a mouse only. An h-* is exact, so on a phone it would cut a
    button, field or combo below the 44 px a coarse pointer gives it; with no class it keeps
-   that floor. No pointer-coarse: variant exists yet, so the branch is in C. */
+   that floor. */
 static const char *mouse_h(const char *h) { return rcPointerIsCoarse() ? NULL : h; }
 
 /* A row this file builds and a finger picks (a segment, a sidebar row, a command): 36 px under
@@ -373,8 +369,7 @@ static const char *row_h(void) { return rcPointerIsCoarse() ? "44px" : "36px"; }
 
 static void deploy_button(RC_App *app, AppState *st) {
     if (rcButton("deploy", "Deploy", .className = mouse_h("h-9"), .variant = RC_BTN_PRIMARY,
-                 .leadingIcon = rcIconUpload))
-        start_deploy(app, st, &HEADS[st->project], false);
+                 .leadingIcon = rcIconUpload)) start_deploy(app, st, &HEADS[st->project], false);
 }
 
 static void segment(RC_Arena *mem, const char *id, const char *const *labels, int count, int *sel) {
@@ -387,7 +382,7 @@ static void segment(RC_Arena *mem, const char *id, const char *const *labels, in
             rcBox(.id = seg, .focusable = true, .bg = on ? s.surfaceAlt : RC_UNSET_COLOR, .px = 12,
                   .align = "cc", .borderRadius = "all-sm", .h = "grow") {
                 rcTextC(labels[i], .color = on || rcShowsHover(seg) ? s.text : s.textMuted,
-                        .size = 13, .select = RC_SELECT_NONE);
+                        .size = 13);
             }
             if (rcClicked(seg)) *sel = i;
         }
@@ -407,49 +402,63 @@ static bool side_row(const AppState *st, const char *id, const char *label, RC_I
           .className = st->compact ? "flex-col gap-0.5" : row_class(st, on && icon)) {
         if (icon) icon(16.0f, ink);
         else swatch(project);
-        rcTextC(label, .color = ink, .size = 14, .select = RC_SELECT_NONE);
+        rcTextC(label, .color = ink, .size = 14);
     }
     return rcClicked(id);
 }
 
+/* The pages and projects scroll; the month's usage holds the sidebar's foot, as a console's
+   plan card does, and opens the Settings page that sets its limit. */
 static void sidebar(RC_App *app, AppState *st) {
-    rcColumn(.id = "Sidebar", .gap = 2, .pt = 4, .pb = 8, .px = 12, .scroll = "v",
-             .h = "grow", .wType = RC_PX(232)) {
-        for (int i = 0; i < PAGE_COUNT; i++)
-            if (side_row(st, rcFormat(rcAppArena(app), "nav_%d", i).chars, PAGES[i], ICONS[i],
-                         -1, st->page == i)) st->page = i;
-        rcBox(.pt = 14, .pb = 4, .px = 10)
-            rcTextL("Projects", .color = rcGetStyle().textMuted, .size = 12);
-        for (int i = 0; i < PROJECT_COUNT; i++)
-            if (side_row(st, rcFormat(rcAppArena(app), "proj_%d", i).chars, SLUGS[i], NULL, i,
-                         st->project == i)) set_project(st, i);
+    RC_Arena *mem = rcAppArena(app);
+    rcColumn(.gap = 12, .px = 12, .h = "grow", .wType = RC_PX(232)) {
+        rcColumn(.id = "sidebar", .gap = 2, .pt = 4, .pb = 8, .scroll = "v", .w = "grow",
+                 .h = "grow") {
+            for (int i = 0; i < PAGE_COUNT; i++)
+                if (side_row(st, rcFormat(mem, "nav_%d", i).chars, PAGES[i], ICONS[i], -1,
+                             st->page == i)) st->page = i;
+            rcBox(.pt = 14, .pb = 4, .px = 10)
+                rcTextL("Projects", .color = rcGetStyle().textMuted, .size = 12);
+            for (int i = 0; i < PROJECT_COUNT; i++)
+                if (side_row(st, rcFormat(mem, "proj_%d", i).chars, SLUGS[i], NULL, i,
+                             st->project == i)) set_project(st, i);
+        }
+        rcScrollbar("sidebar");
+        rcColumn(.id = "side_usage", .focusable = true, .gap = 8, .border = st->pal.rim,
+                 .w = "grow", .gradient = st->pal.glass, .className = "panel") {
+            rcTextL("Usage this month", .color = rcGetStyle().textMuted, .size = 12);
+            rcText(rcFormat(mem, "%s of %s", money(mem, SPENT), money(mem, st->spendLimit)),
+                   .font = rcFontSemibold(14.0f));
+            rcProgress("side_usage_bar", SPENT / st->spendLimit);
+        }
     }
-    rcScrollbar("Sidebar");
+    if (rcClicked("side_usage")) st->page = PAGE_SETTINGS;
 }
 
 /* A phone's floating tab bar. The page runs under it, as it does under the home indicator,
    and clears both at the end of its scroll. */
 static void tab_bar(RC_App *app, AppState *st, RC_Insets safe) {
-    rcRow(.bg = rcGetStyle().surface, .gap = 4, .pt = 4, .pb = (float)(4.0f + safe.bottom),
-          .px = 8, .border = { rcGetStyle().border, 1 }, .wType = RC_VW(100),
+    rcRow(.gap = 4, .pt = 4, .pb = 4.0f + safe.bottom, .px = 8, .wType = RC_VW(100),
           .floating = { .to = RC_ATTACH_ROOT, .parent = RC_ANCHOR_BOTTOM_CENTER,
-                        .element = RC_ANCHOR_BOTTOM_CENTER, .zIndex = 10 }) {
+                        .element = RC_ANCHOR_BOTTOM_CENTER, .zIndex = 10 },
+          .className = "bg-surface border-t border-border") {
         for (int i = 0; i < PAGE_COUNT; i++)
             if (side_row(st, rcFormat(rcAppArena(app), "tab_%d", i).chars, PAGES[i], ICONS[i],
                          -1, st->page == i)) st->page = i;
     }
 }
 
-/* The window's title band: the OS drags it, so its controls sit in a .noDrag box. It is drawn
-   inside rcUnzoomed() because the OS strip it must match does not zoom. */
-static void topbar(AppState *st, RC_Insets safe) {
+/* The window's title bar: the OS drags it, so its controls sit in a .noDrag box. It is drawn
+   inside rcUnzoomed() because the OS strip it must match does not zoom, and BAR_H tall because
+   that is the height main() gives the OS for the strip. */
+static void titlebar(AppState *st, RC_Insets safe) {
     rcColumn(.pt = safe.top, .pl = safe.left, .pr = safe.right, .w = "grow") {
         rcUnzoomed() {
-            /* The band is drawn at window px, so its words wait on the window's width, not on
+            /* The bar is drawn at window px, so its words wait on the window's width, not on
                the zoomed layout's: dividing by the scope's own scale undoes the zoom. */
             const bool words = rcViewport().width / rcUnzoomedScale() >= COMPACT_W;
             rcRow(.id = RC_ID_WINDOW_DRAG, .gap = 10, .pl = 14, .align = "cl", .w = "grow",
-                  .h = "52px") {
+                  .hType = RC_PX(BAR_H)) {
                 rcIconRayClayLogo(24.0f);
                 if (words) rcTextL("RayClay Cloud", .font = rcFontSemibold(14.0f));
                 rcSpacer() {}
@@ -480,17 +489,15 @@ static void metric_tab(RC_Arena *mem, AppState *st, int m, float widthPct) {
     rcColumn(.id = id, .focusable = true, .gap = 4, .px = 14, .py = 12, .borderRadius = "all-lg",
              .wType = RC_PCT(widthPct), .className = row_class(st, on)) {
         rcRow(.gap = 4, .align = "cl", .w = "grow") {
-            rcTextC(METRICS[m].name, .color = on ? s.text : s.textMuted, .size = 13,
-                    .select = RC_SELECT_NONE);
+            rcTextC(METRICS[m].name, .color = on ? s.text : s.textMuted, .size = 13);
             rcSpacer() {}
-            rcText(rcFormat(mem, "%+.1f%%", (double)pct), .color = tone, .size = 12,
-                   .select = RC_SELECT_NONE);
+            rcText(rcFormat(mem, "%+.1f%%", (double)pct), .color = tone, .size = 12);
         }
         rcText(format_value(mem, m, st->totals[m], false), .font = rcFontSemibold(30.0f),
-               .color = s.text, .select = RC_SELECT_NONE);
+               .color = s.text);
         rcBox(.w = "grow", .h = "24px") {
             rcSparkline(rcFormat(mem, "spark_%d", m).chars, TRACES[st->project][m][st->range][0],
-                        POINTS, .color = on ? s.primaryHover : s.textMuted,
+                        POINTS, .color = on ? st->pal.data : s.textMuted,
                         .min = RC_VAL(0.0f), .max = RC_VAL(1.0f));
         }
     }
@@ -509,7 +516,7 @@ static void traffic_chart(AppState *st) {
         { .y = st->plot[1], .count = POINTS, .kind = RC_SERIES_LINE,
           .color = rcWithAlpha(s.textMuted, 0.667f), .label = "Previous period",
           .thickness = 1.5f },
-        { .y = st->plot[0], .count = POINTS, .kind = RC_SERIES_AREA, .color = s.primary,
+        { .y = st->plot[0], .count = POINTS, .kind = RC_SERIES_AREA, .color = st->pal.data,
           .label = RANGE_NOW[st->range], .thickness = 2.0f }, };
     for (int then = 0; then < 2; then++)
         for (int i = 0; i < POINTS; i++) st->plot[then][i] = full * st->shown[then][i];
@@ -530,8 +537,8 @@ static void top_paths(RC_Arena *mem, const AppState *st) {
         for (int i = 0; i < BAR_ROWS; i++) {
             const float share = PATH_SHARES[i];
             rcRow(.gap = 8, .px = 8, .align = "cl", .w = "grow", .h = "28px") {
-                rcBox(.bg = rcWithAlpha(s.primary, 0.204f), .borderRadius = "all-sm", .h = "28px",
-                      .wType = RC_PCT(100.0f * st->reveal * share / PATH_SHARES[0]),
+                rcBox(.bg = rcWithAlpha(st->pal.data, 0.204f), .borderRadius = "all-sm",
+                      .h = "28px", .wType = RC_PCT(100.0f * st->reveal * share / PATH_SHARES[0]),
                       .floating = { .to = RC_ATTACH_PARENT, .parent = RC_ANCHOR_CENTER_LEFT,
                                     .element = RC_ANCHOR_CENTER_LEFT,
                                     .capture = RC_CAPTURE_PASSTHROUGH }) {}
@@ -568,7 +575,7 @@ static void deploy_columns(uint64_t cut, const char *const *cells, bool table) {
         if (table || !((cut >> (c + 1)) & 1u))
             rcBox(.align = COLUMNS[c].align, .wType = table ? RC_GROW : RC_PX(COLUMNS[c].w)) {
                 rcTextC(cells[c], .color = c == COL_STATUS ? s.text : s.textMuted, .size = 13,
-                        .wrap = "e", .select = RC_SELECT_NONE);
+                        .wrap = "e");
             }
     }
 }
@@ -592,8 +599,7 @@ static bool deploy_row(RC_App *app, const AppState *st, int index, uint64_t cut,
     const Deployment *d    = &st->deploys[index];
     const char       *id   = rcFormat(mem, "dep_%.0f", d->startedAt * 1e3).chars;
     const double      ran  = rcAppTime(app) - d->startedAt;
-    const char       *line = rcFormat(mem, "%s%s%s" SEP "%s",
-                                      d->production ? "Production" SEP : "",
+    const char       *line = rcFormat(mem, "%s%s%s" SEP "%s", d->production ? "Production" SEP : "",
                                       d->redeploy ? "Redeploy of " : "", d->sha, d->author).chars;
     const char       *cells[COL_COUNT], *title = rcFormat(mem, "%s", d->message).chars;
 
@@ -612,10 +618,10 @@ static bool deploy_row(RC_App *app, const AppState *st, int index, uint64_t cut,
           .className = table ? NULL : row_class(st, on)) {
         status_dot(d->status);
         rcColumn(.gap = 2, .overflow = "hidden", .w = "grow") {
-            rcTextC(title, .color = s.text, .size = 14, .wrap = "e", .select = RC_SELECT_NONE);
+            rcTextC(title, .color = s.text, .size = 14, .wrap = "e");
             /* The message may be cut, the line under it wraps: a value cut short reads as
                another value, as "5..." would for 52s. */
-            rcTextC(line, .color = s.textMuted, .size = 12, .select = RC_SELECT_NONE);
+            rcTextC(line, .color = s.textMuted, .size = 12);
         }
         if (!table) deploy_columns(cut, cells, false);
     }
@@ -633,7 +639,7 @@ static void page_overview(RC_App *app, AppState *st) {
     /* The range sits before Deploy. Where the metrics go two to a row, a phone's width, the
        title and Deploy fill the line, so the range gets a line of its own under them. */
     rcRow(.gap = 12, .align = "cl", .w = "grow", .className = "flex-wrap") {
-        page_head("Overview", rcFormat(mem, "%s, %s", SLUGS[st->project],
+        page_head("Overview", rcFormat(mem, "%s" SEP "%s", SLUGS[st->project],
                                        RANGE_NOW[st->range]).chars);
         if (perRow > 2) segment(mem, "range", RANGES, RANGE_COUNT, &st->range);
         deploy_button(app, st);
@@ -784,21 +790,21 @@ static void page_settings(RC_App *app, AppState *st) {
 
 typedef enum { CMD_PAGE, CMD_PROJECT, CMD_DEPLOY, CMD_THEME } CommandKind;
 typedef struct {
-    const char     *label, *keys;
+    const char     *label, *keys;   /* keys: the key held with Cmd or Ctrl */
     RC_IconCallback icon;   /* NULL: the project's swatch */
     CommandKind     kind;
     int             arg;
 } Command;
 
 static const Command COMMANDS[] = {
-    { "Go to Overview", "Cmd/Ctrl 1", rcIconHouse, CMD_PAGE, PAGE_OVERVIEW },
-    { "Go to Deployments", "Cmd/Ctrl 2", rcIconGalleryVerticalEnd, CMD_PAGE, PAGE_DEPLOYS },
-    { "Go to Settings", "Cmd/Ctrl 3", rcIconSettings, CMD_PAGE, PAGE_SETTINGS },
+    { "Go to Overview", "1", rcIconHouse, CMD_PAGE, PAGE_OVERVIEW },
+    { "Go to Deployments", "2", rcIconGalleryVerticalEnd, CMD_PAGE, PAGE_DEPLOYS },
+    { "Go to Settings", "3", rcIconSettings, CMD_PAGE, PAGE_SETTINGS },
     { "Deploy the latest main", NULL, rcIconUpload, CMD_DEPLOY, 0 },
     { "Switch to halcyon-web", NULL, NULL, CMD_PROJECT, 0 },
     { "Switch to halcyon-api", NULL, NULL, CMD_PROJECT, 1 },
     { "Switch to halcyon-docs", NULL, NULL, CMD_PROJECT, 2 },
-    { "Toggle light and dark", NULL, rcIconMoon, CMD_THEME, 0 }, };
+    { "Switch between light and dark theme", NULL, rcIconMoon, CMD_THEME, 0 }, };
 enum { COMMAND_COUNT = (int)(sizeof COMMANDS / sizeof COMMANDS[0]) };
 
 /* A command takes you somewhere new, so unlike an Esc it gives no focus back to what held
@@ -842,7 +848,7 @@ static void command_palette(RC_App *app, AppState *st) {
         rcSetFocus("cmd_input");
     }
     for (int i = 0; i < COMMAND_COUNT; i++)
-        if (contains(COMMANDS[i].label, st->cmdQuery)) hits[count++] = i;
+        if (rcStrFind(COMMANDS[i].label, st->cmdQuery, true) >= 0) hits[count++] = i;
     const bool moved = rcKeyPressed(RC_KEY_DOWN) || rcKeyPressed(RC_KEY_UP);
     if (rcKeyPressed(RC_KEY_DOWN) && count) st->cmdSel = (st->cmdSel + 1) % count;
     if (rcKeyPressed(RC_KEY_UP) && count)   st->cmdSel = (st->cmdSel + count - 1) % count;
@@ -866,21 +872,18 @@ static void command_palette(RC_App *app, AppState *st) {
                       .w = "grow", .h = row_h(), .className = on ? st->pal.picked : NULL) {
                     if (c->icon) c->icon(16.0f, on ? s.text : s.textMuted);
                     else swatch(c->arg);
-                    rcBox(.w = "grow") {
-                        rcTextC(c->label, .color = s.text, .size = 14, .select = RC_SELECT_NONE);
-                    }
+                    rcBox(.w = "grow") rcTextC(c->label, .color = s.text, .size = 14);
+                    /* The modifier as this system's users know it: a symbol on Apple. */
                     if (c->keys) rcBox(.bg = s.background, .px = 6, .py = 1,
-                                       .borderRadius = "all-sm", .border = { s.border, 1 }) {
-                        rcTextC(c->keys, .color = s.textMuted, .size = 12,
-                                .select = RC_SELECT_NONE);
-                    }
+                                       .borderRadius = "all-sm", .border = { s.border, 1 })
+                        rcTextC(rcFormat(mem, "%s+%s", rcModLabel(RC_MOD_PRIMARY), c->keys).chars,
+                                .color = s.textMuted, .size = 12);
                 }
                 if (moved && on) rcScrollIntoView("cmd_list", id, RC_SCROLL_NEAREST);
                 if (rcClicked(id)) chosen = c;
             }
-            if (count == 0) rcBox(.px = 10, .py = 8) {
+            if (count == 0) rcBox(.px = 10, .py = 8)
                 rcTextL("No commands match", .color = s.textMuted, .size = 14);
-            }
         }
         rcScrollbar("cmd_list");
     }
@@ -917,20 +920,21 @@ static void layout(RC_App *app, void *userData) {
     /* A window under 480 px tall is compact at any width, so a big phone on its side keeps
        its tab bar. A phone draws under its status bar and home indicator. On the wide arm the
        root spends the insets; on the compact arm each band spends its own, so surfaces reach
-       the edge, and the page, edge to edge, draws no rim. */
+       the edge, and the page, edge to edge, draws no rim. A console's labels are pressed, not
+       read: select-none on the root reaches every run inside, the tab bar and palette too. */
     RC_Viewport vp   = rcViewport();
     st->compact      = vp.width < COMPACT_W || vp.height < 480.0f;
     RC_Insets   root = st->compact ? RC_LIT(RC_Insets){ 0 } : vp.safe;
     RC_Insets   band = st->compact ? vp.safe : RC_LIT(RC_Insets){ 0 };
     const float pad  = st->compact ? 16.0f : 24.0f;
 
-    rcColumn(.id = "Root", .bg = s.background, .pt = (float)root.top, .pb = (float)root.bottom,
-             .pl = (float)root.left, .pr = (float)root.right, .w = "grow", .h = "grow") {
-        topbar(st, band);
-        rcRow(.id = "Body", .pb = (float)(st->compact ? 0 : 8),
+    rcColumn(.id = "root", .bg = s.background, .pt = root.top, .pb = root.bottom, .pl = root.left,
+             .pr = root.right, .w = "grow", .h = "grow", .className = "select-none") {
+        titlebar(st, band);
+        rcRow(.id = "body", .pb = (float)(st->compact ? 0 : 8),
               .pr = (float)(st->compact ? 0 : 8), .w = "grow", .h = "grow") {
             if (!st->compact) sidebar(app, st);
-            rcColumn(.id = "Content", .gap = 16, .pt = (float)pad,
+            rcColumn(.id = "content", .gap = 16, .pt = (float)pad,
                      .pb = (float)(pad + band.bottom + (st->compact ? 56 : 0)),
                      .pl = (float)(pad + band.left), .pr = (float)(pad + band.right),
                      .border = st->compact ? RC_LIT(RC_Border){ .width = 0 } : st->pal.rim,
@@ -941,15 +945,15 @@ static void layout(RC_App *app, void *userData) {
                 else if (st->page == PAGE_DEPLOYS) page_deployments(app, st);
                 else page_settings(app, st);
             }
-            rcScrollbar("Content");
+            rcScrollbar("content");
         }
+        if (st->compact) tab_bar(app, st, band);
+        command_palette(app, st);
     }
-    if (st->compact) tab_bar(app, st, band);
-    command_palette(app, st);
 }
 
 int main(void) {
-    static const float baseSize[] = { 14.0f };   /* what fields, buttons and headers draw at */
+    static const float sizes[] = { 14.0f };   /* what fields, buttons and headers draw at */
     static AppState state = { .alerts = true, .theme = THEME_SYSTEM, .statusFilter = ST_ANY,
                               .selected = -1, .cmdSel = -1, .spendLimit = 1000.0f };
 
@@ -973,8 +977,10 @@ int main(void) {
     rcDefineClass("pickable", "hover:bg-foreground/3 transition-[background-color] duration-150");
 
     RC_AppOptions opts = {
-        .width = 1280, .height = 820, .title = "RayClay Cloud", .fontSizes = baseSize,
+        .width = 1280, .height = 820, .title = "RayClay Cloud", .fontSizes = sizes,
         .fontCount = 1, .frame = RC_WINDOW_FRAME_NONE, .layoutCallback = layout,
-        .userData = &state, .titlebar = { .height = 52 }, };
+        /* The narrowest window the title bar holds whole: compact, its project list and
+           search button beside the window controls. */
+        .userData = &state, .titlebar = { .height = BAR_H }, .minWidth = 384, };
     return rcRunApp(&opts);
 }

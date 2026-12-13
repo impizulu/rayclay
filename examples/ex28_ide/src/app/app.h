@@ -44,7 +44,7 @@
 
 /* Find a symbol by name, to open a file at the code that matters. */
 static inline int symbol_line(const Doc *d, const char *name) {
-    int n = str_len(name), i;
+    int n = text_len(name), i;
 
     for (i = 0; i < d->nSym; i++)
         if (d->sym[i].nameLen == n && same_bytes(d->text + d->sym[i].name, name, n))
@@ -178,7 +178,7 @@ static inline void poll_requests(AppState *st) {
         if (clip.status == RC_CLIPBOARD_DONE && clip.text[0]) {
             d = active_doc(st);
             if (d && !d->unreadable) {
-                doc_insert(d, clip.text, str_len(clip.text), EDIT_OTHER);
+                doc_insert(d, clip.text, text_len(clip.text), EDIT_OTHER);
                 st->reveal = REVEAL_NEAREST;
             }
         }
@@ -347,15 +347,16 @@ static const Command MENU_PHONE[] = {
 
 /* The pill in the middle is the command center: it opens the palette and names the folder. */
 /* As wide as its box, which caps it: it shrinks with a narrow window before the window's
-   controls could be pushed out, and the folder's name ends in an ellipsis. */
+   controls could be pushed out, and the folder's name ends in an ellipsis. Under a finger it
+   is as tall as the 36 px bar lets it be. */
 static inline void command_center(AppState *st) {
-    const Palette *t  = theme();
+    const Palette *t  = &theme;
     const char    *id = "command_center";
 
     rcRow(.id = id, .gap = 8, .px = 10, .align = "cc", .overflow = "hidden",
           .borderRadius = "all-md", .border = { .color = t->edge, .width = 1 }, .w = "grow",
-          .hType = RC_PX(24), .tooltip = "Go to File (" PRIMARY_KEY "+P)",
-          .className = "cmd-pill min-w-0") {
+          .hType = RC_PX(rcPointerIsCoarse() ? 32 : 24),
+          .tooltip = "Go to File (" PRIMARY_KEY "+P)", .className = "cmd-pill min-w-0") {
         rcIconSearch(14.0f, t->muted);
         label_cut(st->ws.rootName, SZ_SMALL, t->text);
     }
@@ -364,7 +365,7 @@ static inline void command_center(AppState *st) {
 }
 
 static inline bool bar_chip(const char *id, RC_IconCallback icon, bool on, const char *tip) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     rcBox(.id = id, .align = "cc", .borderRadius = "all-sm", .wType = RC_PX(26),
           .hType = RC_PX(24), .tooltip = tip, .className = "bar-chip") {
@@ -378,13 +379,16 @@ static inline bool bar_chip(const char *id, RC_IconCallback icon, bool on, const
    rcUnzoomed() to keep the two rectangles equal. The bar folds on Zen mode but keeps a rail:
    with no drag region at all the window could not be moved. `roomy` is the wide shell with
    room for its five menus and its layout chips; the compact shell has one menu and no panels
-   to toggle. */
-static inline void title_bar(AppState *st, bool roomy) {
-    const Palette *t = theme();
+   to toggle. On a phone the band paints under the status bar and a side cutout and pads its
+   row in, in window px: the unzoomed band's unit. */
+static inline void titlebar(AppState *st, bool roomy) {
+    const Palette  *t = &theme;
+    const RC_Insets safe = rcGetSafeAreaInsets();
 
     rcUnzoomed() {
-        rcColumn(.id = RC_ID_WINDOW_DRAG, .bg = t->title, .overflow = "hidden", .w = "grow",
-                 .hType = RC_PX(st->barH)) {
+        rcColumn(.id = RC_ID_WINDOW_DRAG, .bg = t->title, .pt = safe.top, .pl = safe.left,
+                 .pr = safe.right, .overflow = "hidden", .w = "grow",
+                 .hType = RC_PX(st->barH + safe.top), .className = "border-b border-border") {
             if (st->barH > (float)BAR_RAIL_H + 4.0f) {
                 rcRow(.gap = 4, .align = "cl", .w = "grow", .hType = RC_PX(st->barH)) {
                     /* Two sides that grow alike keep the command center on the window's middle,
@@ -437,7 +441,9 @@ static inline void title_bar(AppState *st, bool roomy) {
 
 /* ---- Dialogs. ---- */
 
-/* A dialog's column: its own measure, narrowed so it fits a phone inside the panel's padding. */
+/* A dialog's column: its own measure, narrowed so it fits a phone inside the panel's padding.
+   A dialog is declared outside the root, so the box that takes the measure says select-none
+   itself. */
 static inline float dialog_w(float wanted) {
     float room = rcViewport().width - 64.0f;
 
@@ -446,10 +452,10 @@ static inline float dialog_w(float wanted) {
 
 /* A file closed from inside the app is never dropped without asking: the tab's X, Close All and
    File > Quit all come here, and so do the window's own X, Cmd+Q and a log-off (on_app_event,
-   main.c). Save takes the same road as Ctrl+S, the disk check and the dialog for a file with no
-   path included, and the close goes on only once the file is safe. */
+   main.c). Save takes the same road as Cmd/Ctrl+S, the disk check and the dialog for a file
+   with no path included, and the close goes on only once the file is safe. */
 static inline void unsaved_dialog(AppState *st) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     bool           save = false, discard = false, cancel = false;
 
     if (!st->closeOpen)
@@ -457,12 +463,12 @@ static inline void unsaved_dialog(AppState *st) {
     if (rcBeginModal("unsaved", &st->closeOpen)) {
         Doc *d = st->closeWhy == CLOSE_APP ? NULL : doc_by_id(st, st->closeId);
 
-        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(380.0f))) {
+        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(380.0f)), .className = "select-none") {
             rcText(d ? rcFormat(st->arena, "Do you want to save the changes you made to %s?",
                                 d->name)
                      : rcFormat(st->arena, "Do you want to save the changes to %d files?",
                                 dirty_count(st)),
-                   .color = t->bright, .size = SZ_HEAD, .select = RC_SELECT_NONE);
+                   .color = t->bright, .size = SZ_HEAD);
             label("Your changes will be lost if you don't save them.", SZ_UI, t->muted);
         }
         rcRow(.gap = 8, .pt = 8, .align = "cr", .w = "grow") {
@@ -482,16 +488,16 @@ static inline void unsaved_dialog(AppState *st) {
 }
 
 static inline void conflict_dialog(AppState *st) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
     const Doc     *d = doc_by_id(st, st->conflictId);
     bool           over = false, reload = false, cancel = false;
 
     if (!st->conflictOpen || !d)
         return;
     if (rcBeginModal("conflict", &st->conflictOpen)) {
-        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(420.0f))) {
+        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(420.0f)), .className = "select-none") {
             rcText(rcFormat(st->arena, "%s changed on disk since you opened it.", d->name),
-                   .color = t->bright, .size = SZ_HEAD, .select = RC_SELECT_NONE);
+                   .color = t->bright, .size = SZ_HEAD);
             label("Overwrite it with this buffer, or reload the file and lose your edits?", SZ_UI,
                   t->muted);
         }
@@ -513,14 +519,14 @@ static inline void conflict_dialog(AppState *st) {
 
 /* A failed save says so where it cannot be missed: the panel may be folded, or on a phone. */
 static inline void alert_dialog(AppState *st) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     if (rcBeginModal("alert", &st->alertOpen)) {
         bool done = false;
 
-        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(420.0f))) {
+        rcColumn(.gap = 6, .wType = RC_PX(dialog_w(420.0f)), .className = "select-none") {
             label("The file was not saved", SZ_HEAD, t->bright);
-            rcTextC(st->alert, .color = t->muted, .size = SZ_UI, .select = RC_SELECT_NONE);
+            rcTextC(st->alert, .color = t->muted, .size = SZ_UI);
         }
         rcRow(.pt = 8, .align = "cr", .w = "grow") {
             done = rcButton("alert_ok", "OK", .variant = RC_BTN_PRIMARY);
@@ -532,22 +538,23 @@ static inline void alert_dialog(AppState *st) {
 }
 
 static inline void about_dialog(AppState *st) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     if (rcBeginModal("about", &st->aboutOpen)) {
         bool done = false;
 
-        rcRow(.gap = 16, .align = "cl", .wType = RC_PX(dialog_w(420.0f))) {
+        rcRow(.gap = 16, .align = "cl", .wType = RC_PX(dialog_w(420.0f)),
+              .className = "select-none") {
             rcIconRayClayLogo(56.0f);
             rcColumn(.gap = 4, .w = "grow") {
                 label("RayClay IDE", SZ_HEAD, t->bright);
                 rcText(rcFormat(st->arena,
                                 "RayClay %s. One C source for desktop, mobile, and the web.",
                                 RC_VERSION_SHORT),
-                       .color = t->text, .size = SZ_UI, .select = RC_SELECT_NONE);
+                       .color = t->text, .size = SZ_UI);
                 rcText(rcFormat(st->arena, "%d files in %s, %d open.", st->ws.files,
                                 st->ws.rootName, st->nDocs),
-                       .color = t->muted, .size = SZ_SMALL, .select = RC_SELECT_NONE);
+                       .color = t->muted, .size = SZ_SMALL);
             }
         }
         rcRow(.pt = 8, .align = "cr", .w = "grow") {
@@ -561,7 +568,7 @@ static inline void about_dialog(AppState *st) {
 
 /* Settings hold what a viewer would look for, each a real control over real state. */
 static inline void settings_row(const char *name, const char *note, bool *value, const char *id) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     rcRow(.gap = 12, .align = "cl", .w = "grow") {
         rcColumn(.gap = 2, .w = "grow") {
@@ -573,14 +580,14 @@ static inline void settings_row(const char *name, const char *note, bool *value,
 }
 
 static inline void settings_dialog(AppState *st) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     if (rcBeginModal("settings", &st->settingsOpen)) {
         bool done = false, light = !st->dark;
 
-        rcColumn(.gap = 16, .wType = RC_PX(dialog_w(420.0f))) {
+        rcColumn(.gap = 16, .wType = RC_PX(dialog_w(420.0f)), .className = "select-none") {
             label("Settings", SZ_HEAD, t->bright);
-            settings_row("Light theme", "Light+ colors for the chrome and the code", &light,
+            settings_row("Light theme", "Light Modern colors for the chrome and the code", &light,
                          "set_light");
             settings_row("Minimap", "The whole file at a glance, beside the code", &st->minimapOn,
                          "set_mini");
@@ -624,7 +631,7 @@ static inline void code_menu(AppState *st, Doc *d) {
 /* ---- The code area: tabs, breadcrumb, gutter, code, minimap, preview. ---- */
 
 static inline void code_pane(AppState *st, Doc *d, float paneWidth) {
-    const Palette *t  = theme();
+    const Palette *t  = &theme;
     RC_ScrollInfo  si = rcGetScrollInfo(d->scrollId);
     float          gutter = gutter_width(st, d);
     bool           svg = ends_with(d->name, ".svg") && st->previewOn;
@@ -663,9 +670,11 @@ static inline void code_pane(AppState *st, Doc *d, float paneWidth) {
                 minimap_view(st, d, si.offsetY, si.maxOffsetY);
             else
                 st->miniDrag = false;
-            rcScrollbar(d->scrollId);   /* after the minimap's rcScrollBy: the bar reads it */
+            /* After the minimap's rcScrollBy: the bar reads it. A finger's bar keeps its own
+               look: it shows only while the code moves. */
+            rcScrollbar(d->scrollId, .className = rcPointerIsCoarse() ? "" : "code-bar");
             if (svg) {
-                rcBox(.bg = t->edge, .h = "grow", .wType = RC_PX(1)) {}
+                rcBox(.h = "grow", .wType = RC_PX(1), .className = "border-l border-border") {}
                 svg_preview(st, d);
             }
         }
@@ -682,7 +691,7 @@ static inline void code_pane(AppState *st, Doc *d, float paneWidth) {
 }
 
 static inline void notice_view(const Doc *d) {
-    const Palette *t = theme();
+    const Palette *t = &theme;
 
     rcColumn(.bg = t->editor, .gap = 6, .align = "cc", .w = "grow", .h = "grow") {
         label(d->name, SZ_HEAD, t->text);
@@ -690,30 +699,36 @@ static inline void notice_view(const Doc *d) {
     }
 }
 
-static inline void editor_area(AppState *st, float width) {
+/* `safe` is a phone's side bands where the shell leaves them to this column (compact_shell):
+   the tab strip runs under them, as the title bar above it does, and the panes below stay
+   clear of them. A shell that keeps the bands clear itself passes none. */
+static inline void editor_area(AppState *st, float width, RC_Insets safe) {
     Doc *d = active_doc(st);
 
     /* min-w-0, as a web IDE's: a long line scrolls the code, and never widens the pane. */
-    rcColumn(.bg = theme()->editor, .w = "grow", .h = "grow", .className = "min-w-0") {
+    rcColumn(.bg = theme.editor, .w = "grow", .h = "grow", .className = "min-w-0") {
         if (st->nDocs && !st->zen)
-            tab_strip(st);
+            tab_strip(st, safe);
         d = active_doc(st);
-        if (!d) {
-            if (st->started)        /* the first frame keeps the editor empty */
-                welcome_view(st);
-        } else {
-            if (!st->zen)
-                breadcrumb(d, st->compact);
-            if (d->unreadable)
-                notice_view(d);
-            else
-                code_pane(st, d, width);
+        rcColumn(.pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow",
+                 .className = "min-w-0") {
+            if (!d) {
+                if (st->started)        /* the first frame keeps the editor empty */
+                    welcome_view(st);
+            } else {
+                if (!st->zen)
+                    breadcrumb(d, st->compact);
+                if (d->unreadable)
+                    notice_view(d);
+                else
+                    code_pane(st, d, width);
+            }
         }
     }
 }
 
 static inline void sidebar(AppState *st) {
-    rcColumn(.bg = theme()->sidebar, .w = "grow", .h = "grow") {
+    rcColumn(.bg = theme.sidebar, .w = "grow", .h = "grow") {
         if (st->sideView == SIDE_EXPLORER)
             explorer_view(st);
         else
@@ -722,10 +737,11 @@ static inline void sidebar(AppState *st) {
 }
 
 /* The wide shell: rail, sidebar, code over panel. Splits are the library's: drag a divider. */
-static inline void wide_shell(AppState *st, float width) {
-    float side = st->sideOpen ? st->sideFrac * (width - (float)ACTIVITY_W) : 0.0f;
+static inline void wide_shell(AppState *st, float width, RC_Insets safe) {
+    const RC_Insets none = { 0 };   /* the row below keeps the side bands clear of the editor */
+    float           side = st->sideOpen ? st->sideFrac * (width - (float)ACTIVITY_W) : 0.0f;
 
-    rcRow(.w = "grow", .h = "grow") {
+    rcRow(.pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
         activity_rail(st);
         /* What the rail leaves is one column. A split takes its width from a column around it
            (min-w-0: not from what the panes hold); straight in this row it would be as wide as
@@ -744,13 +760,13 @@ static inline void wide_shell(AppState *st, float width) {
                             if (rcBeginSplitPane("panel_split", RC_SPLIT_COLUMN, &st->panelFrac,
                                                  .minFraction = 0.25f, .maxFraction = 0.9f,
                                                  .handleThickness = 3.0f)) {
-                                editor_area(st, width - (float)ACTIVITY_W - side - 3.0f);
+                                editor_area(st, width - (float)ACTIVITY_W - side - 3.0f, none);
                                 rcSplitHandle();
                                 bottom_panel(st);
                                 rcEndSplitPane();
                             }
                         } else {
-                            editor_area(st, width - (float)ACTIVITY_W - side - 3.0f);
+                            editor_area(st, width - (float)ACTIVITY_W - side - 3.0f, none);
                         }
                     }
                     rcEndSplitPane();
@@ -759,47 +775,57 @@ static inline void wide_shell(AppState *st, float width) {
                 if (rcBeginSplitPane("panel_split", RC_SPLIT_COLUMN, &st->panelFrac,
                                      .minFraction = 0.25f, .maxFraction = 0.9f,
                                      .handleThickness = 3.0f)) {
-                    editor_area(st, width - (float)ACTIVITY_W);
+                    editor_area(st, width - (float)ACTIVITY_W, none);
                     rcSplitHandle();
                     bottom_panel(st);
                     rcEndSplitPane();
                 }
             } else {
-                editor_area(st, width - (float)ACTIVITY_W);
+                editor_area(st, width - (float)ACTIVITY_W, none);
             }
         }
     }
 }
 
-/* The compact shell: one screen at a time, chosen from the bottom. */
-static inline void compact_shell(AppState *st, float width, float safeBottom, bool typing) {
-    rcColumn(.w = "grow", .h = "grow") {
-        if (st->screen == SCREEN_FILES)
-            explorer_view(st);
-        else if (st->screen == SCREEN_SEARCH)
-            search_view(st);
-        else if (st->screen == SCREEN_PROBLEMS || st->screen == SCREEN_OUTPUT)
-            bottom_panel(st);
-        else
-            editor_area(st, width);
+/* The compact shell: one screen at a time, chosen from the bottom. The code screen's tab strip
+   runs under a phone's side bands, so editor_area takes them; the other screens are padded in
+   here. */
+static inline void compact_shell(AppState *st, float width, RC_Insets safe, bool typing) {
+    if (st->screen == SCREEN_CODE) {
+        editor_area(st, width, safe);
+    } else {
+        rcColumn(.pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
+            if (st->screen == SCREEN_FILES)
+                explorer_view(st);
+            else if (st->screen == SCREEN_SEARCH)
+                search_view(st);
+            else
+                bottom_panel(st);
+        }
     }
     if (!typing) {          /* the keyboard is up: every line it leaves goes to the code */
-        status_bar(st);
-        bottom_nav(st, safeBottom);
+        status_bar(st, safe);
+        bottom_nav(st, safe);
     }
 }
 
-/* The title bar's height eases toward open or the rail. It is a frame request away from the
-   next step, and rcWindowSetTitlebarHeight keeps the OS's drag strip equal to what is drawn. */
+/* The title bar's height eases toward open or the rail. It covers the same share of what is
+   left per unit of time, 0.28 of the gap in a 60 Hz frame, so a faster screen folds it no
+   sooner, and it lands once within 1.8 px. rcWindowFrameTime includes the park a key press
+   ends, so a long frame takes a capped step, not a jump. Each step asks for the frame of the
+   next, and rcWindowSetTitlebarHeight keeps the OS's drag strip equal to what is drawn. */
 static inline void ease_bar(AppState *st) {
-    float target = st->zen ? (float)BAR_RAIL_H : (float)BAR_H;
-    float step   = (target - st->barH) * 0.28f;
+    RC_Window  *win    = rcAppMainWindow(st->app);
+    const float target = st->zen ? (float)BAR_RAIL_H : (float)BAR_H;
+    const float gap    = target - st->barH;
+    const float step   = 23.3f * rcWindowFrameTime(win);
+    const float rate   = step > 0.45f ? 0.31f : step / (1.0f + step);
 
     if (st->barH == target)
         return;
-    st->barH = step > -0.5f && step < 0.5f ? target : st->barH + step;
-    rcWindowSetTitlebarHeight(rcAppMainWindow(st->app), (int)st->barH);
-    rcWindowRequestFrame(rcAppMainWindow(st->app));
+    st->barH = gap > -1.8f && gap < 1.8f ? target : st->barH + gap * rate;
+    rcWindowSetTitlebarHeight(win, (int)st->barH);
+    rcWindowRequestFrame(win);
 }
 
 /* ---- The frame. ---- */
@@ -871,23 +897,28 @@ static inline void layout(RC_App *app, void *userData) {
     ease_bar(st);
     st->menuOpen = false;       /* the frame's popups say so again as they are declared */
 
-    rcColumn(.id = "root", .bg = theme()->editor, .pt = safe.top,
+    /* The root spends no top or side band: each bar runs to the window's edge in its own color
+       and pads its content in, and the panes between them keep the side bands clear. An IDE's
+       labels are not text to select: select-none on the root covers every run inside, as CSS's
+       user-select reaches a subtree. */
+    rcColumn(.id = "root", .bg = theme.editor,
              .pb = (float)(keyboard > 0.0f ? keyboard : st->compact ? 0.0f : safe.bottom),
-             .pl = safe.left, .pr = safe.right, .w = "grow", .h = "grow") {
+             .w = "grow", .h = "grow", .className = "select-none") {
         /* The bar is drawn unzoomed, so its room is the width in the bar's own px. */
-        title_bar(st, !st->compact && width * zoom >= COMPACT_W);
+        titlebar(st, !st->compact && width * zoom >= COMPACT_W);
         if (st->zen) {
             /* Zen keeps a reading measure: the row centers a column capped at it. */
-            rcRow(.bg = theme()->editor, .align = "tc", .w = "grow", .h = "grow") {
+            rcRow(.bg = theme.editor, .pl = safe.left, .pr = safe.right, .align = "tc",
+                  .w = "grow", .h = "grow") {
                 rcColumn(.w = "grow", .h = "grow", .wMax = RC_VAL(ZEN_W), .className = "min-w-0") {
-                    editor_area(st, width < ZEN_W ? width : ZEN_W);
+                    editor_area(st, width < ZEN_W ? width : ZEN_W, RC_LIT(RC_Insets){ 0 });
                 }
             }
         } else if (st->compact) {
-            compact_shell(st, width, safe.bottom, keyboard > 0.0f);
+            compact_shell(st, width, safe, keyboard > 0.0f);
         } else {
-            wide_shell(st, width);
-            status_bar(st);
+            wide_shell(st, width, safe);
+            status_bar(st, safe);
         }
     }
     palette_view(st, width - 32.0f < 620.0f ? width - 32.0f : 620.0f);

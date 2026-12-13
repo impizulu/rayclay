@@ -83,14 +83,14 @@ static inline void due_calendar(AppState &st, RC_App *app, const Card &c) {
 
     rcColumn(.gap = 4, .w = "grow") {
         rcRow(.align = "cl", .w = "grow") {
-            if (icon_button("cal-prev", rcIconChevronLeft, "Previous month")
+            if (icon_button("cal_prev", rcIconChevronLeft, "Previous month")
                 && st.calendarMonth > 0)
                 st.calendarMonth--;
             rcBox(.align = "cc", .w = "grow") {
                 strong_text(rcFormat(rcAppArena(app), "%s %d", MONTH_NAME[shown.month],
                                      shown.year).chars);
             }
-            if (icon_button("cal-next", rcIconChevronRight, "Next month")
+            if (icon_button("cal_next", rcIconChevronRight, "Next month")
                 && st.calendarMonth < LAST_MONTH)
                 st.calendarMonth++;
         }
@@ -117,7 +117,7 @@ static inline void due_calendar(AppState &st, RC_App *app, const Card &c) {
 }
 
 static inline void toggle_member(AppState &st, RC_App *app, const Card &c, int i) {
-    const char *id = rcFormat(rcAppArena(app), "card-member%d", i).chars;
+    const char *id = rcFormat(rcAppArena(app), "card_member%d", i).chars;
     rcBox(.id = id, .focusable = true, .tooltip = MEMBERS[i].name) {
         avatar(i, 28.0f, false, !(c.members & (1u << i)));
     }
@@ -129,7 +129,7 @@ static inline void toggle_member(AppState &st, RC_App *app, const Card &c, int i
 }
 
 static inline void toggle_label(AppState &st, RC_App *app, const Board &b, const Card &c, int i) {
-    const char *id = rcFormat(rcAppArena(app), "card-label%d", i).chars;
+    const char *id = rcFormat(rcAppArena(app), "card_label%d", i).chars;
     const bool  on = c.labels & (1u << i);
     /* Off, a default button's look: the lane's gray, the line's under the pointer. On, the
        label's own color, which the typed .bg keeps under the pointer too. */
@@ -152,7 +152,7 @@ static inline void toggle_label(AppState &st, RC_App *app, const Board &b, const
 }
 
 static inline void pick_cover(AppState &st, RC_App *app, const Board &b, const Card &c, int i) {
-    const char *id = rcFormat(rcAppArena(app), "card-cover%d", i + 1).chars;
+    const char *id = rcFormat(rcAppArena(app), "card_cover%d", i + 1).chars;
     rcBox(.id = id, .focusable = true, .bg = i < 0 ? PAL.lane : LABEL_COLOR[i], .align = "cc",
           .borderRadius = "all-sm",
           .border = { .color = c.cover == i ? PAL.ink : PAL.line, .width = 2 },
@@ -180,7 +180,7 @@ static inline void list_picker(AppState &st, RC_App *app, const Card &c) {
         if (l.id == c.list)
             index = i;
     }
-    if (names && rcCombo("card-list", &index, names, n, .className = control_class())) {
+    if (names && rcCombo("card_list", &index, names, n, .className = control_class())) {
         const int to = b.lists[static_cast<size_t>(index)].id;
         move_card(st, app, latest(st, c), to, cards_in(b, to));
     }
@@ -191,12 +191,12 @@ static inline void due_row(AppState &st, RC_App *app, const Card &c) {
     const char *text = c.due ? rcFormat(rcAppArena(app), "%s %d", MONTH_NAME[d.month], d.day).chars
                              : "Set a date";
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
-        if (rcButton("card-due", text, .className = control_class(), .leadingIcon = rcIconClock)) {
+        if (rcButton("card_due", text, .className = control_class(), .leadingIcon = rcIconClock)) {
             st.calendarOpen = !st.calendarOpen;
             st.calendarMonth = (d.year - 2026) * 12 + d.month;
         }
         rcSpacer() {}
-        if (c.due && icon_button("card-due-clear", rcIconX, "Remove the date")) {
+        if (c.due && icon_button("card_due_clear", rcIconX, "Remove the date")) {
             Card next = latest(st, c);
             next.due = 0;
             next.dueDone = false;
@@ -206,7 +206,7 @@ static inline void due_row(AppState &st, RC_App *app, const Card &c) {
     }
     if (c.due) {
         bool done = c.dueDone;
-        if (rcCheckbox("card-due-done", "Mark as done", &done)) {
+        if (rcCheckbox("card_due_done", "Mark as done", &done)) {
             Card next = latest(st, c);
             next.dueDone = done;
             put_card(st, std::move(next));
@@ -225,7 +225,7 @@ static inline void card_rail(AppState &st, RC_App *app, const Card &c) {
 
     section_label("Priority");
     int priority = c.priority;
-    if (rcCombo("card-priority", &priority, PRIORITY_NAME, PRIORITY_COUNT,
+    if (rcCombo("card_priority", &priority, PRIORITY_NAME, PRIORITY_COUNT,
                 .className = control_class())) {
         Card next = latest(st, c);
         next.priority = priority;
@@ -253,8 +253,8 @@ static inline void card_rail(AppState &st, RC_App *app, const Card &c) {
             pick_cover(st, app, b, c, i);
     }
 
-    rule();
-    if (rcButton("card-delete", "Delete card",
+    hairline();
+    if (rcButton("card_delete", "Delete card",
                  .className = by_pointer("h-8 text-danger", "h-11 text-danger"),
                  .leadingIcon = rcIconTrash2)) {
         drop_card(st, c.id);
@@ -282,10 +282,10 @@ static inline void card_checklist(AppState &st, RC_App *app, const Card &c) {
             small_text(rcFormat(mem, "%d of %d", done, total).chars);
     }
     if (total)
-        rcProgress("check-progress", static_cast<float>(done) / static_cast<float>(total));
+        rcProgress("check_progress", static_cast<float>(done) / static_cast<float>(total));
     for (const CheckItem &item : c.checklist) {
         const char *boxId = rcFormat(mem, "check%d", item.key).chars;
-        const char *xId   = rcFormat(mem, "check-x%d", item.key).chars;
+        const char *xId   = rcFormat(mem, "check_x%d", item.key).chars;
         rcRow(.gap = 4, .align = "cl", .w = "grow") {
             bool on = item.done;
             rcBox(.overflow = "hidden", .w = "grow") {
@@ -311,18 +311,18 @@ static inline void card_checklist(AppState &st, RC_App *app, const Card &c) {
         }
     }
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
-        rcTextInput("check-add", st.checkItem, sizeof st.checkItem,
+        rcTextInput("check_add", st.checkItem, sizeof st.checkItem,
                     .className = control_class(), .placeholder = "Add an item",
                     .clearButton = true);
-        const bool enter = rcKeyPressedOn("check-add", RC_KEY_ENTER);
-        if ((rcButton("check-add-button", "Add", .disabled = !st.checkItem[0],
+        const bool enter = rcKeyPressedOn("check_add", RC_KEY_ENTER);
+        if ((rcButton("check_add_button", "Add", .disabled = !st.checkItem[0],
                       .className = control_class()) || enter)
             && st.checkItem[0]) {
             Card next = latest(st, c);
             next.checklist.push_back({ st.checkItem, false });
             put_card(st, std::move(next));
             st.checkItem[0] = '\0';
-            rcSetFocus("check-add");
+            rcSetFocus("check_add");
         }
     }
 }
@@ -339,7 +339,7 @@ static inline void card_activity(AppState &st, RC_App *app, const Card &c) {
             rcTextArea("comment", st.comment, sizeof st.comment, .placeholder = "Write a comment",
                        .rows = 2);
             if (st.comment[0]
-                && rcButton("comment-save", "Save", .className = control_class(),
+                && rcButton("comment_save", "Save", .className = control_class(),
                             .variant = RC_BTN_PRIMARY)) {
                 Card next = latest(st, c);
                 next.comments.push_back({ ME, st.comment, st.today });
@@ -359,7 +359,9 @@ static inline void card_activity(AppState &st, RC_App *app, const Card &c) {
                     strong_text(MEMBERS[note.author].name);
                     small_text(rcFormat(mem, "%s %d", MONTH_NAME[d.month], d.day).chars);
                 }
-                rcBox(.bg = PAL.lane, .px = 12, .py = 8, .borderRadius = "all-lg", .w = "grow") {
+                /* A comment is text a person copies: select-text gives it back. */
+                rcBox(.bg = PAL.lane, .px = 12, .py = 8, .borderRadius = "all-lg", .w = "grow",
+                      .className = "select-text") {
                     rcTextC(note.text.c_str(), .color = PAL.ink, .size = 14, .wordBreak = "a");
                 }
             }
@@ -375,15 +377,15 @@ static inline void card_activity(AppState &st, RC_App *app, const Card &c) {
 static inline void card_title(AppState &st, RC_App *app, const Card &c, bool wide) {
     RC_Arena *mem = rcAppArena(app);
     if (wide) {
-        rcTextInput("card-title", st.title, sizeof st.title,
+        rcTextInput("card_title", st.title, sizeof st.title,
                     .className = rcFormat(mem, "%s font-[%d]", by_pointer("h-10", "h-11"),
                                           rcFontSemibold(20)).chars,
                     .clearButton = true);
     } else {
-        rcTextArea("card-title", st.title, sizeof st.title,
+        rcTextArea("card_title", st.title, sizeof st.title,
                    .className = rcFormat(mem, "font-[%d]", rcFontSemibold(20)).chars, .rows = 2);
     }
-    const bool titleNow = rcIsFocused("card-title");
+    const bool titleNow = rcIsFocused("card_title");
     char *lineBreak = st.title;
     while (*lineBreak && *lineBreak != '\n')
         lineBreak++;
@@ -393,7 +395,7 @@ static inline void card_title(AppState &st, RC_App *app, const Card &c, bool wid
             p[0] = p[1];
         rcSetFocus(nullptr);
     }
-    if ((st.titleFocused && !titleNow) || rcKeyPressedOn("card-title", RC_KEY_ENTER) || broke)
+    if ((st.titleFocused && !titleNow) || rcKeyPressedOn("card_title", RC_KEY_ENTER) || broke)
         commit_title(st, c);
     st.titleFocused = titleNow;
 }
@@ -404,9 +406,9 @@ static inline void card_main(AppState &st, RC_App *app, const Card &c, bool wide
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
         section_title(rcIconFileText, "Description");
     }
-    rcTextArea("card-description", st.description, sizeof st.description,
+    rcTextArea("card_description", st.description, sizeof st.description,
                .placeholder = "Add a more detailed description", .rows = 5);
-    const bool descriptionNow = rcIsFocused("card-description");
+    const bool descriptionNow = rcIsFocused("card_description");
     if (st.descriptionFocused && !descriptionNow)
         commit_description(st, c);
     st.descriptionFocused = descriptionNow;
@@ -449,9 +451,9 @@ static inline void card_dialog(AppState &st, RC_App *app, const RC_Viewport &vie
                 rcBox(.overflow = "hidden", .w = "grow") {
                     rcText(rcFormat(rcAppArena(app), "%s in %s", card_code(rcAppArena(app), b, *c),
                                     list ? list->title.c_str() : ""),
-                           .color = PAL.muted, .size = 12, .wrap = "e", .select = RC_SELECT_NONE);
+                           .color = PAL.muted, .size = 12, .wrap = "e");
                 }
-                if (icon_button("card-close", rcIconX, "Close (Esc)"))
+                if (icon_button("card_close", rcIconX, "Close (Esc)"))
                     st.cardOpen = false;
             }
             if (wide) {
@@ -498,7 +500,7 @@ static inline const char *status_text(RC_App *app, const LogRow &e) {
 
 /* One cell of the log: a line that ends in an ellipsis at its column's edge. */
 static inline void log_cell(const char *text, RC_Color ink) {
-    rcTextC(text, .color = ink, .size = 12, .wrap = "e", .select = RC_SELECT_NONE);
+    rcTextC(text, .color = ink, .size = 12, .wrap = "e");
 }
 
 /* One request. The row is the target and carries the fill, so it answers as one. Every row
@@ -574,7 +576,8 @@ static inline void request_table(AppState &st, RC_App *app, float width) {
 
 /* What went over the wire for the picked row. Its box keeps one height, picked or not, so a
    click on a row does not move the rows. A body breaks at its spaces (spaced_json, sync.h),
-   and only a word too long for a line of its own splits. */
+   and only a word too long for a line of its own splits. A body is text a person copies and
+   shares its box with the labels over it, so the run says RC_SELECT_TEXT. */
 static inline void request_detail(const Sync &s) {
     const LogRow *pick = s.picked && s.streamRow.seq == s.picked ? &s.streamRow : nullptr;
     for (const LogRow &e : s.log)
@@ -584,9 +587,10 @@ static inline void request_detail(const Sync &s) {
         if (text.empty())
             return;
         section_label(label);
-        rcTextC(text.c_str(), .color = PAL.ink, .size = 12, .wordBreak = "a");
+        rcTextC(text.c_str(), .color = PAL.ink, .size = 12, .select = RC_SELECT_TEXT,
+                .wordBreak = "a");
     };
-    rcColumn(.id = "request-detail", .bg = PAL.lane, .gap = 4, .p = 12, .scroll = "v",
+    rcColumn(.id = "request_detail", .bg = PAL.lane, .gap = 4, .p = 12, .scroll = "v",
              .borderRadius = "all-md", .w = "grow", .h = "128px") {
         if (pick) {
             block("Sent", pick->sent);
@@ -596,20 +600,20 @@ static inline void request_detail(const Sync &s) {
             small_text("Pick a request to see what it sent.");
         }
     }
-    rcScrollbar("request-detail");
+    rcScrollbar("request_detail");
 }
 
 static inline void sync_form(Sync &s, RC_App *app) {
     section_label("Server URL");
     rcRow(.gap = 8, .align = "cl", .w = "grow") {
         /* Connected, the field is off and its address stays: a disabled field draws no x. */
-        rcTextInput("sync-url", s.url, sizeof s.url, .disabled = s.on,
+        rcTextInput("sync_url", s.url, sizeof s.url, .disabled = s.on,
                     .className = control_class(), .placeholder = "http://127.0.0.1:8787",
                     .inputKind = RC_INPUT_URL, .clearButton = true);
         if (s.on) {
-            if (rcButton("sync-disconnect", "Disconnect", .className = control_class()))
+            if (rcButton("sync_disconnect", "Disconnect", .className = control_class()))
                 sync_disconnect(app, s);
-        } else if (rcButton("sync-connect", "Connect", .disabled = !s.url[0],
+        } else if (rcButton("sync_connect", "Connect", .disabled = !s.url[0],
                             .className = control_class(), .variant = RC_BTN_PRIMARY)) {
             sync_connect(app, s);
         }
@@ -618,20 +622,21 @@ static inline void sync_form(Sync &s, RC_App *app) {
         rcRow(.bg = rcHex(0xFFECEB), .gap = 8, .p = 8, .align = "cl", .borderRadius = "all-md",
               .w = "grow") {
             rcIconTriangleAlert(16.0f, PAL.danger);
-            rcBox(.w = "grow") {
+            /* An error is text a person copies: select-text gives it back. */
+            rcBox(.w = "grow", .className = "select-text") {
                 rcTextC(s.error.c_str(), .color = PAL.danger, .size = 12);
             }
         }
     }
     rcTextL("Point this at serve.py, the small server beside this example.", .color = PAL.muted,
-            .size = 12);
+            .size = 12, .select = RC_SELECT_TEXT);
     rcRow(.gap = 8, .align = "cl", .w = "grow", .className = "flex-wrap") {
         small_text("Next request");
         rcBox(.w = "132px") {
-            rcCombo("sync-knob", &s.knob, KNOB_NAME, 3, .className = control_class());
+            rcCombo("sync_knob", &s.knob, KNOB_NAME, 3, .className = control_class());
         }
         rcSpacer() {}
-        if (rcButton("sync-drop", "Drop stream", .disabled = !s.stream,
+        if (rcButton("sync_drop", "Drop stream", .disabled = !s.stream,
                      .className = control_class()))
             drop_stream(app, s);
     }
@@ -649,17 +654,19 @@ static inline void sync_dialog(AppState &st, RC_App *app, const RC_Viewport &vie
                 rcIconRotateCw(20.0f, PAL.ink);
                 strong_text("Sync with a server", 20.0f);
                 rcSpacer() {}
-                if (icon_button("sync-close", rcIconX, "Close (Esc)"))
+                if (icon_button("sync_close", rcIconX, "Close (Esc)"))
                     st.syncOpen = false;
             }
             const char *boardName = st.boards.front().name.c_str();
+            /* The dialog's prose, here and under the URL field, is text a person copies and
+               has no box of its own, so each run says RC_SELECT_TEXT. */
             rcText(rcFormat(rcAppArena(app),
                             "Off until you connect: the app opens no socket before then. "
                             "Connecting replaces %s here with the server's copy. From then on it "
                             "goes through REST calls and one event stream, so two windows show "
                             "each other's moves.",
                             boardName),
-                   .color = PAL.ink2, .size = 14, .wordBreak = "a");
+                   .color = PAL.ink2, .size = 14, .select = RC_SELECT_TEXT, .wordBreak = "a");
             sync_form(st.sync, app);
             request_table(st, app, width);
             request_detail(st.sync);
@@ -692,7 +699,7 @@ static inline void help_dialog(AppState &st, const RC_Viewport &view) {
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
                 strong_text("Keyboard shortcuts", 20.0f);
                 rcSpacer() {}
-                if (icon_button("help-close", rcIconX, "Close (Esc)"))
+                if (icon_button("help_close", rcIconX, "Close (Esc)"))
                     st.helpOpen = false;
             }
             for (const auto &key : KEYS) {
@@ -702,7 +709,8 @@ static inline void help_dialog(AppState &st, const RC_Viewport &view) {
                             strong_text(key[0], 12.0f);
                         }
                     }
-                    rcBox(.w = "grow") {
+                    /* What a key does is text a person copies: select-text gives it back. */
+                    rcBox(.w = "grow", .className = "select-text") {
                         rcTextC(key[1], .color = PAL.ink2, .size = 14);
                     }
                 }

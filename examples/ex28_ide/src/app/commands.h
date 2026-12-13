@@ -79,7 +79,7 @@ static const CommandInfo COMMANDS[CMD_COUNT] = {
     [CMD_TOGGLE_PANEL]   = { "View: Toggle Panel", RC_KEY_J, M_PRIMARY },
     [CMD_MINIMAP]        = { "View: Toggle Minimap", RC_KEY_NONE, 0 },
     [CMD_ZEN]            = { "View: Toggle Zen Mode", RC_KEY_Z, M_PRIMARY | M_CHORD },
-    [CMD_THEME]          = { "View: Toggle Light Theme", RC_KEY_NONE, 0 },
+    [CMD_THEME]          = { "View: Switch Between Light and Dark Theme", RC_KEY_NONE, 0 },
     [CMD_PREVIEW]        = { "View: Toggle SVG Preview", RC_KEY_NONE, 0 },
     [CMD_SETTINGS]       = { "File: Settings", RC_KEY_COMMA, M_PRIMARY },
     [CMD_QUICK_OPEN]     = { "Go: Go to File...", RC_KEY_P, M_PRIMARY },
@@ -446,7 +446,7 @@ static inline void run_command(AppState *st, int cmd) {
     case CMD_THEME:
         st->dark = !st->dark;
         apply_theme(st->dark);
-        rcWindowSetClearColor(rcAppMainWindow(st->app), theme()->editor);
+        rcWindowSetClearColor(rcAppMainWindow(st->app), theme.editor);
         break;
     case CMD_PREVIEW:     st->previewOn = !st->previewOn; break;
     case CMD_SETTINGS:    st->settingsOpen = true; break;

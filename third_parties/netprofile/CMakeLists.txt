@@ -105,7 +105,32 @@ if(CMAKE_SCRIPT_MODE_FILE AND DEFINED RC_NP_PATCH_CURL)
            backend->last_io_result;
   }
   else if(ret) {]==])
-    message(STATUS "rayclay_netprofile: curl carries RayClay patches 1, 2 and 3")
+    rc_np_patch(4 lib/ws.c [==[    case 4:
+      dec->payload_len = (dec->head[2] << 8) | dec->head[3];
+      break;
+]==] [==[    case 4:
+      dec->payload_len = (dec->head[2] << 8) | dec->head[3];
+      if(dec->payload_len < 126) {
+        /* RayClay patch 4: "the minimal number of bytes MUST be used to
+           encode the length" (RFC 6455 5.2) */
+        failf(data, "[WS] frame length not in its shortest form");
+        return CURLE_RECV_ERROR;
+      }
+      break;
+]==])
+    rc_np_patch(4 lib/ws.c [==[        (curl_off_t)dec->head[8] <<  8 |
+        dec->head[9];
+      break;
+]==] [==[        (curl_off_t)dec->head[8] <<  8 |
+        dec->head[9];
+      if(dec->payload_len < 65536) {
+        /* RayClay patch 4 */
+        failf(data, "[WS] frame length not in its shortest form");
+        return CURLE_RECV_ERROR;
+      }
+      break;
+]==])
+    message(STATUS "rayclay_netprofile: curl carries RayClay patches 1, 2, 3 and 4")
     return()
 endif()
 
@@ -151,7 +176,8 @@ if(CMAKE_SCRIPT_MODE_FILE)
         string(REGEX MATCH "^[^ ]+" _rc_np_name "${_rc_np_line}")
         list(APPEND _rc_np_names "${_rc_np_name}")
     endforeach()
-    file(STRINGS ${RC_NP_CHECK_NPH} _rc_np_def REGEX "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+")
+    file(STRINGS ${RC_NP_CHECK_NPH} _rc_np_def REGEX "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+"
+         LIMIT_COUNT 1)
     string(REGEX REPLACE "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+([A-Za-z0-9_]+).*" "\\1" _rc_np_anchor
            "${_rc_np_def}")
     list(LENGTH _rc_np_names _rc_np_count)
@@ -179,8 +205,29 @@ if(POLICY CMP0135)
     cmake_policy(SET CMP0135 NEW)
 endif()
 
-file(STRINGS ${CMAKE_CURRENT_SOURCE_DIR}/rc_net_profile.h _rc_np_def
-     REGEX "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+")
+if(DEFINED RC_NETPROFILE_HEADER_DIR)
+    if(DEFINED CACHE{RC_NETPROFILE_HEADER_DIR})
+        set_property(CACHE RC_NETPROFILE_HEADER_DIR PROPERTY TYPE UNINITIALIZED)
+        set(RC_NETPROFILE_HEADER_DIR "" CACHE PATH "The directory of rayclay.h")
+    endif()
+    get_filename_component(RC_NETPROFILE_HEADER_DIR "${RC_NETPROFILE_HEADER_DIR}" ABSOLUTE)
+    set(NP_ANCHOR_FILE "${RC_NETPROFILE_HEADER_DIR}/rayclay.h")
+else()
+    file(GLOB NP_BRIDGE LIST_DIRECTORIES false "${CMAKE_CURRENT_SOURCE_DIR}/*.c")
+    file(GLOB NP_ANCHOR_FILE LIST_DIRECTORIES false "${CMAKE_CURRENT_SOURCE_DIR}/*.h")
+    list(LENGTH NP_BRIDGE _rc_np_n)
+    list(LENGTH NP_ANCHOR_FILE _rc_np_h)
+    if(NOT _rc_np_n EQUAL 1 OR NOT _rc_np_h EQUAL 1)
+        message(FATAL_ERROR "rayclay_netprofile: the bridge is compiled from rayclay.h: set "
+                            "RC_NETPROFILE_HEADER_DIR to the directory of rayclay.h")
+    endif()
+endif()
+if(NOT EXISTS "${NP_ANCHOR_FILE}")
+    message(FATAL_ERROR "rayclay_netprofile: the bridge is compiled from rayclay.h, which is not at "
+                        "RC_NETPROFILE_HEADER_DIR=${RC_NETPROFILE_HEADER_DIR}")
+endif()
+file(STRINGS "${NP_ANCHOR_FILE}" _rc_np_def REGEX "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+"
+     LIMIT_COUNT 1)
 string(REGEX REPLACE "^#define[ \t]+RCI_NET_PROFILE_ANCHOR[ \t]+([A-Za-z0-9_]+).*" "\\1" RC_NP_ANCHOR
        "${_rc_np_def}")
 
@@ -198,21 +245,24 @@ endforeach()
 
 set(NP ${CMAKE_CURRENT_BINARY_DIR})
 set(NPP ${NP}/prefix)
-set(NP_PSA_CFG ${CMAKE_CURRENT_SOURCE_DIR}/rc_net_profile_psa.h)
+set(NP_PSA_CFG ${NP}/rc_net_profile_psa.h)
 set(_rc_np_brace "{[^}]*(,|\\.\\.)[^}]*}")
 set(_rc_np_src "[#$|]")
 if(CMAKE_GENERATOR STREQUAL "Unix Makefiles")
     set(_rc_np_src "[#$|:]")
 endif()
 set(_rc_np_path "")
-string(REGEX MATCH "[]['()&|<>`$*?:]|${_rc_np_brace}" _rc_np_c "${NP}")
+string(REGEX MATCH "[]['()&|<>`$*?:#]|${_rc_np_brace}" _rc_np_c "${NP}")
 if(NOT _rc_np_c STREQUAL "")
     set(_rc_np_path "the build directory '${NP}' holds '${_rc_np_c}'")
 else()
-    string(REGEX MATCH "${_rc_np_src}|${_rc_np_brace}" _rc_np_c "${CMAKE_CURRENT_SOURCE_DIR}")
-    if(NOT _rc_np_c STREQUAL "")
-        set(_rc_np_path "the source directory '${CMAKE_CURRENT_SOURCE_DIR}' holds '${_rc_np_c}'")
-    endif()
+    foreach(_rc_np_dir IN ITEMS "${CMAKE_CURRENT_SOURCE_DIR}" "${RC_NETPROFILE_HEADER_DIR}")
+        string(REGEX MATCH "${_rc_np_src}|${_rc_np_brace}" _rc_np_c "${_rc_np_dir}")
+        if(NOT _rc_np_c STREQUAL "")
+            set(_rc_np_path "the source directory '${_rc_np_dir}' holds '${_rc_np_c}'")
+            break()
+        endif()
+    endforeach()
 endif()
 if(NOT _rc_np_path STREQUAL "")
     string(CONCAT _rc_np_text "${_rc_np_path}, which the build of curl, Mbed TLS and zlib cannot take: build "
@@ -228,6 +278,11 @@ if(NOT _rc_np_path STREQUAL "")
                    "reference to '${RC_NP_ANCHOR}'). RC_NO_NET=ON compiles networking out.")
     return()
 endif()
+file(CONFIGURE OUTPUT ${NP_PSA_CFG} @ONLY CONTENT [=[
+#define MBEDTLS_PLATFORM_MEMORY
+#define MBEDTLS_THREADING_C
+#define MBEDTLS_THREADING_PTHREAD
+]=])
 set(NP_MBEDTLS mbedtls-4.1.1)
 set(NP_MBEDTLS_SHA256 3359a349e23db3d5536fcee032ae7b2ecbfc08972fab643089b5cbf2a375c98c)
 set(NP_CFLAGS -fPIC -fvisibility=hidden -ffunction-sections -fdata-sections -fno-common "-ffile-prefix-map=${NP}=.")
@@ -276,7 +331,7 @@ string(CONCAT NP_QUALIFIED_ANDROID "RayClay qualified the Android profile with t
        "the probe and that check alone")
 set(NP_ADMIT ${NP}/admit)
 set(NP_MBEDTLS_TARBALL ${RC_NETPROFILE_TARBALLS}/${NP_MBEDTLS}.tar.bz2)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NP_PSA_CFG} ${NP_MBEDTLS_TARBALL})
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${NP_MBEDTLS_TARBALL})
 if(NOT EXISTS ${NP_MBEDTLS_TARBALL})
     message(FATAL_ERROR "rayclay_netprofile: ${NP_MBEDTLS_TARBALL} is missing")
 endif()
@@ -630,10 +685,15 @@ ExternalProject_Add_StepDependencies(rayclay_np_mbedtls configure ${NP_PSA_CFG})
 ExternalProject_Add_StepDependencies(rayclay_np_curl configure ${NP_PSA_CFG})
 ExternalProject_Add_StepDependencies(rayclay_np_curl patch ${CMAKE_CURRENT_LIST_FILE})
 
-add_library(rayclay_np_bridge OBJECT rc_net_profile.c)
+if(DEFINED RC_NETPROFILE_HEADER_DIR)
+    set(NP_BRIDGE ${NP}/rayclay_netprofile_impl.c)
+    file(CONFIGURE OUTPUT ${NP_BRIDGE} @ONLY CONTENT "#define RCI_IMPL_PART_NETPROFILE 1\n#include \"rayclay.h\"\n")
+    set_source_files_properties(${NP_BRIDGE} PROPERTIES INCLUDE_DIRECTORIES "${RC_NETPROFILE_HEADER_DIR}")
+endif()
+get_filename_component(_rc_np_map "${NP_ANCHOR_FILE}" DIRECTORY)
+add_library(rayclay_np_bridge OBJECT ${NP_BRIDGE})
 target_include_directories(rayclay_np_bridge SYSTEM PRIVATE ${NPP}/include)
-target_compile_options(rayclay_np_bridge PRIVATE ${NP_CFLAGS} -fno-lto
-                       -ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=.)
+target_compile_options(rayclay_np_bridge PRIVATE ${NP_CFLAGS} -fno-lto -ffile-prefix-map=${_rc_np_map}=.)
 target_compile_definitions(rayclay_np_bridge PRIVATE "TF_PSA_CRYPTO_USER_CONFIG_FILE=\"${NP_PSA_CFG}\"")
 set_target_properties(rayclay_np_bridge PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON
                       INTERPROCEDURAL_OPTIMIZATION OFF)
@@ -651,9 +711,9 @@ add_custom_command(OUTPUT ${NP}/librayclay_netprofile.a
     COMMAND ${CMAKE_AR} rcsD librayclay_netprofile.a netprofile-local.o
     COMMAND ${CMAKE_COMMAND} -DRC_NP_CHECK_NM=${CMAKE_NM} -DRC_NP_CHECK_ARCHIVE=${NP}/librayclay_netprofile.a
             -DRC_NP_CHECK_MERGED=${NP}/netprofile-merged.o -DRC_NP_CHECK_ELF=${_rc_np_elf}
-            -DRC_NP_CHECK_NPH=${CMAKE_CURRENT_SOURCE_DIR}/rc_net_profile.h -P ${CMAKE_CURRENT_LIST_FILE}
-    DEPENDS rayclay_np_bridge $<TARGET_OBJECTS:rayclay_np_bridge> ${NP_LIBS}
-            ${CMAKE_CURRENT_SOURCE_DIR}/rc_net_profile.h ${CMAKE_CURRENT_LIST_FILE}
+            -DRC_NP_CHECK_NPH=${NP_ANCHOR_FILE} -P ${CMAKE_CURRENT_LIST_FILE}
+    DEPENDS rayclay_np_bridge $<TARGET_OBJECTS:rayclay_np_bridge> ${NP_LIBS} ${NP_ANCHOR_FILE}
+            ${CMAKE_CURRENT_LIST_FILE}
     WORKING_DIRECTORY ${NP}
     COMMENT "rayclay_netprofile: link, localize and check the network profile"
     VERBATIM)

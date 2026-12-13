@@ -21,7 +21,7 @@
 #include "app/panels.h"
 
 /* The Services page's variables. A tier has no name, so it is spelled here; the Region
-   and Group lists are fleet.h's names with "All" in front, built in app_init. */
+   and Group lists are fleet.h's names with "All" in front, built in app_start. */
 static const char *const TIER_LABEL[FLEET_TIERS + 1] = { "All", "T1", "T2", "T3" };
 
 /* The health pills, Grafana's radio button group: one state at a time, worst first as
@@ -34,7 +34,7 @@ static inline const char *health_word(SvcHealth h) {
     return HEALTH_PILL[SVC_HEALTH_COUNT - (int)h].label;
 }
 
-/* Does a service pass the filters? The health pill is asked separately (@p withHealth
+/* Does a service pass the filters? The health pill is asked separately (`withHealth`
    false), because the pills count under the other three. */
 static inline bool service_shown(const AppState *st, const Service *sv, bool withHealth) {
     if (st->svcRegion > 0 && sv->region != st->svcRegion - 1) return false;
@@ -69,7 +69,7 @@ static inline void alert_panel(RC_App *app, AppState *st, RC_Arena *mem) {
         clear_service_filters(st);
         st->svcHealth = SVC_HEALTH_COUNT - SVC_DOWN;
         st->rowFolded[ROW_FLEET] = false;
-        st->jumpToCards = true;   /* layout() scrolls once the cards are laid out */
+        st->jumpToCards = true;   /* layout() asks for the scroll */
         rcWindowRequestFrame(rcAppMainWindow(app));
     }
     /* A Tab stop that lights under the pointer only while it fires, as it is a control

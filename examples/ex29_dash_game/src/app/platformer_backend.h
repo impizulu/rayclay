@@ -26,8 +26,8 @@
 #define PLDEF static
 #endif
 
-/* The world's own units. One Stage px per world px at scale 1. */
-#define PL_DESIGN_H       676      /* the Stage height at scale 1                     */
+/* The world's own units. One stage px per world px at scale 1. */
+#define PL_DESIGN_H       676      /* the stage height at scale 1                     */
 #define PL_GROUND_H       128      /* the band under the ground line, at scale 1      */
 #define PL_HERO_X         220      /* how far the hero runs ahead of scrollX          */
 #define PL_CELL            48
@@ -452,10 +452,10 @@ static unsigned pl_advance(const PlWorld *w, PlBody *b, bool hold, bool press) {
 
         for (int32_t col = col0; col <= col1 && !(ev & PL_EV_DEAD); col++) {
             const int32_t left = col * PL_CELL;
-            const bool over_wall = hx + PL_HERO_HALF > left && hx - PL_HERO_HALF < left + PL_CELL;
-            const bool over_feet = hx + PL_HERO_FEET > left && hx - PL_HERO_FEET < left + PL_CELL;
-            const bool over_spike = hx + PL_HERO_HALF > left + PL_SPIKE_INSET
-                                 && hx - PL_HERO_HALF < left + PL_CELL - PL_SPIKE_INSET;
+            const bool overWall = hx + PL_HERO_HALF > left && hx - PL_HERO_HALF < left + PL_CELL;
+            const bool overFeet = hx + PL_HERO_FEET > left && hx - PL_HERO_FEET < left + PL_CELL;
+            const bool overSpike = hx + PL_HERO_HALF > left + PL_SPIKE_INSET
+                                && hx - PL_HERO_HALF < left + PL_CELL - PL_SPIKE_INSET;
 
             for (int32_t row = 0; row < PL_ROWS; row++) {
                 const int32_t floor256 = row * PL_CELL * PL_SUB;
@@ -464,7 +464,7 @@ static unsigned pl_advance(const PlWorld *w, PlBody *b, bool hold, bool press) {
 
                 switch (pl_cell_at(w, col, row)) {
                 case PL_CELL_BLOCK:
-                    if (!over_feet || b->y256 >= top256 || head256 <= floor256)
+                    if (!overFeet || b->y256 >= top256 || head256 <= floor256)
                         break;
                     if (b->vy256 <= 0 && top256 - b->y256 <= PL_SNAP * PL_SUB - b->vy256) {
                         ev |= b->grounded ? 0u : (unsigned)PL_EV_LAND;
@@ -473,21 +473,21 @@ static unsigned pl_advance(const PlWorld *w, PlBody *b, bool hold, bool press) {
                         b->grounded = true;
                     } else if (b->vy256 > 0 && top256 - b->y256 <= PL_SNAP * PL_SUB) {
                         break;      /* rising past the lip: let it through */
-                    } else if (over_wall) {
+                    } else if (overWall) {
                         ev |= PL_EV_DEAD;
                     }
                     break;
                 case PL_CELL_SPIKE:
-                    if (over_spike && b->y256 < floor256 + PL_SPIKE_TALL * PL_SUB
+                    if (overSpike && b->y256 < floor256 + PL_SPIKE_TALL * PL_SUB
                         && head256 > floor256)
                         ev |= PL_EV_DEAD;
                     break;
                 case PL_CELL_SPIKE_DOWN:
-                    if (over_spike && b->y256 < top256 && head256 > top256 - PL_SPIKE_TALL * PL_SUB)
+                    if (overSpike && b->y256 < top256 && head256 > top256 - PL_SPIKE_TALL * PL_SUB)
                         ev |= PL_EV_DEAD;
                     break;
                 case PL_CELL_PAD:
-                    if (over_feet && b->vy256 <= 0 && b->y256 < floor256 + PL_PAD_TALL * PL_SUB
+                    if (overFeet && b->vy256 <= 0 && b->y256 < floor256 + PL_PAD_TALL * PL_SUB
                         && head256 > floor256) {
                         b->vy256    = PL_PAD_V;
                         b->grounded = false;

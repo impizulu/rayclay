@@ -62,9 +62,9 @@ typedef struct Filters {
     char     query[QUERY_CAP];  /* the query field's own buffer                   */
 } Filters;
 
-/** Everything derived from (orders, filters, group-by), rebuilt as one unit: if the
-    charts and the row list could be refreshed separately, one day the chart would
-    describe a selection the table is not showing. */
+/* Everything derived from (orders, filters, group-by), rebuilt as one unit: if the
+   charts and the row list could be refreshed separately, one day the chart would
+   describe a selection the table is not showing. */
 typedef struct View {
     int32_t  sel[ORDER_COUNT];      /* row indices that pass, in sort order        */
     int32_t  spare[ORDER_COUNT];    /* the merge sort's other half                 */
@@ -110,7 +110,7 @@ typedef struct View {
     RC_Arena labels;                /* the bars' names, replaced each rebuild      */
 } View;
 
-/** One metric out of a Tally. */
+/* One metric out of a Tally. */
 static inline float metric_value(const Tally *t, Metric m) {
     switch (m) {
     case M_REVENUE: return (float)t->cents / 100.0f;
@@ -128,7 +128,7 @@ static inline void tally_add(Tally *t, const Order *o) {
     t->refunds += o->dim[DIM_STATUS] == STATUS_REFUNDED;
 }
 
-/** The value a row sorts on. Name tables are alphabetical, so an index sorts by name. */
+/* The value a row sorts on. Name tables are alphabetical, so an index sorts by name. */
 static inline int32_t sort_value(const Order *o, int32_t row, Col col) {
     switch (col) {
     case C_ORDER:    return row;
@@ -146,9 +146,9 @@ static inline int32_t sort_value(const Order *o, int32_t row, Col col) {
     }
 }
 
-/** Order the selection, bottom-up merge sort. YOUR app should just call qsort; these
-    examples use no libc, so one had to be written, and a merge is stable: equal rows
-    keep the order they had, which is what a second click on another header expects. */
+/* Order the selection, bottom-up merge sort. YOUR app should just call qsort; these
+   examples use no libc, so one had to be written, and a merge is stable: equal rows
+   keep the order they had, which is what a second click on another header expects. */
 static inline void view_sort(View *v, const OrderBook *b, Col col, bool desc) {
     int32_t *from = v->sel, *to = v->spare, *swap;
     int      width, i;
@@ -185,7 +185,7 @@ static inline char fold_char(char ch) {
     return ch >= 'A' && ch <= 'Z' ? (char)(ch - 'A' + 'a') : ch;
 }
 
-/** Does @p text contain @p needle, ignoring case? Needle already folded. */
+/* Does `text` contain `needle`, ignoring case? Needle already folded. */
 static inline bool text_has(const char *text, const char *needle) {
     const char *t, *h, *n;
 
@@ -197,7 +197,7 @@ static inline bool text_has(const char *text, const char *needle) {
     return false;
 }
 
-/** Does @p text start with @p needle, ignoring case? Needle already folded. */
+/* Does `text` start with `needle`, ignoring case? Needle already folded. */
 static inline bool text_starts(const char *text, const char *needle) {
     for (; *needle; text++, needle++) {
         if (fold_char(*text) != *needle)
@@ -206,9 +206,9 @@ static inline bool text_starts(const char *text, const char *needle) {
     return true;
 }
 
-/** The dimension a query is on its way to naming, or -1 for free text: region:west, and
-    every step of typing it from the first letter. That text is a filter, not a search, so
-    the scan leaves it out and the result stays put until Enter makes the chip. */
+/* The dimension a query is on its way to naming, or -1 for free text: region:west, and
+   every step of typing it from the first letter. That text is a filter, not a search, so
+   the scan leaves it out and the result stays put until Enter makes the chip. */
 static inline int query_dim(const char *query) {
     char key[QUERY_CAP];
     int  n = 0, d;
@@ -225,9 +225,9 @@ static inline int query_dim(const char *query) {
     return -1;
 }
 
-/** The query's free text against one row: the customer's whole name, the product,
-    the order number. The name is spelled into a buffer so "maya pa" matches across
-    the space; nothing here reaches RayClay, so a stack buffer is fine. */
+/* The query's free text against one row: the customer's whole name, the product,
+   the order number. The name is spelled into a buffer so "maya pa" matches across
+   the space; nothing here reaches RayClay, so a stack buffer is fine. */
 static inline bool row_matches(const Order *o, int32_t row, const char *needle) {
     char        name[32], digits[8];
     const char *part;
@@ -250,8 +250,8 @@ static inline bool row_matches(const Order *o, int32_t row, const char *needle) 
     return text_has(digits, needle);
 }
 
-/** The bar a day falls in. Only the three intervals' arithmetic, kept in one place
-    so the scan and the labels cannot disagree. */
+/* The bar a day falls in. Only the three intervals' arithmetic, kept in one place
+   so the scan and the labels cannot disagree. */
 static inline int bucket_of(const OrderBook *b, const View *v, const Filters *f, int day) {
     switch (v->interval) {
     case BY_DAY:   return day - f->dayFrom;
@@ -260,9 +260,9 @@ static inline int bucket_of(const OrderBook *b, const View *v, const Filters *f,
     }
 }
 
-/** Choose the interval from the range, as Datadog's rollup does: a click that narrows
-    the dates to one bar therefore redraws that bar as its own days, which is drill-down
-    with no drill-down code. Then name the bars. */
+/* Choose the interval from the range, as Datadog's rollup does: a click that narrows
+   the dates to one bar therefore redraws that bar as its own days, which is drill-down
+   with no drill-down code. Then name the bars. */
 static inline void plan_buckets(View *v, const OrderBook *b, const Filters *f) {
     int span = f->dayTo - f->dayFrom + 1, day;
 
@@ -300,8 +300,8 @@ static inline void plan_buckets(View *v, const OrderBook *b, const Filters *f) {
     }
 }
 
-/** Everything a metric change has to redo, and nothing more: floats out of tallies,
-    and the top list's ranking. */
+/* Everything a metric change has to redo, and nothing more: floats out of tallies,
+   and the top list's ranking. */
 static inline void view_derive(View *v, Metric metric, int groupDim) {
     int size = dim_size(groupDim), i, j, m;
 
@@ -334,12 +334,12 @@ static inline void view_derive(View *v, Metric metric, int groupDim) {
     }
 }
 
-/** The one scan, in one place. Call it when a control moves, not every frame.
+/* The one scan, in one place. Call it when a control moves, not every frame.
 
-    One pass answers every panel because each row first counts HOW MANY filters it
-    misses. Zero: it is in the selection and every panel counts it. Exactly one: it
-    is out, but the facet that excluded it still counts it, so a facet shows what
-    checking that value would add. Two or more: nobody counts it. */
+   One pass answers every panel because each row first counts HOW MANY filters it
+   misses. Zero: it is in the selection and every panel counts it. Exactly one: it
+   is out, but the facet that excluded it still counts it, so a facet shows what
+   checking that value would add. Two or more: nobody counts it. */
 static inline void view_rebuild(View *v, const OrderBook *b, const Filters *f,
                                 int groupDim, Metric metric, Col col, bool desc) {
     enum { MISS_VALUE = DIM_COUNT };

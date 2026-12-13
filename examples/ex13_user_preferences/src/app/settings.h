@@ -114,16 +114,16 @@ static inline void settings_defaults_options(Settings *set) {
 static inline void settings_defaults(Settings *set) {
     settings_defaults_options(set);
     set->lastNote = 0;
-    rcStrCopy(set->name, "Maya Okafor", sizeof set->name);
-    rcStrCopy(set->email, "maya.okafor@example.com", sizeof set->email);
-    rcStrCopy(set->username, "mayao", sizeof set->username);
+    rcStrCopy(set->name, "Nadia Ferreira", sizeof set->name);
+    rcStrCopy(set->email, "nadia.ferreira@example.com", sizeof set->email);
+    rcStrCopy(set->username, "nadiaf", sizeof set->username);
     rcStrCopy(set->phone, "+1 202 555 0147", sizeof set->phone);
-    rcStrCopy(set->website, "https://example.com/maya", sizeof set->website);
+    rcStrCopy(set->website, "https://example.com/nadia", sizeof set->website);
     rcStrCopy(set->bio, "Structural engineer. Field notes, old bridges and too much espresso.",
               sizeof set->bio);
 }
 
-/* The file's whole path into @p out; false when this platform gave the app no folder. */
+/* The file's whole path into `out`; false when this platform gave the app no folder. */
 static inline bool settings_path(char *out, int cap) {
     const char *dir = rcAppDataPath(SETTINGS_ORG, SETTINGS_APP);
     int         n;

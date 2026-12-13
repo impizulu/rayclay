@@ -14,7 +14,6 @@
 #include "app/state.h"
 #include "app/theme.h"
 #include "app/workspace.h"
-#include "platform/platform.h"
 
 #include "icons/rc_icons_arrow_left.h"
 #include "icons/rc_icons_chevron_right.h"
@@ -108,7 +107,7 @@ static inline void hotkeys_dispatch(RC_App *app, AppState *st) {
 
 /* The one-time work the window has to be open for: the saved zoom, the check the user
    asked to run at every start. The zoom is read once more so a key's change is kept. */
-static inline void first_frame(RC_App *app, AppState *st) {
+static inline void app_start(RC_App *app, AppState *st) {
     RC_Window *win = rcAppMainWindow(app);
 
     if (st->set.zoom != 1.0f) rcWindowSetZoom(win, st->set.zoom);
@@ -124,7 +123,7 @@ static inline void update(RC_App *app, void *userData) {
 
     /* The update check is read once, here, before anything uses it. */
     updater_read(&st->update);
-    if (!st->started) first_frame(app, st);
+    if (!st->started) app_start(app, st);
     /* The settings' look, the style and the corners' class names, installed before the
        hotkeys below read it and the layout draws in it. */
     dark = st->set.scheme == SCHEME_DARK ||
@@ -228,7 +227,7 @@ static inline void reset_dialog(RC_App *app, AppState *st) {
 
 static inline void rail_group(const char *title, float top, float left) {
     rcBox(.pt = top, .pb = 4, .pl = left, .w = "grow") {
-        rcTextC(title, .color = rcGetStyle().textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+        rcTextC(title, .color = rcGetStyle().textMuted, .size = T_HINT);
     }
 }
 
@@ -242,11 +241,11 @@ static inline void rail_item(AppState *st, int page) {
         st->pageOpen = true;
     }
     rcRow(.id = p->id, .focusable = true, .gap = 10, .px = 10,
-          .py = (float)(rcPointerIsCoarse() ? 12 : 7), .align = "cl", .w = "grow",
+          .py = (float)(rcPointerIsCoarse() ? 14 : 7), .align = "cl", .w = "grow",
           .className = on ? "item selected" : "item lit") {
         p->icon(16.0f, on ? s.text : s.textMuted);
         rcBox(.w = "grow") {
-            rcTextC(p->label, .color = s.text, .size = T_BODY, .select = RC_SELECT_NONE);
+            rcTextC(p->label, .color = s.text, .size = T_BODY);
         }
     }
 }
@@ -258,15 +257,12 @@ static inline void rail_foot(const AppState *st, float left) {
 
     rcRow(.gap = 8, .pt = 8, .pl = left, .align = "cl", .w = "grow") {
         if (st->everSaved && st->saveStatus != RC_FILE_OK) {
-            rcTextL("Could not save settings", .color = s.danger, .size = T_CHIP,
-                    .select = RC_SELECT_NONE);
+            rcTextL("Could not save settings", .color = s.danger, .size = T_CHIP);
         } else if (st->everSaved) {
             rcIconCircleCheck(14.0f, pal.goodInk);
-            rcTextL("All changes saved", .color = s.textMuted, .size = T_CHIP,
-                    .select = RC_SELECT_NONE);
+            rcTextL("All changes saved", .color = s.textMuted, .size = T_CHIP);
         } else {
-            rcTextL("Changes save as you make them", .color = s.textMuted, .size = T_CHIP,
-                    .select = RC_SELECT_NONE);
+            rcTextL("Changes save as you make them", .color = s.textMuted, .size = T_CHIP);
         }
     }
 }
@@ -306,8 +302,8 @@ static inline void root_row(AppState *st, int page) {
             p->icon(18.0f, RC_WHITE);
         }
         rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
-            rcTextC(p->label, .color = s.text, .size = T_NAME, .select = RC_SELECT_NONE);
-            rcTextC(p->line, .color = s.textMuted, .size = T_HINT, .select = RC_SELECT_NONE);
+            rcTextC(p->label, .color = s.text, .size = T_NAME);
+            rcTextC(p->line, .color = s.textMuted, .size = T_HINT);
         }
         rcIconChevronRight(14.0f, s.textMuted);
     }
@@ -328,10 +324,9 @@ static inline void root_account(RC_App *app, AppState *st) {
             profile_avatar(app, st->set.name, 48.0f, T_HEAD);
             rcColumn(.gap = 2, .w = "grow", .className = "items-stretch") {
                 rcTextC(st->set.name[0] ? st->set.name : "No name yet",
-                        .font = rcFontSemibold((float)T_HEAD), .color = s.text,
-                        .select = RC_SELECT_NONE);
+                        .font = rcFontSemibold((float)T_HEAD), .color = s.text);
                 rcTextC(st->set.email[0] ? st->set.email : "No email yet", .color = s.textMuted,
-                        .size = T_HINT, .select = RC_SELECT_NONE);
+                        .size = T_HINT);
             }
             rcIconChevronRight(14.0f, s.textMuted);
         }
@@ -368,13 +363,13 @@ static inline void pane_header(AppState *st, bool closes) {
     rcRow(.pt = 16, .pb = 8, .pl = 24, .pr = 12, .align = "cl", .w = "grow") {
         rcBox(.w = "grow") {
             rcTextC(PAGES[st->page].label, .font = rcFontSemibold((float)T_TITLE),
-                    .color = rcGetStyle().text, .select = RC_SELECT_NONE);
+                    .color = rcGetStyle().text);
         }
         if (closes && icon_button("settings_close", rcIconX, "Close")) st->settingsOpen = false;
     }
 }
 
-/* The page, in the one scrolling column everything is measured against, @p width wide. A
+/* The page, in the one scrolling column everything is measured against, `width` wide. A
    page starts at its top: the scroll call comes before rcScrollbar, as rcScrollbar asks.
    It starts with no control focused either, unless the focus is on the rail's row that
    opened it: Tab then goes on from that row. One column wide there is no header above it,
@@ -382,7 +377,7 @@ static inline void pane_header(AppState *st, bool closes) {
 static inline void pane_body(RC_App *app, AppState *st, float width) {
     float side = rcViewport().width < (float)SPLIT_MIN_W ? 16.0f : 24.0f;
 
-    pane_width = width;
+    paneWidth = width;
     if (st->shownPage != st->page) {
         rcScrollToTop(PANE_ID);
         if (!rcIsFocused(PAGES[st->page].id)) rcSetFocus(NULL);
@@ -424,7 +419,10 @@ static inline void settings_dialog(RC_App *app, AppState *st) {
     /* Opened by the startup option, nobody has reached for it yet, so nothing wears a ring. */
     if (!st->settingsSeen) rcSetFocus(NULL);
     st->settingsSeen = true;
-    rcRow(.wType = RC_PX(w), .hType = RC_PX(h < (float)DIALOG_MAX_H ? h : (float)DIALOG_MAX_H)) {
+    /* The dialog is declared after the root closes, so its row says select-none itself. The
+       two dialogs a page opens stand outside the row: their words stay text to select. */
+    rcRow(.wType = RC_PX(w), .hType = RC_PX(h < (float)DIALOG_MAX_H ? h : (float)DIALOG_MAX_H),
+          .className = "select-none") {
         rcColumn(.p = (float)RAIL_PAD, .h = "grow") {
             rail(st);
         }
@@ -444,11 +442,14 @@ static inline void settings_dialog(RC_App *app, AppState *st) {
 static inline void band_tabs(RC_App *app, AppState *st) {
     RC_Style  s = rcGetStyle();
     RC_Arena *a = rcAppArena(app);
-    /* The band ignores the zoom, so its room is in window pixels. A tab that does not fit
-       at a width that names its note is left out, the current one never: "+N" says how many
-       are, and steps through them. */
+    /* The band ignores the zoom, so its room is in window pixels: what the safe area, the
+       window controls (none on a phone or the web) and the band's own buttons leave. A tab
+       that does not fit at a width that names its note is left out, the current one never:
+       "+N" says how many are, and steps through them. */
+    RC_Insets safe  = rcGetSafeAreaInsets();
     float     zoom  = rcWindowZoom(rcAppMainWindow(app));
-    float     room  = rcViewport().width * zoom - (float)BAND_CHROME_W;
+    float     room  = rcViewport().width * zoom - safe.left - safe.right
+                      - rcWindowControlsWidth() - (float)BAND_OWN_W;
     float     least = (float)TAB_MIN_W + icon_button_size();
     int       fit   = (int)(room / (least + 2.0f));
     int       closing = -1, i;
@@ -473,7 +474,7 @@ static inline void band_tabs(RC_App *app, AppState *st) {
                   .className = on ? "tab bg-background" : "tab lit") {
                 rcBox(.overflow = "hidden") {
                     rcTextC(NOTES[st->tabs[i]].title, .color = on ? s.text : s.textMuted,
-                            .size = T_HINT, .wrap = "e", .select = RC_SELECT_NONE);
+                            .size = T_HINT, .wrap = "e");
                 }
                 if (icon_button(rcFormat(a, "tab_close_%d", st->tabs[i]).chars, rcIconX,
                                 "Close tab"))
@@ -484,8 +485,8 @@ static inline void band_tabs(RC_App *app, AppState *st) {
             if (rcClicked("tab_more")) tabs_step(st, +1);
             rcBox(.id = "tab_more", .focusable = true, .px = 8, .align = "cc", .h = "grow",
                   .tooltip = "Next tab", .className = "tab lit") {
-                rcText(rcFormat(a, "+%d", st->tabCount - fit), .color = s.textMuted, .size = T_HINT,
-                       .select = RC_SELECT_NONE);
+                rcText(rcFormat(a, "+%d", st->tabCount - fit), .color = s.textMuted,
+                       .size = T_HINT);
             }
         }
     }
@@ -495,11 +496,11 @@ static inline void band_tabs(RC_App *app, AppState *st) {
 /* The title band. Its whole width drags the window on a desktop; on a phone it is the
    screen's header, on the top inset, and the window controls draw nothing. It holds its
    size at any zoom, as a title bar does: the OS's drag strip is in window pixels. */
-static inline void band(RC_App *app, AppState *st, bool workspace_up) {
+static inline void titlebar(RC_App *app, AppState *st, bool workspaceUp) {
     RC_Style    s    = rcGetStyle();
     RC_Viewport vp   = rcViewport();
     RC_Insets   safe = rcGetSafeAreaInsets();   /* window px: the unzoomed band's unit */
-    bool        full = st->settingsOpen && !workspace_up;
+    bool        full = st->settingsOpen && !workspaceUp;
     bool        back = full && st->arm == ARM_STACK && st->pageOpen;
 
     rcUnzoomed() {
@@ -518,8 +519,7 @@ static inline void band(RC_App *app, AppState *st, bool workspace_up) {
             if (full) {
                 rcBox(.pl = 8, .w = "grow") {
                     rcTextC(back ? PAGES[st->page].label : "Settings",
-                            .font = rcFontSemibold((float)T_HEAD), .color = s.text,
-                            .select = RC_SELECT_NONE);
+                            .font = rcFontSemibold((float)T_HEAD), .color = s.text);
                 }
             } else {
                 if (vp.width >= (float)SPLIT_MIN_W) band_tabs(app, st);
@@ -543,16 +543,20 @@ static inline void layout(RC_App *app, void *userData) {
     RC_Style    s  = rcGetStyle();
     RC_Viewport vp = rcViewport();
     float       cover = vp.keyboard.bottom > vp.safe.bottom ? vp.keyboard.bottom : vp.safe.bottom;
-    bool        dialog, workspace_up;
+    bool        dialog, workspaceUp;
 
     st->arm = vp.width >= (float)DIALOG_MIN_W && vp.height >= (float)DIALOG_MIN_H ? ARM_DIALOG
             : vp.width >= (float)SPLIT_MIN_W ? ARM_SPLIT : ARM_STACK;
-    dialog       = st->settingsOpen && st->arm == ARM_DIALOG;
-    workspace_up = !st->settingsOpen || dialog;
+    dialog      = st->settingsOpen && st->arm == ARM_DIALOG;
+    workspaceUp = !st->settingsOpen || dialog;
 
-    rcColumn(.id = "root", .bg = s.background, .w = "grow", .h = "grow") {
-        band(app, st, workspace_up);
-        if (workspace_up) {
+    /* An app's labels are not text to select: select-none on the root covers every run
+       inside, as CSS's user-select reaches a subtree. Text a person copies says select-text
+       where it stands: the note, the account, the update's answers. */
+    rcColumn(.id = "root", .bg = s.background, .w = "grow", .h = "grow",
+             .className = "select-none") {
+        titlebar(app, st, workspaceUp);
+        if (workspaceUp) {
             workspace(app, st);
         } else if (st->arm == ARM_SPLIT) {
             rcRow(.gap = RAIL_GAP, .pt = 8, .pb = 8, .pl = 8.0f + vp.safe.left,

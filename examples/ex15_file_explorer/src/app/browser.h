@@ -16,6 +16,22 @@
 #include "app/tree.h"
 #include "app/samples.h"
 
+/* THE DEVICE'S OWN PLACE. A desktop lists its disk from "/". A phone app's sandbox is no
+   disk to browse (and Apple's reasons for reading file dates cover only the app's own
+   folder and the files the user picks), and a web page's "/" is its own memory, so there
+   the place is the folder the app owns. clang's __ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__
+   tells iOS without a system header, as ex14's platform.h does. */
+#if defined(__ANDROID__) || defined(__EMSCRIPTEN__) \
+    || defined(__ENVIRONMENT_IPHONE_OS_VERSION_MIN_REQUIRED__)
+#define DEVICE_NAME "On This Device"
+#define DEVICE_ICON rcIconPhone
+#define DEVICE_PATH rcAppDataPath("RayClay", "File Explorer")
+#else
+#define DEVICE_NAME "This Computer"
+#define DEVICE_ICON rcIconMonitor
+#define DEVICE_PATH "/"
+#endif
+
 typedef enum { VIEW_ICONS = 0, VIEW_LIST, VIEW_COLUMNS } ViewMode;
 typedef enum { SORT_NAME = 0, SORT_DATE, SORT_SIZE, SORT_KIND } SortKey;
 typedef enum { CONFIRM_NONE = 0, CONFIRM_DELETE, CONFIRM_EMPTY_TRASH } Confirm;
@@ -42,6 +58,7 @@ typedef struct {
     int      historyLen, historyAt;
     /* What the view shows, rebuilt only when dirty. */
     ViewMode view;
+    bool     compact;                   /* too small for columns: they show as a list */
     SortKey  sort;
     bool     sortDown;
     bool     showHidden;
@@ -50,6 +67,7 @@ typedef struct {
     int      rows[NODE_MAX];
     uint8_t  depth[NODE_MAX];
     int      sortBuf[NODE_MAX];
+    int      sortHalf[NODE_MAX / 2];    /* sort_ids' first half while it merges */
     int      rowCount;
     Column   cols[COLS_MAX];            /* the column view's folders          */
     int      colCount;
@@ -108,10 +126,12 @@ static inline bool browsing_flat(const AppState *st) {
     return st->search[0] || st->tree.nodes[st->folder].smart != SMART_NONE;
 }
 
-/* The view actually drawn: results of a search read as a list, the way the Finder's do. In
-   columns the selection is one item, the cursor: rebuild_rows() keeps it so. */
+/* The view actually drawn: results of a search read as a list, the way the Finder's do, and
+   so do columns in a window too small for them. The choice stays the user's, so the columns
+   come back with the room. In columns the selection is one item, the cursor: rebuild_rows()
+   keeps it so. */
 static inline ViewMode shown_view(const AppState *st) {
-    return st->search[0] && st->view == VIEW_COLUMNS ? VIEW_LIST : st->view;
+    return st->view == VIEW_COLUMNS && (st->search[0] || st->compact) ? VIEW_LIST : st->view;
 }
 
 static inline void say(RC_App *app, AppState *st, const char *msg) {
@@ -141,7 +161,7 @@ static inline int selected_count(AppState *st) {
     return n;
 }
 
-/* Where @p id sits in the rows, or -1. */
+/* Where `id` sits in the rows, or -1. */
 static inline int row_index(const AppState *st, int id) {
     int i;
 
@@ -160,7 +180,7 @@ static inline bool is_fixed(AppState *st, int id) {
     return false;
 }
 
-/* Shift-click, and Shift with an arrow: everything from the anchor to @p id. */
+/* Shift-click, and Shift with an arrow: everything from the anchor to `id`. */
 static inline void select_range(AppState *st, int id) {
     int to = row_index(st, id), from = row_index(st, st->anchor), low, high;
 
@@ -188,18 +208,27 @@ static inline bool sorts_before(const Node *a, const Node *b, SortKey key, bool 
     return down ? c > 0 : c < 0;
 }
 
-/* A stable insertion sort: a folder is at most NODE_MAX rows and this runs only when what
-   is shown changes, never per frame. */
-static inline void sort_ids(const AppState *st, int *ids, int count, SortKey key, bool down) {
+/* A stable merge sort: rows that tie keep their order. A folder lists in whatever order the
+   file system keeps (rcListDirectory), so the cost must not depend on it: n log n for any
+   order, one comparison for halves already in order. It runs only when what is shown
+   changes, and `count` is at most NODE_MAX, so the first half always fits sortHalf. */
+static inline void sort_ids(AppState *st, int *ids, int count, SortKey key, bool down) {
     const Node *nodes = st->tree.nodes;
-    int         i, j;
+    int        *first = st->sortHalf;
+    int         half  = count / 2, i = 0, j = half, k;
 
-    for (i = 1; i < count; i++) {
-        int id = ids[i];
-
-        for (j = i; j > 0 && sorts_before(&nodes[id], &nodes[ids[j - 1]], key, down); j--)
-            ids[j] = ids[j - 1];
-        ids[j] = id;
+    if (count < 2) return;
+    sort_ids(st, ids, half, key, down);
+    sort_ids(st, ids + half, count - half, key, down);
+    if (!sorts_before(&nodes[ids[half]], &nodes[ids[half - 1]], key, down)) return;
+    for (k = 0; k < half; k++) first[k] = ids[k];
+    /* A tie takes the first half's row. What is left of the second half once the first
+       runs out is already in place. */
+    for (k = 0; i < half; k++) {
+        if (j < count && sorts_before(&nodes[ids[j]], &nodes[first[i]], key, down))
+            ids[k] = ids[j++];
+        else
+            ids[k] = first[i++];
     }
 }
 
@@ -227,7 +256,7 @@ static inline int smart_members(AppState *st, const Node *dir, int *out) {
     return n;
 }
 
-/* The sorted children of @p dir, written from @p out. */
+/* The sorted children of `dir`, written from `out`. */
 static inline int gather_children(AppState *st, int dir, int *out) {
     const Node *d = node_of(st, dir);
     int         id, n = 0;
@@ -240,7 +269,7 @@ static inline int gather_children(AppState *st, int dir, int *out) {
 }
 
 /* The list view's rows: a folder's children, each open disclosure triangle's children
-   right under it. @p buf is the free end of sortBuf, a stack shared by the recursion. */
+   right under it. `buf` is the free end of sortBuf, a stack shared by the recursion. */
 static inline void flatten(AppState *st, int dir, int depth, int *buf) {
     int count = gather_children(st, dir, buf), i;
 
@@ -355,9 +384,9 @@ static inline void rebuild_rows(RC_App *app, AppState *st) {
     st->colCount = 0;
     if (st->search[0]) {
         build_results(st);
-    } else if (st->view == VIEW_COLUMNS) {
+    } else if (shown_view(st) == VIEW_COLUMNS) {
         build_columns(st);
-    } else if (st->view == VIEW_LIST) {
+    } else if (shown_view(st) == VIEW_LIST) {
         flatten(st, st->folder, 0, st->sortBuf);
     } else {
         st->rowCount = gather_children(st, st->folder, st->rows);
@@ -437,7 +466,7 @@ static inline void go_history(AppState *st, int step) {
     if (at < 0 || at >= st->historyLen) return;
     st->historyAt = at;
     show_folder(st, st->history[at]);
-    if (st->view == VIEW_COLUMNS) st->cursor = st->folder;
+    if (shown_view(st) == VIEW_COLUMNS) st->cursor = st->folder;
 }
 
 static inline bool can_go(const AppState *st, int step) {
@@ -459,7 +488,7 @@ static inline void leave_if_inside(AppState *st, int id) {
     if (descends_from(&st->tree, st->folder, id)) navigate(st, node_of(st, id)->parent);
 }
 
-/* A click in column @p k: a folder opens as the next column, a file shows its preview. */
+/* A click in column `k`: a folder opens as the next column, a file shows its preview. */
 static inline void pick_in_column(AppState *st, int k, int id) {
     int dir = st->cols[k].dir;
 
@@ -477,7 +506,7 @@ static inline void pick_in_column(AppState *st, int k, int id) {
 static inline void open_node(AppState *st, int id) {
     if (node_of(st, id)->isDir) {
         navigate(st, id);
-        if (st->view == VIEW_COLUMNS) st->cursor = id;
+        if (shown_view(st) == VIEW_COLUMNS) st->cursor = id;
     } else {
         st->cursor = id;
         st->peek   = true;
@@ -619,7 +648,7 @@ static inline int selection_ids(AppState *st, int *out) {
     return n;
 }
 
-/* The row the selection moves to once @p ids have left: the next one, or else the one before.
+/* The row the selection moves to once `ids` have left: the next one, or else the one before.
    A folder's rows sit beside other folders' in columns and in an open list, so it stays
    among the same parent's, and a flat list of results has only neighbors. */
 static inline int row_after(AppState *st, const int *ids, int count) {
@@ -999,8 +1028,9 @@ static inline void seed(AppState *st, bool compact) {
     static const char *const FAVORITE[6] = {
         "Applications", "Desktop", "Documents", "Downloads", "Pictures", "Music"
     };
-    Tree *t = &st->tree;
-    int   i, docs, rebrand, moodboard, picture, logos;
+    Tree       *t = &st->tree;
+    const char *device;
+    int         i, docs, rebrand, moodboard, picture, logos;
 
     st->seeded     = true;
     st->renaming   = -1;
@@ -1020,10 +1050,11 @@ static inline void seed(AppState *st, bool compact) {
     seed_rows(t, st->sampleRoot, SAMPLE_ROWS, (int)(sizeof SAMPLE_ROWS / sizeof SAMPLE_ROWS[0]));
     st->trash      = node_add(t, -1, "Trash", true);
     seed_rows(t, st->trash, SAMPLE_TRASH, (int)(sizeof SAMPLE_TRASH / sizeof SAMPLE_TRASH[0]));
-    st->computer   = node_add(t, -1, "This Computer", true);
+    st->computer   = node_add(t, -1, DEVICE_NAME, true);
     node_at(t, st->computer)->real = true;
     node_at(t, st->computer)->root = 1;
-    rcStrCopy(t->rootPath[0], "/", PATH_CAP);
+    device = DEVICE_PATH;
+    rcStrCopy(t->rootPath[0], device ? device : "/", PATH_CAP);
     for (i = 0; i < 6; i++) st->favorites[i] = child_named(t, st->sampleRoot, FAVORITE[i]);
     for (i = TAG_RED; i < TAG_END; i++) {
         static const char *const NAME[TAG_END] = {

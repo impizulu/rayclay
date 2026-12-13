@@ -786,3 +786,20 @@ to the same set.
    in a small application with no text field (three launches each,
    interleaved) the helpers it starts went from 12.7-13.0 to 2.0 MiB and its
    process tree at rest from 48.4-48.9 to 36.5-37.6 MiB.
+
+27. The X11 work area is read when the window manager sets no current desktop.
+   Marker: RAYCLAY PATCH - work area without a current desktop
+   Upstream version: GLFW 3.5.1 (upstream's master not read for this entry).
+   Files and functions:
+     src/x11_monitor.c        _glfwGetMonitorWorkareaX11
+   Reason: the work area was read from _NET_WORKAREA only when the root's
+   _NET_CURRENT_DESKTOP could be read, and mutter 51 lists that property in
+   _NET_SUPPORTED without setting it, so the work area answered the whole
+   monitor and RayClay centered its windows under GNOME's top bar.
+   Measured under a headless mutter 51.1 at 2560 x 1440 with a 32 px top
+   strut: _NET_WORKAREA read 0,32 2560x1408 on each of its four desktops and
+   glfwGetMonitorWorkarea answered 0,0 2560x1440; it now answers 0,32
+   2560x1408. With no current desktop, desktop 0's area is read, the first
+   four cardinals SDL3's X11_GetDisplayUsableBounds reads in every case. A
+   window manager that sets the property is read as before. Upstreamable as
+   it stands.

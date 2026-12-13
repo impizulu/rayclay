@@ -137,10 +137,10 @@ static inline int range_last(const AppState *st) {
     return st->zoomed ? slot_at(st->at, HISTORY, st->zoomTo) : HISTORY - 1;
 }
 
-/* Average a long series down to at most @p most points: Grafana's max data points. Half
+/* Average a long series down to at most `most` points: Grafana's max data points. Half
    an hour at one sample a second is 1800 points on a plot 600 px wide: three to a pixel,
-   which can show only one. @p phase is how many samples the series has ever taken, so
-   the buckets stay put as new samples arrive and the line does not shimmer. @p tx may
+   which can show only one. `phase` is how many samples the series has ever taken, so
+   the buckets stay put as new samples arrive and the line does not shimmer. `tx` may
    be NULL for a sparkline, which has no x. */
 static inline int thin_series(const float *x, const float *y, int count, int most, int phase,
                               float *tx, float *ty) {
@@ -193,7 +193,7 @@ static inline float percent_ceiling(float peak) {
 }
 
 /* A rate's top: the first multiple of its tick step at or above the peak, the step 1, 2
-   or 5 times a power of ten for @p ticks steps, as rcChart's own auto-fit picks it. So
+   or 5 times a power of ten for `ticks` steps, as rcChart's own auto-fit picks it. So
    890 KB/s tops out at 1 MB/s, and the top moves only when the peak crosses a tick. It
    is pinned rather than left to auto-fit because the crosshair spans the whole axis. */
 static inline float nice_ceiling(float peak, int ticks) {
@@ -249,20 +249,20 @@ static inline int clock_text(const AppState *st, double minutes, bool seconds, c
                               : rcFormat(mem, "%02d:%02d", h, m).chars, out, cap);
 }
 
-static inline int clock_tick(double v, char *out, int cap, void *user) {
-    const AppState *st = (const AppState *)user;
+static inline int clock_tick(double v, char *out, int cap, void *userData) {
+    const AppState *st = (const AppState *)userData;
 
     return clock_text(st, v, st->tickSeconds, out, cap);
 }
 
-static inline int clock_readout(double v, char *out, int cap, void *user) {
-    return clock_text((const AppState *)user, v, true, out, cap);
+static inline int clock_readout(double v, char *out, int cap, void *userData) {
+    return clock_text((const AppState *)userData, v, true, out, cap);
 }
 
 /* A rate axis: its ticks are round, so "10 MB/s" needs no decimal, and transmit, drawn
    below the zero line, still prints as a positive rate. */
-static inline int rate_tick(double v, char *out, int cap, void *user) {
-    RC_Arena *mem = (RC_Arena *)user;
+static inline int rate_tick(double v, char *out, int cap, void *userData) {
+    RC_Arena *mem = (RC_Arena *)userData;
     double    d   = v < 0.0 ? -v : v;
 
     if (d == 0.0)
@@ -273,18 +273,18 @@ static inline int rate_tick(double v, char *out, int cap, void *user) {
 }
 
 /* The hover readout of the same axis, with the decimals a tick does not need. */
-static inline int rate_readout(double v, char *out, int cap, void *user) {
-    return write_text(value_text((RC_Arena *)user, v, UNIT_RATE), out, cap);
+static inline int rate_readout(double v, char *out, int cap, void *userData) {
+    return write_text(value_text((RC_Arena *)userData, v, UNIT_RATE), out, cap);
 }
 
 /* The hover readout of a value axis: its .unit follows. A tick can read "60" where the
    readout reads "36.4". */
-static inline int tenths_readout(double v, char *out, int cap, void *user) {
-    return write_text(rcFormat((RC_Arena *)user, "%.1f", v).chars, out, cap);
+static inline int tenths_readout(double v, char *out, int cap, void *userData) {
+    return write_text(rcFormat((RC_Arena *)userData, "%.1f", v).chars, out, cap);
 }
 
-static inline int whole_readout(double v, char *out, int cap, void *user) {
-    return write_text(rcFormat((RC_Arena *)user, "%.0f", v).chars, out, cap);
+static inline int whole_readout(double v, char *out, int cap, void *userData) {
+    return write_text(rcFormat((RC_Arena *)userData, "%.0f", v).chars, out, cap);
 }
 
 /* One small icon control: a plain rcBox with an id is a button, .focusable makes it a Tab
@@ -462,9 +462,9 @@ static inline void gauge_arc(RC_BoundingBox b, float radius, float width, float 
 }
 
 /* Runs when the frame is drawn: the thin threshold band outside, then the value over
-   its track. @p c is the value's own threshold color. */
-static inline void draw_gauge(RC_BoundingBox b, RC_Color c, const void *user) {
-    const GaugeDraw *g   = (const GaugeDraw *)user;
+   its track. `c` is the value's own threshold color. */
+static inline void draw_gauge(RC_BoundingBox b, RC_Color c, const void *userData) {
+    const GaugeDraw *g   = (const GaugeDraw *)userData;
     Palette          pal = app_palette();
 
     gauge_arc(b, 47.0f, 2.0f, 0.0f, g->warn - 0.005f, pal.green);
@@ -474,7 +474,7 @@ static inline void draw_gauge(RC_BoundingBox b, RC_Color c, const void *user) {
     gauge_arc(b, 38.0f, 12.0f, 0.0f, g->fraction, c);
 }
 
-/* @p size is the gauge's square; only its upper 78% holds ink, so the box beside it
+/* `size` is the gauge's square; only its upper 78% holds ink, so the box beside it
    stops there and the panel keeps no dead strip under the arc. */
 static inline void gauge_panel(const char *id, const char *infoId, const char *title,
                                const char *tip, GaugeDraw *g, float percent, RC_Color c,
@@ -664,6 +664,8 @@ static inline void legend_table(AppState *st, RC_Arena *mem, ChartId chart, cons
             rcRow(.id = e[i].id, .focusable = true, .gap = 4, .align = "cl", .w = "grow",
                   .hType = RC_PX(rowH),
                   .className = "border-t border-border hover:bg-surface-alt") {
+                /* The name is the row's label, as in Grafana's legend, where the figures
+                   stay text to copy. */
                 rcRow(.gap = 8, .align = "cl") {
                     rcBox(.bg = on ? e[i].color : rcWithAlpha(e[i].color, 0.275f),
                           .borderRadius = "all-xs", .wType = RC_PX(14), .hType = RC_PX(4)) {}
@@ -671,7 +673,7 @@ static inline void legend_table(AppState *st, RC_Arena *mem, ChartId chart, cons
                 }
                 rcSpacer() {}
                 for (int k = 0; k < 3; k++) {
-                    rcBox(.align = "cr", .w = colW) {
+                    rcBox(.align = "cr", .w = colW, .className = "select-text") {
                         rcTextC(value_text(mem, stat[k], unit), .color = ink, .size = 12);
                     }
                 }
@@ -815,7 +817,7 @@ static inline void plot(AppState *st, RC_Arena *mem, ChartId chart, const Legend
         guide.thickness = 1.0f;
         ser[k++] = guide;
     }
-    rcBox(.id = CHART_DEF[chart].box, .px = 4, .w = "grow", .h = "grow") {
+    rcBox(.id = CHART_DEF[chart].box, .pl = 4, .w = "grow", .h = "grow") {
         if (k == 0) {
             /* One reading is not a line, and a grid holding a point reads as broken. */
             rcBox(.align = "cc", .w = "grow", .h = "grow") {
@@ -1132,7 +1134,7 @@ static inline void status_dot(RC_Color c) {
 }
 
 /* One cell's content. CPU is Grafana's gauge cell: a bar in the band's color and the
-   number beside it. @p mem is the arena of the window being drawn. */
+   number beside it. `mem` is the arena of the window being drawn. */
 static inline void proc_cell(RC_Arena *mem, RC_Style s, const SysProc *p, SortKey col,
                              uint16_t size) {
     Palette pal = app_palette();
@@ -1211,7 +1213,8 @@ static inline void sort_chips(AppState *st, const SortKey *vis, int visCount) {
 
 /* The header row is drawn here rather than by the table because a table's header cell holds
    its title alone, and a header class's hover: lights the whole row; this one carries the sort
-   arrow and fills one cell on hover. It stays out of the rows, so it never scrolls away. */
+   arrow and fills one cell on hover. It stays out of the rows, so it never scrolls away.
+   Each cell is a button; the rows' values say select-text, so they copy. */
 static inline void table_header(AppState *st, const SortKey *vis, int visCount) {
     RC_Style s   = rcGetStyle();
     Palette  pal = app_palette();
@@ -1286,7 +1289,7 @@ static inline void proc_row(RC_Arena *mem, RC_Style s, const SysProc *p, int ind
    by its x. */
 static inline void proc_filter(AppState *st) {
     if (rcTextInput("proc_q", st->procQuery, sizeof st->procQuery,
-                    .className = rcPointerIsCoarse() ? NULL : "h-6.5",
+                    .className = "h-6.5 pointer-coarse:h-11",
                     .placeholder = "Filter processes", .leadingIcon = rcIconSearch,
                     .clearButton = true))
         st->page = 0;
@@ -1313,7 +1316,7 @@ static inline void process_table(AppState *st, RC_Arena *mem, const char *w, con
         const SysProc *p = &v->host.proc[v->order[i]];
 
         running += p->state == SYS_RUNNING;
-        if (state_matches(st->stateFilter, p->state) && text_has(p->name, st->procQuery))
+        if (state_matches(st->stateFilter, p->state) && contains(p->name, st->procQuery))
             shown[n++] = v->order[i];
     }
     pages = n > 0 ? (n + PAGE_ROWS - 1) / PAGE_ROWS : 1;
@@ -1381,7 +1384,7 @@ static inline void process_table(AppState *st, RC_Arena *mem, const char *w, con
                 }
             } else if (paged) {
                 if (rcBeginTable("proc_table", cols, dropped ? 1 : visCount,
-                                 .cellPadding = RC_VAL(0))) {
+                                 .className = "select-text", .cellPadding = RC_VAL(0))) {
                     for (i = from; i < to; i++)
                         proc_row(mem, s, &v->host.proc[shown[i]], shown[i], vis, visCount);
                     rcEndTable();
@@ -1389,7 +1392,7 @@ static inline void process_table(AppState *st, RC_Arena *mem, const char *w, con
             } else {
                 rcBox(.w = "grow", .h = "grow") {
                     if (rcBeginTable("proc_table", cols, dropped ? 1 : visCount,
-                                     .cellPadding = RC_VAL(0))) {
+                                     .className = "select-text", .cellPadding = RC_VAL(0))) {
                         rcVirtualList(row, "proc_table", n, rowH) {
                             proc_row(mem, s, &v->host.proc[shown[row.index]], shown[row.index],
                                      vis, visCount);

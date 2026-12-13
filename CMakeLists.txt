@@ -48,7 +48,7 @@ if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_SYSTEM_NAME AND NOT DEFINED CMAKE_TOOL
 endif()
 
 project(rayclay
-    VERSION ${_rc_ver_MAJOR}.${_rc_ver_MINOR}.${_rc_ver_PATCH}
+    VERSION ${_rc_ver_MAJOR}.${_rc_ver_MINOR}
     LANGUAGES C)
 message(STATUS "RayClay ${PROJECT_VERSION}")
 
@@ -328,6 +328,7 @@ addToLibrary({
         drop: (e) => {
             rciWs.live.delete(e.s);
             clearTimeout(e.timer);
+            clearTimeout(e.fail);
             e.ws.onopen = e.ws.onmessage = e.ws.onerror = e.ws.onclose = null;
         },
         /* The browser has no event for bufferedAmount falling, so this looks
@@ -356,7 +357,7 @@ addToLibrary({
         var [opened, message, sent, closed] =
             [0, 1, 2, 3].map((i) => {{{ makeGetValue('calls', 'i * ' + POINTER_SIZE, '*') }}});
         var e = { s, stage, size, call: { opened, message, sent, closed }, ws: null, queued: 0, reported: 0,
-                  timer: 0, wait: 0, opened: false, errored: false };
+                  timer: 0, wait: 0, fail: 0, opened: false, errored: false };
         var list = [];
 
         for (var i = 0, p; protocols && (p = {{{ makeGetValue('protocols', 'i * ' + POINTER_SIZE, '*') }}}); i++)
@@ -387,8 +388,7 @@ addToLibrary({
                     return;
             } while (at < bytes.length);
         };
-        e.ws.onerror = () => e.errored = true;
-        e.ws.onclose = (event) => {
+        var end = (event) => {
             var reason = new TextEncoder().encode(event.reason);
 
             rciWs.drop(e);
@@ -398,6 +398,24 @@ addToLibrary({
                                                              rciWs.put(e, reason),
                                                              e.errored ? (e.opened ? 1 : 2) : 0);
         };
+        /* A connect that fails fires error, then close 1006, in one task:
+           Chromium, Chrome and Playwright's WebKit on Linux alike, refused,
+           unresolved, a reset or an answer that is no upgrade. But WebKit
+           refuses a port it blocks (9, 25 ...) with error alone, readyState
+           still CONNECTING and no close (none in 60 s), which left the
+           socket to the core's connect bound (TIMEOUT, 30 s by default) where
+           Chromium, Chrome and the curl arm read NETWORK at once. Safari is
+           not measured. So an error before open ends the socket one
+           zero-delay task later as that close would (1006, not clean,
+           NETWORK), unless a close ended it first: drop clears the task, and
+           a close after it finds no handler. An error after open still waits
+           for its close, which carries any Close the server sent. */
+        e.ws.onerror = () => {
+            e.errored = true;
+            if (!e.opened && !e.fail)
+                e.fail = setTimeout(() => end({ code: 1006, reason: '', wasClean: false }), 0);
+        };
+        e.ws.onclose = end;
         rciWs.live.set(s, e);
     },
     rci_net_ws_web_send__deps: ['$rciWs'],
@@ -446,6 +464,7 @@ get_property(_rc_np_added GLOBAL PROPERTY rayclay_netprofile_added)
 if((CMAKE_SYSTEM_NAME STREQUAL "Linux" OR ANDROID) AND NOT RC_NO_NET AND NOT TARGET rayclay_netprofile
    AND NOT _rc_np_added)
     if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/third_parties/netprofile/CMakeLists.txt")
+        set(RC_NETPROFILE_HEADER_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
         add_subdirectory(third_parties/netprofile netprofile EXCLUDE_FROM_ALL)
     else()
         file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/rayclay.h" _rc_anchor
@@ -2597,6 +2616,7 @@ endif()
             else()
                 rc_ios_app(${_ex})
             endif()
+            rc_ios_privacy_manifest(${_ex})
             target_sources(${_ex} PRIVATE examples/ios/rc_ios_entry.c)
             target_compile_definitions(${_ex} PRIVATE main=rci_ios_example_main
                 RCI_IOS_APP_NAME="${_ex}")

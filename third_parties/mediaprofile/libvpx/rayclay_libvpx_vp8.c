@@ -767,23 +767,13 @@ static void once(void (*func)(void)) {
   return;
 }
 
-#elif CONFIG_MULTITHREAD && HAVE_PTHREAD_H
+#else
 #include <pthread.h>
 static void once(void (*func)(void)) {
   static pthread_once_t lock = PTHREAD_ONCE_INIT;
   pthread_once(&lock, func);
 }
 
-#else
-
-static void once(void (*func)(void)) {
-  static volatile int done;
-
-  if (!done) {
-    func();
-    done = 1;
-  }
-}
 #endif
 
 #endif
@@ -2054,17 +2044,6 @@ struct vpx_internal_error_info {
   jmp_buf jmp;
 };
 
-#if CONFIG_DEBUG
-#define CHECK_MEM_ERROR(error, lval, expr)                                  \
-  do {                                                                      \
-    assert((error)->setjmp);                                                \
-    (lval) = (expr);                                                        \
-    if (!(lval))                                                            \
-      vpx_internal_error(error, VPX_CODEC_MEM_ERROR,                        \
-                         "Failed to allocate " #lval " at %s:%d", __FILE__, \
-                         __LINE__);                                         \
-  } while (0)
-#else
 #define CHECK_MEM_ERROR(error, lval, expr)             \
   do {                                                 \
     assert((error)->setjmp);                           \
@@ -2073,7 +2052,6 @@ struct vpx_internal_error_info {
       vpx_internal_error(error, VPX_CODEC_MEM_ERROR,   \
                          "Failed to allocate " #lval); \
   } while (0)
-#endif
 
 #define CLANG_ANALYZER_NORETURN
 #if defined(__has_feature)
@@ -2135,10 +2113,6 @@ void vpx_internal_error(struct vpx_internal_error_info *info,
 
 #define CONVERT_TO_SHORTPTR(x) ((uint16_t *)(((uintptr_t)(x)) << 1))
 #define CAST_TO_SHORTPTR(x) ((uint16_t *)((uintptr_t)(x)))
-#if CONFIG_VP9_HIGHBITDEPTH
-#define CONVERT_TO_BYTEPTR(x) ((uint8_t *)(((uintptr_t)(x)) >> 1))
-#define CAST_TO_BYTEPTR(x) ((uint8_t *)((uintptr_t)(x)))
-#endif
 
 #endif
 
@@ -2152,11 +2126,7 @@ extern "C" {
 
 typedef enum { NORMAL_LOOPFILTER = 0, SIMPLE_LOOPFILTER = 1 } LOOPFILTERTYPE;
 
-#if VPX_ARCH_ARM
-#define SIMD_WIDTH 1
-#else
 #define SIMD_WIDTH 16
-#endif
 
 typedef struct {
   DECLARE_ALIGNED(SIMD_WIDTH, unsigned char,
@@ -2384,16 +2354,10 @@ int vp8_yv12_de_alloc_frame_buffer(YV12_BUFFER_CONFIG *ybf);
 
 int vpx_alloc_frame_buffer(YV12_BUFFER_CONFIG *ybf, int width, int height,
                            int ss_x, int ss_y,
-#if CONFIG_VP9_HIGHBITDEPTH
-                           int use_highbitdepth,
-#endif
                            int border, int byte_alignment);
 
 int vpx_realloc_frame_buffer(YV12_BUFFER_CONFIG *ybf, int width, int height,
                              int ss_x, int ss_y,
-#if CONFIG_VP9_HIGHBITDEPTH
-                             int use_highbitdepth,
-#endif
                              int border, int byte_alignment,
                              vpx_codec_frame_buffer_t *fb,
                              vpx_get_frame_buffer_cb_fn_t cb, void *cb_priv);
@@ -2557,33 +2521,6 @@ typedef struct modeinfo {
   union b_mode_info bmi[16];
 } MODE_INFO;
 
-#if CONFIG_MULTI_RES_ENCODING
-
-typedef struct {
-  MB_PREDICTION_MODE mode;
-  MV_REFERENCE_FRAME ref_frame;
-  int_mv mv;
-  int dissim;
-} LOWER_RES_MB_INFO;
-
-typedef struct {
-  FRAME_TYPE frame_type;
-  int is_frame_dropped;
-
-  int is_frame_dropped_overshoot_maxqp;
-
-  double low_res_framerate;
-
-  unsigned int low_res_ref_frames[MAX_REF_FRAMES];
-
-  unsigned int key_frame_counter_value;
-
-  unsigned int skip_encoding_prev_stream;
-  unsigned int skip_encoding_base_stream;
-  LOWER_RES_MB_INFO *mb_info;
-} LOWER_RES_FRAME_INFO;
-#endif
-
 typedef struct blockd {
   short *qcoeff;
   short *dqcoeff;
@@ -2671,10 +2608,6 @@ typedef struct macroblockd {
 
   struct vpx_internal_error_info error_info;
 
-#if VPX_ARCH_X86 || VPX_ARCH_X86_64
-
-  DECLARE_ALIGNED(32, unsigned char, y_buf[22 * 32]);
-#endif
 } MACROBLOCKD;
 
 extern void vp8_build_block_doffsets(MACROBLOCKD *x);
@@ -2751,9 +2684,6 @@ void vp8_coef_tree_initialize(void);
 }
 #endif
 
-#endif
-#if CONFIG_POSTPROC
-#include "postproc.h"
 #endif
 
 #ifndef VPX_VP8_COMMON_HEADER_H_
@@ -2848,13 +2778,6 @@ typedef struct VP8Common {
 
   YV12_BUFFER_CONFIG temp_scale_frame;
 
-#if CONFIG_POSTPROC
-  YV12_BUFFER_CONFIG post_proc_buffer;
-  YV12_BUFFER_CONFIG post_proc_buffer_int;
-  int post_proc_buffer_int_used;
-  unsigned char *pp_limits_buffer;
-#endif
-
   FRAME_TYPE
   last_frame_type;
   FRAME_TYPE frame_type;
@@ -2882,10 +2805,6 @@ typedef struct VP8Common {
 
   MODE_INFO *mip;
   MODE_INFO *mi;
-#if CONFIG_ERROR_CONCEALMENT
-  MODE_INFO *prev_mip;
-  MODE_INFO *prev_mi;
-#endif
 
   MODE_INFO *show_frame_mi;
   LOOPFILTERTYPE filter_type;
@@ -2923,12 +2842,7 @@ typedef struct VP8Common {
   VP8_HEADER oh;
 #endif
 
-#if CONFIG_MULTITHREAD
   int processor_core_count;
-#endif
-#if CONFIG_POSTPROC
-  struct postproc_state postproc_state;
-#endif
 } VP8_COMMON;
 
 #ifdef __cplusplus
@@ -2971,15 +2885,6 @@ void *vpx_memalign(size_t align, size_t size);
 void *vpx_malloc(size_t size);
 void *vpx_calloc(size_t num, size_t size);
 void vpx_free(void *memblk);
-
-#if CONFIG_VP9_HIGHBITDEPTH
-static INLINE void *vpx_memset16(void *dest, int val, size_t length) {
-  size_t i;
-  uint16_t *dest16 = (uint16_t *)dest;
-  for (i = 0; i < length; i++) *dest16++ = val;
-  return dest;
-}
-#endif
 
 #include <string.h>
 
@@ -3241,27 +3146,9 @@ void vp8_de_alloc_frame_buffers(VP8_COMMON *oci) {
   }
 
   vp8_yv12_de_alloc_frame_buffer(&oci->temp_scale_frame);
-#if CONFIG_POSTPROC
-  vp8_yv12_de_alloc_frame_buffer(&oci->post_proc_buffer);
-  if (oci->post_proc_buffer_int_used) {
-    vp8_yv12_de_alloc_frame_buffer(&oci->post_proc_buffer_int);
-    oci->post_proc_buffer_int_used = 0;
-  }
-
-  vpx_free(oci->pp_limits_buffer);
-  oci->pp_limits_buffer = NULL;
-
-  vpx_free(oci->postproc_state.generated_noise);
-  memset(&oci->postproc_state, 0, sizeof(oci->postproc_state));
-#endif
 
   vpx_free(oci->above_context);
   vpx_free(oci->mip);
-#if CONFIG_ERROR_CONCEALMENT
-  vpx_free(oci->prev_mip);
-  oci->prev_mip = NULL;
-  oci->prev_mi = NULL;
-#endif
 
   oci->above_context = NULL;
   oci->mip = NULL;
@@ -3316,19 +3203,6 @@ int vp8_alloc_frame_buffers(VP8_COMMON *oci, int width, int height) {
       vpx_calloc(sizeof(ENTROPY_CONTEXT_PLANES) * oci->mb_cols, 1);
 
   if (!oci->above_context) goto allocation_fail;
-
-#if CONFIG_POSTPROC
-  if (vp8_yv12_alloc_frame_buffer(&oci->post_proc_buffer, width, height,
-                                  VP8BORDERINPIXELS) < 0) {
-    goto allocation_fail;
-  }
-
-  memset(oci->post_proc_buffer.buffer_alloc, 128,
-         oci->post_proc_buffer.frame_size);
-
-  oci->pp_limits_buffer = vpx_memalign(16, 24 * ((oci->mb_cols + 1) & ~1));
-  if (!oci->pp_limits_buffer) goto allocation_fail;
-#endif
 
   return 0;
 
@@ -4722,60 +4596,22 @@ vp8_prob *vp8_mv_ref_probs(vp8_prob p[VP8_MVREFS - 1],
   return p;
 }
 
-#if VPX_ARCH_ARM
-#include "vpx_ports/arm.h"
-#elif VPX_ARCH_X86 || VPX_ARCH_X86_64
-#include "vpx_ports/x86.h"
-#elif VPX_ARCH_PPC
-#include "vpx_ports/ppc.h"
-#elif VPX_ARCH_MIPS
-#include "vpx_ports/mips.h"
-#elif VPX_ARCH_LOONGARCH
-#include "vpx_ports/loongarch.h"
-#endif
-
-#if CONFIG_MULTITHREAD
-#if HAVE_UNISTD_H
 #include <unistd.h>
-#elif defined(_WIN32)
-#include <windows.h>
-typedef void(WINAPI *PGNSI)(LPSYSTEM_INFO);
-#endif
-#endif
 
-#if CONFIG_MULTITHREAD
 static int get_cpu_count(void) {
   int core_count = 16;
 
-#if HAVE_UNISTD_H
 #if defined(_SC_NPROCESSORS_ONLN)
   core_count = (int)sysconf(_SC_NPROCESSORS_ONLN);
 #elif defined(_SC_NPROC_ONLN)
   core_count = (int)sysconf(_SC_NPROC_ONLN);
 #endif
-#elif defined(_WIN32)
-  {
-#if _WIN32_WINNT < 0x0501
-#error _WIN32_WINNT must target Windows XP or newer.
-#endif
-    SYSTEM_INFO sysinfo;
-    GetNativeSystemInfo(&sysinfo);
-    core_count = (int)sysinfo.dwNumberOfProcessors;
-  }
-#else
-
-#endif
 
   return core_count > 0 ? core_count : 1;
 }
-#endif
 
 void vp8_machine_specific_config(VP8_COMMON *ctx) {
-#if CONFIG_MULTITHREAD
   ctx->processor_core_count = get_cpu_count();
-#else
-  (void)ctx;
-#endif
 }
 
 void vp8_dequant_idct_add_y_block_c(short *q, short *dq, unsigned char *dst,
@@ -5579,8 +5415,6 @@ void vp8_build_inter4x4_predictors_mbuv(MACROBLOCKD *x);
 #endif
 
 #endif
-#if CONFIG_RUNTIME_CPU_DETECT
-#endif
 
 void vp8_copy_mem16x16_c(unsigned char *src, int src_stride, unsigned char *dst,
                          int dst_stride) {
@@ -6076,15 +5910,8 @@ extern "C" {
     (a) = c;                 \
   } while (0)
 
-#if CONFIG_VP9_HIGHBITDEPTH
-
-typedef int64_t tran_high_t;
-typedef int32_t tran_low_t;
-#else
-
 typedef int32_t tran_high_t;
 typedef int16_t tran_low_t;
-#endif
 
 typedef int16_t tran_coef_t;
 
@@ -6166,10 +5993,6 @@ static INLINE int vpx_get_filter_taps(const int16_t *const filter) {
 }
 #endif
 
-#endif
-#if CONFIG_VP9_ENCODER
- struct macroblock_plane;
- struct ScanOrder;
 #endif
 
 #ifdef __cplusplus
@@ -6507,23 +6330,13 @@ static void once(void (*func)(void)) {
   return;
 }
 
-#elif CONFIG_MULTITHREAD && HAVE_PTHREAD_H
+#else
 #include <pthread.h>
 static void once(void (*func)(void)) {
   static pthread_once_t lock = PTHREAD_ONCE_INIT;
   pthread_once(&lock, func);
 }
 
-#else
-
-static void once(void (*func)(void)) {
-  static volatile int done;
-
-  if (!done) {
-    func();
-    done = 1;
-  }
-}
 #endif
 
 #endif
@@ -6641,14 +6454,8 @@ void vp8_build_intra_predictors_mbuv_s(
     unsigned char *uleft, unsigned char *vleft, int left_stride,
     unsigned char *upred_ptr, unsigned char *vpred_ptr, int pred_stride) {
   MB_PREDICTION_MODE uvmode = x->mode_info_context->mbmi.uv_mode;
-#if HAVE_VSX
-
-  unsigned char uleft_col[16];
-  unsigned char vleft_col[16];
-#else
   unsigned char uleft_col[8];
   unsigned char vleft_col[8];
-#endif
   int i;
   intra_pred_fn fn;
 
@@ -6774,24 +6581,9 @@ void vp8_intra4x4_predict(unsigned char *above, unsigned char *yleft,
                           unsigned char *dst, int dst_stride,
                           unsigned char top_left) {
 
-#if HAVE_VSX
-  unsigned char Aboveb[20];
-#else
   unsigned char Aboveb[12];
-#endif
   unsigned char *Above = Aboveb + 4;
-#if HAVE_NEON
-
-  unsigned char Left[8];
-#if VPX_WITH_ASAN
-
-  vp8_zero_array(Left, 8);
-#endif
-#elif HAVE_VSX
-  unsigned char Left[16];
-#else
   unsigned char Left[4];
-#endif
 
   Left[0] = yleft[0];
   Left[1] = yleft[left_stride];
@@ -7218,11 +7010,6 @@ void vp8_loop_filter_frame_yonly(VP8_COMMON *cm, MACROBLOCKD *mbd,
 
   const MODE_INFO *mode_info_context = cm->mi;
 
-#if 0
-    if(default_filt_lvl == 0)
-        return;
-#endif
-
   vp8_loop_filter_frame_init(cm, mbd, default_filt_lvl);
 
   y_ptr = post->y_buffer;
@@ -7305,11 +7092,6 @@ void vp8_loop_filter_partial_frame(VP8_COMMON *cm, MACROBLOCKD *mbd,
   FRAME_TYPE frame_type = cm->frame_type;
 
   const MODE_INFO *mode_info_context;
-
-#if 0
-    if(default_filt_lvl == 0)
-        return;
-#endif
 
   vp8_loop_filter_frame_init(cm, mbd, default_filt_lvl);
 
@@ -7766,135 +7548,16 @@ static void setup_rtcd_internal(void)
 #ifndef VPX_VPX_UTIL_VPX_PTHREAD_H_
 #define VPX_VPX_UTIL_VPX_PTHREAD_H_
 
-#if CONFIG_MULTITHREAD
-
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-#if defined(_WIN32) && !HAVE_PTHREAD_H
-
-#undef NOMINMAX
-#define NOMINMAX
-#undef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#include <process.h>
-#include <stddef.h>
-#include <windows.h>
-typedef HANDLE pthread_t;
-typedef SRWLOCK pthread_mutex_t;
-
-#if _WIN32_WINNT < 0x0600
-#error _WIN32_WINNT must target Windows Vista / Server 2008 or newer.
-#endif
-typedef CONDITION_VARIABLE pthread_cond_t;
-
-#ifndef WINAPI_FAMILY_PARTITION
-#define WINAPI_PARTITION_DESKTOP 1
-#define WINAPI_FAMILY_PARTITION(x) x
-#endif
-
-#if !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
-#define USE_CREATE_THREAD
-#endif
-
-#if defined(__GNUC__) && \
-    (__GNUC__ > 4 || (__GNUC__ == 4 && __GNUC_MINOR__ >= 2))
-#define THREADFN __attribute__((force_align_arg_pointer)) unsigned int __stdcall
-#else
-#define THREADFN unsigned int __stdcall
-#endif
-#define THREAD_EXIT_SUCCESS 0
-
-static INLINE int pthread_create(pthread_t *const thread, const void *attr,
-                                 unsigned int(__stdcall *start)(void *),
-                                 void *arg) {
-  (void)attr;
-#ifdef USE_CREATE_THREAD
-  *thread = CreateThread(NULL,
-                         0,
-                         start, arg, 0,
-                         NULL);
-#else
-  *thread = (pthread_t)_beginthreadex(NULL,
-                                      0,
-                                      start, arg, 0,
-                                      NULL);
-#endif
-  if (*thread == NULL) return 1;
-  SetThreadPriority(*thread, THREAD_PRIORITY_ABOVE_NORMAL);
-  return 0;
-}
-
-static INLINE int pthread_join(pthread_t thread, void **value_ptr) {
-  (void)value_ptr;
-  return (WaitForSingleObject(thread, INFINITE) != WAIT_OBJECT_0 ||
-          CloseHandle(thread) == 0);
-}
-
-static INLINE int pthread_mutex_init(pthread_mutex_t *const mutex,
-                                     void *mutexattr) {
-  (void)mutexattr;
-  InitializeSRWLock(mutex);
-  return 0;
-}
-
-static INLINE int pthread_mutex_trylock(pthread_mutex_t *const mutex) {
-  return TryAcquireSRWLockExclusive(mutex) ? 0 : EBUSY;
-}
-
-static INLINE int pthread_mutex_lock(pthread_mutex_t *const mutex) {
-  AcquireSRWLockExclusive(mutex);
-  return 0;
-}
-
-static INLINE int pthread_mutex_unlock(pthread_mutex_t *const mutex) {
-  ReleaseSRWLockExclusive(mutex);
-  return 0;
-}
-
-static INLINE int pthread_mutex_destroy(pthread_mutex_t *const mutex) {
-  (void)mutex;
-  return 0;
-}
-
-static INLINE int pthread_cond_destroy(pthread_cond_t *const condition) {
-  (void)condition;
-  return 0;
-}
-
-static INLINE int pthread_cond_init(pthread_cond_t *const condition,
-                                    void *cond_attr) {
-  (void)cond_attr;
-  InitializeConditionVariable(condition);
-  return 0;
-}
-
-static INLINE int pthread_cond_signal(pthread_cond_t *const condition) {
-  WakeConditionVariable(condition);
-  return 0;
-}
-
-static INLINE int pthread_cond_broadcast(pthread_cond_t *const condition) {
-  WakeAllConditionVariable(condition);
-  return 0;
-}
-
-static INLINE int pthread_cond_wait(pthread_cond_t *const condition,
-                                    pthread_mutex_t *const mutex) {
-  const int ok = SleepConditionVariableSRW(condition, mutex, INFINITE, 0);
-  return !ok;
-}
-#else
 #include <pthread.h>
 #define THREADFN void *
 #define THREAD_EXIT_SUCCESS NULL
-#endif
 
 #ifdef __cplusplus
 }
-#endif
-
 #endif
 
 #endif
@@ -8012,13 +7675,6 @@ static INLINE int vp8_treed_read(
 extern "C" {
 #endif
 
-#if CONFIG_OS_SUPPORT && CONFIG_MULTITHREAD
-
-#if defined(_WIN32) && !HAVE_PTHREAD_H
-
-#include <windows.h>
-#else
-
 #ifdef __APPLE__
 #include <mach/mach_init.h>
 #include <mach/semaphore.h>
@@ -8028,20 +7684,6 @@ extern "C" {
 #else
 #include <semaphore.h>
 #endif
-#endif
-
-#if defined(_WIN32) && !HAVE_PTHREAD_H
-#define vp8_sem_t HANDLE
-#define vp8_sem_init(sem, pshared, value) \
-  (int)((*sem = CreateSemaphore(NULL, value, 32768, NULL)) == NULL)
-#define vp8_sem_wait(sem) \
-  (int)(WAIT_OBJECT_0 != WaitForSingleObject(*sem, INFINITE))
-#define vp8_sem_post(sem) ReleaseSemaphore(*sem, 1, NULL)
-#define vp8_sem_destroy(sem) \
-  if (*sem) ((int)(CloseHandle(*sem)) == TRUE)
-#define thread_sleep(nms) Sleep(nms)
-
-#else
 
 #ifdef __APPLE__
 #define vp8_sem_t semaphore_t
@@ -8073,13 +7715,7 @@ static INLINE int vp8_sem_wait(vp8_sem_t *sem) {
 #define thread_sleep(nms) sched_yield();
 #endif
 
-#endif
-
-#if VPX_ARCH_X86 || VPX_ARCH_X86_64
-#include "vpx_ports/x86.h"
-#else
 #define x86_pause_hint()
-#endif
 
 #ifndef VPX_VPX_UTIL_VPX_ATOMICS_H_
 #define VPX_VPX_UTIL_VPX_ATOMICS_H_
@@ -8087,8 +7723,6 @@ static INLINE int vp8_sem_wait(vp8_sem_t *sem) {
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#if CONFIG_OS_SUPPORT && CONFIG_MULTITHREAD
 
 #if !defined(__has_builtin)
 #define __has_builtin(x) 0
@@ -8107,16 +7741,7 @@ extern "C" {
   do {                              \
   } while (0)
 #else
-#if VPX_ARCH_X86 || VPX_ARCH_X86_64
-
-#define vpx_atomic_memory_barrier() __asm__ __volatile__("" ::: "memory")
-#elif VPX_ARCH_ARM
-#define vpx_atomic_memory_barrier() __asm__ __volatile__("dmb ish" ::: "memory")
-#elif VPX_ARCH_MIPS
-#define vpx_atomic_memory_barrier() __asm__ __volatile__("sync" ::: "memory")
-#else
 #error Unsupported architecture!
-#endif
 #endif
 #endif
 
@@ -8152,8 +7777,6 @@ static INLINE int vpx_atomic_load_acquire(const vpx_atomic_int *atomic) {
 #undef VPX_USE_ATOMIC_BUILTINS
 #undef vpx_atomic_memory_barrier
 
-#endif
-
 #ifdef __cplusplus
 }
 #endif
@@ -8169,16 +7792,10 @@ static INLINE void vp8_atomic_spin_wait(
   }
 }
 
-#endif
-
 #ifdef __cplusplus
 }
 #endif
 
-#endif
-
-#if CONFIG_ERROR_CONCEALMENT
-#include "ec_types.h"
 #endif
 
 #ifdef __cplusplus
@@ -8222,8 +7839,6 @@ typedef struct VP8D_COMP {
 
   FRAGMENT_DATA fragments;
 
-#if CONFIG_MULTITHREAD
-
   vpx_atomic_int b_multithreaded_rd;
   int max_threads;
   int current_mb_col_main;
@@ -8249,8 +7864,6 @@ typedef struct VP8D_COMP {
   vp8_sem_t *h_event_start_decoding;
   vp8_sem_t h_event_end_decoding;
 
-#endif
-
   int ready_for_new_data;
 
   vp8_prob prob_intra;
@@ -8258,11 +7871,6 @@ typedef struct VP8D_COMP {
   vp8_prob prob_gf;
   vp8_prob prob_skip_false;
 
-#if CONFIG_ERROR_CONCEALMENT
-  MB_OVERLAP *overlaps;
-
-  unsigned int mvs_corrupt_from_mb;
-#endif
   int ec_enabled;
   int ec_active;
   int decoded_key_frame;
@@ -8271,10 +7879,8 @@ typedef struct VP8D_COMP {
 
   vpx_decrypt_cb decrypt_cb;
   void *decrypt_state;
-#if CONFIG_MULTITHREAD
 
   int restart_threads;
-#endif
 } VP8D_COMP;
 
 void vp8cx_init_de_quantizer(VP8D_COMP *pbi);
@@ -8308,9 +7914,6 @@ int vp8_decode_mb_tokens(VP8D_COMP *, MACROBLOCKD *);
 
 #ifndef VPX_VP8_COMMON_INVTRANS_H_
 #define VPX_VP8_COMMON_INVTRANS_H_
-
-#if CONFIG_MULTITHREAD
-#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -8373,9 +7976,6 @@ void vp8_decode_mode_mvs(VP8D_COMP *);
 #endif
 
 #endif
-#if CONFIG_ERROR_CONCEALMENT
-#include "error_concealment.h"
-#endif
 
 #ifndef VPX_VP8_DECODER_DECODERTHREADING_H_
 #define VPX_VP8_DECODER_DECODERTHREADING_H_
@@ -8384,13 +7984,11 @@ void vp8_decode_mode_mvs(VP8D_COMP *);
 extern "C" {
 #endif
 
-#if CONFIG_MULTITHREAD
 int vp8mt_decode_mb_rows(VP8D_COMP *pbi, MACROBLOCKD *xd);
 void vp8_decoder_remove_threads(VP8D_COMP *pbi);
 void vp8_decoder_create_threads(VP8D_COMP *pbi);
 void vp8mt_alloc_temp_buffers(VP8D_COMP *pbi, int width, int prev_mb_rows);
 void vp8mt_de_alloc_temp_buffers(VP8D_COMP *pbi, int mb_rows);
-#endif
 
 #ifdef __cplusplus
 }
@@ -8454,11 +8052,7 @@ static void decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
                               unsigned int mb_idx) {
   MB_PREDICTION_MODE mode;
   int i;
-#if CONFIG_ERROR_CONCEALMENT
-  int corruption_detected = 0;
-#else
   (void)mb_idx;
-#endif
 
   if (xd->mode_info_context->mbmi.mb_skip_coeff) {
     vp8_reset_mb_tokens_context(xd);
@@ -8472,27 +8066,6 @@ static void decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
   mode = xd->mode_info_context->mbmi.mode;
 
   if (xd->segmentation_enabled) vp8_mb_init_dequantizer(pbi, xd);
-
-#if CONFIG_ERROR_CONCEALMENT
-
-  if (pbi->ec_active) {
-    int throw_residual;
-
-    throw_residual =
-        (!pbi->independent_partitions && pbi->frame_corrupt_residual);
-    throw_residual = (throw_residual || vp8dx_bool_error(xd->current_bc));
-
-    if ((mb_idx >= pbi->mvs_corrupt_from_mb || throw_residual)) {
-
-      pbi->frame_corrupt_residual = 1;
-      memset(xd->qcoeff, 0, sizeof(xd->qcoeff));
-
-      corruption_detected = 1;
-
-      memset(xd->eobs, 0, 25);
-    }
-  }
-#endif
 
   if (xd->mode_info_context->mbmi.ref_frame == INTRA_FRAME) {
     vp8_build_intra_predictors_mbuv_s(
@@ -8538,12 +8111,6 @@ static void decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
   } else {
     vp8_build_inter_predictors_mb(xd);
   }
-
-#if CONFIG_ERROR_CONCEALMENT
-  if (corruption_detected) {
-    return;
-  }
-#endif
 
   if (!xd->mode_info_context->mbmi.mb_skip_coeff) {
 
@@ -8834,20 +8401,6 @@ static void decode_mb_rows(VP8D_COMP *pbi) {
       xd->mb_to_left_edge = -((mb_col * 16) << 3);
       xd->mb_to_right_edge = ((pc->mb_cols - 1 - mb_col) * 16) << 3;
 
-#if CONFIG_ERROR_CONCEALMENT
-      {
-        int corrupt_residual =
-            (!pbi->independent_partitions && pbi->frame_corrupt_residual) ||
-            vp8dx_bool_error(xd->current_bc);
-        if (pbi->ec_active &&
-            xd->mode_info_context->mbmi.ref_frame == INTRA_FRAME &&
-            corrupt_residual) {
-
-          vp8_interpolate_motion(xd, mb_row, mb_col, pc->mb_rows, pc->mb_cols);
-        }
-      }
-#endif
-
       xd->dst.y_buffer = dst_buffer[0] + recon_yoffset;
       xd->dst.u_buffer = dst_buffer[1] + recon_uvoffset;
       xd->dst.v_buffer = dst_buffer[2] + recon_uvoffset;
@@ -9082,8 +8635,6 @@ static void setup_token_decoder(VP8D_COMP *pbi,
     bool_decoder++;
   }
 
-#if CONFIG_MULTITHREAD
-
   if (pbi->decoding_thread_count > num_token_partitions - 1) {
     pbi->decoding_thread_count = num_token_partitions - 1;
   }
@@ -9091,7 +8642,6 @@ static void setup_token_decoder(VP8D_COMP *pbi,
     assert(pbi->common.mb_rows > 0);
     pbi->decoding_thread_count = pbi->common.mb_rows - 1;
   }
-#endif
 }
 
 static void init_frame(VP8D_COMP *pbi) {
@@ -9356,18 +8906,8 @@ int vp8_decode_frame(VP8D_COMP *pbi) {
   if (pc->frame_type != KEY_FRAME) {
 
     pc->refresh_golden_frame = vp8_read_bit(bc);
-#if CONFIG_ERROR_CONCEALMENT
-
-    xd->corrupted |= vp8dx_bool_error(bc);
-    if (pbi->ec_active && xd->corrupted) pc->refresh_golden_frame = 0;
-#endif
 
     pc->refresh_alt_ref_frame = vp8_read_bit(bc);
-#if CONFIG_ERROR_CONCEALMENT
-
-    xd->corrupted |= vp8dx_bool_error(bc);
-    if (pbi->ec_active && xd->corrupted) pc->refresh_alt_ref_frame = 0;
-#endif
 
     pc->copy_buffer_to_gf = 0;
 
@@ -9375,45 +8915,22 @@ int vp8_decode_frame(VP8D_COMP *pbi) {
       pc->copy_buffer_to_gf = vp8_read_literal(bc, 2);
     }
 
-#if CONFIG_ERROR_CONCEALMENT
-
-    xd->corrupted |= vp8dx_bool_error(bc);
-    if (pbi->ec_active && xd->corrupted) pc->copy_buffer_to_gf = 0;
-#endif
-
     pc->copy_buffer_to_arf = 0;
 
     if (!pc->refresh_alt_ref_frame) {
       pc->copy_buffer_to_arf = vp8_read_literal(bc, 2);
     }
 
-#if CONFIG_ERROR_CONCEALMENT
-
-    xd->corrupted |= vp8dx_bool_error(bc);
-    if (pbi->ec_active && xd->corrupted) pc->copy_buffer_to_arf = 0;
-#endif
-
     pc->ref_frame_sign_bias[GOLDEN_FRAME] = vp8_read_bit(bc);
     pc->ref_frame_sign_bias[ALTREF_FRAME] = vp8_read_bit(bc);
   }
 
   pc->refresh_entropy_probs = vp8_read_bit(bc);
-#if CONFIG_ERROR_CONCEALMENT
-
-  xd->corrupted |= vp8dx_bool_error(bc);
-  if (pbi->ec_active && xd->corrupted) pc->refresh_entropy_probs = 0;
-#endif
   if (pc->refresh_entropy_probs == 0) {
     pc->lfc = pc->fc;
   }
 
   pc->refresh_last_frame = pc->frame_type == KEY_FRAME || vp8_read_bit(bc);
-
-#if CONFIG_ERROR_CONCEALMENT
-
-  xd->corrupted |= vp8dx_bool_error(bc);
-  if (pbi->ec_active && xd->corrupted) pc->refresh_last_frame = 1;
-#endif
 
   {
     pbi->independent_partitions = 1;
@@ -9440,18 +8957,9 @@ int vp8_decode_frame(VP8D_COMP *pbi) {
 
   vp8_decode_mode_mvs(pbi);
 
-#if CONFIG_ERROR_CONCEALMENT
-  if (pbi->ec_active &&
-      pbi->mvs_corrupt_from_mb < (unsigned int)pc->mb_cols * pc->mb_rows) {
-
-    vp8_estimate_missing_mvs(pbi);
-  }
-#endif
-
   memset(pc->above_context, 0, sizeof(ENTROPY_CONTEXT_PLANES) * pc->mb_cols);
   pbi->frame_corrupt_residual = 0;
 
-#if CONFIG_MULTITHREAD
   if (vpx_atomic_load_acquire(&pbi->b_multithreaded_rd) &&
       pc->multi_token_partition != ONE_PARTITION) {
     unsigned int thread;
@@ -9465,7 +8973,6 @@ int vp8_decode_frame(VP8D_COMP *pbi) {
       corrupt_tokens |= pbi->mb_row_di[thread].mbd.corrupted;
     }
   } else
-#endif
   {
     decode_mb_rows(pbi);
     corrupt_tokens |= xd->corrupted;
@@ -9609,11 +9116,6 @@ static const unsigned char mbsplit_fill_offset[4][16] = {
 static void mb_mode_mv_init(VP8D_COMP *pbi) {
   vp8_reader *const bc = &pbi->mbc[8];
   MV_CONTEXT *const mvc = pbi->common.fc.mvc;
-
-#if CONFIG_ERROR_CONCEALMENT
-
-  pbi->mvs_corrupt_from_mb = UINT_MAX;
-#endif
 
   pbi->common.mb_no_coeff_skip = (int)vp8_read_bit(bc);
 
@@ -9914,18 +9416,6 @@ static void read_mb_modes_mv(VP8D_COMP *pbi, MODE_INFO *mi,
       mbmi->mv.as_int = 0;
     }
 
-#if CONFIG_ERROR_CONCEALMENT
-    if (pbi->ec_enabled && (mbmi->mode != SPLITMV)) {
-      mi->bmi[0].mv.as_int = mi->bmi[1].mv.as_int = mi->bmi[2].mv.as_int =
-          mi->bmi[3].mv.as_int = mi->bmi[4].mv.as_int = mi->bmi[5].mv.as_int =
-              mi->bmi[6].mv.as_int = mi->bmi[7].mv.as_int =
-                  mi->bmi[8].mv.as_int = mi->bmi[9].mv.as_int =
-                      mi->bmi[10].mv.as_int = mi->bmi[11].mv.as_int =
-                          mi->bmi[12].mv.as_int = mi->bmi[13].mv.as_int =
-                              mi->bmi[14].mv.as_int = mi->bmi[15].mv.as_int =
-                                  mbmi->mv.as_int;
-    }
-#endif
   } else {
 
     mbmi->mv.as_int = 0;
@@ -9996,21 +9486,8 @@ void vp8_decode_mode_mvs(VP8D_COMP *pbi) {
     pbi->mb.mb_to_right_edge = mb_to_right_edge_start;
 
     while (++mb_col < pbi->common.mb_cols) {
-#if CONFIG_ERROR_CONCEALMENT
-      int mb_num = mb_row * pbi->common.mb_cols + mb_col;
-#endif
 
       decode_mb_mode_mvs(pbi, mi);
-
-#if CONFIG_ERROR_CONCEALMENT
-
-      if (vp8dx_bool_error(&pbi->mbc[8]) &&
-          mb_num < (int)pbi->mvs_corrupt_from_mb) {
-        pbi->mvs_corrupt_from_mb = mb_num;
-
-        return;
-      }
-#endif
 
       pbi->mb.mb_to_left_edge -= (16 << 3);
       pbi->mb.mb_to_right_edge -= (16 << 3);
@@ -10212,10 +9689,6 @@ int vp8_decode_mb_tokens(VP8D_COMP *dx, MACROBLOCKD *x) {
 #define once_state vp8_onyxd_if_c_once_state
 #undef VPX_VPX_PORTS_VPX_ONCE_H_
 
-#if CONFIG_POSTPROC
-#include "vp8/common/postproc.h"
-#endif
-
 #ifndef VPX_VP8_COMMON_SWAPYV12BUFFER_H_
 #define VPX_VP8_COMMON_SWAPYV12BUFFER_H_
 
@@ -10241,11 +9714,7 @@ void vp8_swap_yv12_buffer(YV12_BUFFER_CONFIG *new_frame,
 extern "C" {
 #endif
 
-#if (VPX_ARCH_X86 || VPX_ARCH_X86_64) && HAVE_MMX
-extern void vpx_clear_system_state(void);
-#else
 #define vpx_clear_system_state()
-#endif
 
 #ifdef __cplusplus
 }
@@ -10279,31 +9748,19 @@ static void once(void (*func)(void)) {
   return;
 }
 
-#elif CONFIG_MULTITHREAD && HAVE_PTHREAD_H
+#else
 #include <pthread.h>
 static void once(void (*func)(void)) {
   static pthread_once_t lock = PTHREAD_ONCE_INIT;
   pthread_once(&lock, func);
 }
 
-#else
-
-static void once(void (*func)(void)) {
-  static volatile int done;
-
-  if (!done) {
-    func();
-    done = 1;
-  }
-}
 #endif
 
 #endif
 
 #ifndef VPX_VPX_PORTS_VPX_TIMER_H_
 #define VPX_VPX_PORTS_VPX_TIMER_H_
-
-#if CONFIG_OS_SUPPORT
 
 #if defined(_WIN32)
 
@@ -10374,30 +9831,6 @@ static INLINE int64_t vpx_usec_timer_elapsed(struct vpx_usec_timer *t) {
 #endif
 }
 
-#else
-
-#ifndef timersub_ns
-#define timersub_ns(a, b, result)
-#endif
-
-struct vpx_usec_timer {
-  void *dummy;
-};
-
-static INLINE void vpx_usec_timer_start(struct vpx_usec_timer *t) {}
-
-static INLINE void vpx_usec_timer_mark(struct vpx_usec_timer *t) {}
-
-static INLINE int vpx_usec_timer_elapsed(struct vpx_usec_timer *t) { return 0; }
-
-#endif
-
-#endif
-#if CONFIG_ERROR_CONCEALMENT
-#include "error_concealment.h"
-#endif
-#if VPX_ARCH_ARM
-#include "vpx_ports/arm.h"
 #endif
 
 extern void vp8_init_loop_filter(VP8_COMMON *cm);
@@ -10415,9 +9848,6 @@ static void initialize_dec(void) {
 }
 
 static void remove_decompressor(VP8D_COMP *pbi) {
-#if CONFIG_ERROR_CONCEALMENT
-  vp8_de_alloc_overlap_lists(pbi);
-#endif
   vp8_remove_common(&pbi->common);
   vpx_free(pbi);
 }
@@ -10448,13 +9878,8 @@ static struct VP8D_COMP *create_decompressor(VP8D_CONFIG *oxcf) {
 
   pbi->common.error.setjmp = 0;
 
-#if CONFIG_ERROR_CONCEALMENT
-  pbi->ec_enabled = oxcf->error_concealment;
-  pbi->overlaps = NULL;
-#else
   (void)oxcf;
   pbi->ec_enabled = 0;
-#endif
 
   pbi->ec_active = 0;
 
@@ -10676,24 +10101,6 @@ int vp8dx_receive_compressed_data(VP8D_COMP *pbi) {
     cm->show_frame_mi = cm->mi;
   }
 
-#if CONFIG_ERROR_CONCEALMENT
-
-  if (pbi->ec_enabled && pbi->common.prev_mi) {
-    MODE_INFO *tmp = pbi->common.prev_mi;
-    int row, col;
-    pbi->common.prev_mi = pbi->common.mi;
-    pbi->common.mi = tmp;
-
-    for (row = 0; row < pbi->common.mb_rows; ++row) {
-      for (col = 0; col < pbi->common.mb_cols; ++col) {
-        const int i = row * pbi->common.mode_info_stride + col;
-        pbi->common.mi[i].mbmi.segment_id =
-            pbi->common.prev_mi[i].mbmi.segment_id;
-      }
-    }
-  }
-#endif
-
   pbi->ready_for_new_data = 0;
 
 decode_exit:
@@ -10710,9 +10117,6 @@ int vp8dx_get_raw_frame(VP8D_COMP *pbi, YV12_BUFFER_CONFIG *sd,
 
   pbi->ready_for_new_data = 1;
 
-#if CONFIG_POSTPROC
-  ret = vp8_post_proc_frame(&pbi->common, sd, flags);
-#else
   (void)flags;
 
   if (pbi->common.frame_to_show) {
@@ -10725,7 +10129,6 @@ int vp8dx_get_raw_frame(VP8D_COMP *pbi, YV12_BUFFER_CONFIG *sd,
     ret = -1;
   }
 
-#endif
   vpx_clear_system_state();
   return ret;
 }
@@ -10748,7 +10151,6 @@ int vp8_create_decoder_instances(struct frame_buffers *fb, VP8D_CONFIG *oxcf) {
   fb->pbi[0] = create_decompressor(oxcf);
   if (!fb->pbi[0]) return VPX_CODEC_ERROR;
 
-#if CONFIG_MULTITHREAD
   if (setjmp(fb->pbi[0]->common.error.jmp)) {
     fb->pbi[0]->common.error.setjmp = 0;
     vp8_remove_decoder_instances(fb);
@@ -10761,7 +10163,6 @@ int vp8_create_decoder_instances(struct frame_buffers *fb, VP8D_CONFIG *oxcf) {
   fb->pbi[0]->max_threads = oxcf->max_threads;
   vp8_decoder_create_threads(fb->pbi[0]);
   fb->pbi[0]->common.error.setjmp = 0;
-#endif
   return VPX_CODEC_OK;
 }
 
@@ -10769,9 +10170,7 @@ int vp8_remove_decoder_instances(struct frame_buffers *fb) {
   VP8D_COMP *pbi = fb->pbi[0];
 
   if (!pbi) return VPX_CODEC_ERROR;
-#if CONFIG_MULTITHREAD
   vp8_decoder_remove_threads(pbi);
-#endif
 
   remove_decompressor(pbi);
   fb->pbi[0] = NULL;
@@ -10786,9 +10185,6 @@ int vp8dx_get_quantizer(const VP8D_COMP *pbi) {
 
 #if !defined(_WIN32) && CONFIG_OS_SUPPORT == 1
 #include <unistd.h>
-#endif
-#if CONFIG_ERROR_CONCEALMENT
-#include "error_concealment.h"
 #endif
 
 #define CALLOC_ARRAY(p, n) \
@@ -10853,11 +10249,7 @@ static void mt_decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
                                  unsigned int mb_idx) {
   MB_PREDICTION_MODE mode;
   int i;
-#if CONFIG_ERROR_CONCEALMENT
-  int corruption_detected = 0;
-#else
   (void)mb_idx;
-#endif
 
   if (xd->mode_info_context->mbmi.mb_skip_coeff) {
     vp8_reset_mb_tokens_context(xd);
@@ -10871,27 +10263,6 @@ static void mt_decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
   mode = xd->mode_info_context->mbmi.mode;
 
   if (xd->segmentation_enabled) vp8_mb_init_dequantizer(pbi, xd);
-
-#if CONFIG_ERROR_CONCEALMENT
-
-  if (pbi->ec_active) {
-    int throw_residual;
-
-    throw_residual =
-        (!pbi->independent_partitions && pbi->frame_corrupt_residual);
-    throw_residual = (throw_residual || vp8dx_bool_error(xd->current_bc));
-
-    if ((mb_idx >= pbi->mvs_corrupt_from_mb || throw_residual)) {
-
-      pbi->frame_corrupt_residual = 1;
-      memset(xd->qcoeff, 0, sizeof(xd->qcoeff));
-
-      corruption_detected = 1;
-
-      memset(xd->eobs, 0, 25);
-    }
-  }
-#endif
 
   if (xd->mode_info_context->mbmi.ref_frame == INTRA_FRAME) {
     vp8_build_intra_predictors_mbuv_s(
@@ -10957,12 +10328,6 @@ static void mt_decode_macroblock(VP8D_COMP *pbi, MACROBLOCKD *xd,
   } else {
     vp8_build_inter_predictors_mb(xd);
   }
-
-#if CONFIG_ERROR_CONCEALMENT
-  if (corruption_detected) {
-    return;
-  }
-#endif
 
   if (!xd->mode_info_context->mbmi.mb_skip_coeff) {
 
@@ -11113,20 +10478,6 @@ static void mt_decode_mb_rows(VP8D_COMP *pbi, MACROBLOCKD *xd,
 
       xd->mb_to_left_edge = -((mb_col * 16) << 3);
       xd->mb_to_right_edge = ((pc->mb_cols - 1 - mb_col) * 16) << 3;
-
-#if CONFIG_ERROR_CONCEALMENT
-      {
-        int corrupt_residual =
-            (!pbi->independent_partitions && pbi->frame_corrupt_residual) ||
-            vp8dx_bool_error(xd->current_bc);
-        if (pbi->ec_active &&
-            (xd->mode_info_context->mbmi.ref_frame == INTRA_FRAME) &&
-            corrupt_residual) {
-
-          vp8_interpolate_motion(xd, mb_row, mb_col, pc->mb_rows, pc->mb_cols);
-        }
-      }
-#endif
 
       xd->dst.y_buffer = dst_buffer[0] + recon_yoffset;
       xd->dst.u_buffer = dst_buffer[1] + recon_uvoffset;
@@ -11629,9 +10980,6 @@ int vp8mt_decode_mb_rows(VP8D_COMP *pbi, MACROBLOCKD *xd) {
 #define VERSION_STRING_NOSP "v1.17.0"
 #define VERSION_STRING      " v1.17.0"
 #endif
-#if CONFIG_ERROR_CONCEALMENT
-#include "decoder/error_concealment.h"
-#endif
 
 #define VP8_CAP_POSTPROC (CONFIG_POSTPROC ? VPX_CODEC_CAP_POSTPROC : 0)
 #define VP8_CAP_ERROR_CONCEALMENT \
@@ -11647,10 +10995,8 @@ struct vpx_codec_alg_priv {
   vpx_codec_dec_cfg_t cfg;
   vp8_stream_info_t si;
   int decoder_init;
-#if CONFIG_MULTITHREAD
 
   int restart_threads;
-#endif
   int postproc_cfg_set;
   vp8_postproc_cfg_t postproc_cfg;
   vpx_decrypt_cb decrypt_cb;
@@ -11899,7 +11245,6 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
 
   if ((ctx->si.h != h) || (ctx->si.w != w)) resolution_change = 1;
 
-#if CONFIG_MULTITHREAD
   if (!res && ctx->restart_threads) {
     VP8D_COMP *pbi = ctx->yv12_frame_buffers.pbi[0];
     VP8_COMMON *const pc = &pbi->common;
@@ -11918,7 +11263,6 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
     ctx->restart_threads = 0;
     pbi->common.error.setjmp = 0;
   }
-#endif
 
   if (!res && !ctx->decoder_init) {
     VP8D_CONFIG oxcf;
@@ -11959,9 +11303,7 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
     VP8_COMMON *const pc = &pbi->common;
     if (resolution_change) {
       MACROBLOCKD *const xd = &pbi->mb;
-#if CONFIG_MULTITHREAD
       int i;
-#endif
       pc->Width = ctx->si.w;
       pc->Height = ctx->si.h;
       {
@@ -11989,11 +11331,9 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
                              "Invalid frame height");
         }
 
-#if CONFIG_MULTITHREAD
         if (vpx_atomic_load_acquire(&pbi->b_multithreaded_rd)) {
           vp8mt_de_alloc_temp_buffers(pbi, pc->mb_rows);
         }
-#endif
 
         pbi->decoded_key_frame = 0;
         if (vp8_alloc_frame_buffers(pc, pc->Width, pc->Height)) {
@@ -12004,43 +11344,15 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
         xd->pre = pc->yv12_fb[pc->lst_fb_idx];
         xd->dst = pc->yv12_fb[pc->new_fb_idx];
 
-#if CONFIG_MULTITHREAD
         for (i = 0; i < pbi->allocated_decoding_thread_count; ++i) {
           pbi->mb_row_di[i].mbd.dst = pc->yv12_fb[pc->new_fb_idx];
           vp8_build_block_doffsets(&pbi->mb_row_di[i].mbd);
         }
-#endif
         vp8_build_block_doffsets(&pbi->mb);
 
-#if CONFIG_ERROR_CONCEALMENT
-
-        if (pbi->ec_enabled) {
-
-          pc->prev_mip = vpx_calloc((pc->mb_cols + 1) * (pc->mb_rows + 1),
-                                    sizeof(MODE_INFO));
-
-          if (!pc->prev_mip) {
-            vp8_de_alloc_frame_buffers(pc);
-            vpx_internal_error(&pc->error, VPX_CODEC_MEM_ERROR,
-                               "Failed to allocate"
-                               "last frame MODE_INFO array");
-          }
-
-          pc->prev_mi = pc->prev_mip + pc->mode_info_stride + 1;
-
-          if (vp8_alloc_overlap_lists(pbi))
-            vpx_internal_error(&pc->error, VPX_CODEC_MEM_ERROR,
-                               "Failed to allocate overlap lists "
-                               "for error concealment");
-        }
-
-#endif
-
-#if CONFIG_MULTITHREAD
         if (vpx_atomic_load_acquire(&pbi->b_multithreaded_rd)) {
           vp8mt_alloc_temp_buffers(pbi, pc->Width, 0);
         }
-#endif
       }
 
       pbi->common.error.setjmp = 0;
@@ -12057,13 +11369,11 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
         pc->fb_idx_ref_cnt[pc->new_fb_idx]--;
       }
       pbi->common.error.setjmp = 0;
-#if CONFIG_MULTITHREAD
       if (pbi->restart_threads) {
         ctx->si.w = 0;
         ctx->si.h = 0;
         ctx->restart_threads = 1;
       }
-#endif
       res = update_error_state(ctx, &pbi->common.error);
       return res;
     }
@@ -12071,9 +11381,7 @@ static vpx_codec_err_t vp8_decode(vpx_codec_alg_priv_t *ctx,
     pbi->common.error.setjmp = 1;
 
     pbi->fragments = ctx->fragments;
-#if CONFIG_MULTITHREAD
     pbi->restart_threads = 0;
-#endif
     ctx->user_priv = user_priv;
     if (vp8dx_receive_compressed_data(pbi)) {
       res = update_error_state(ctx, &pbi->common.error);
@@ -12189,22 +11497,9 @@ static vpx_codec_err_t vp8_get_quantizer(vpx_codec_alg_priv_t *ctx,
 
 static vpx_codec_err_t vp8_set_postproc(vpx_codec_alg_priv_t *ctx,
                                         va_list args) {
-#if CONFIG_POSTPROC
-  vp8_postproc_cfg_t *data = va_arg(args, vp8_postproc_cfg_t *);
-
-  if (data) {
-    ctx->postproc_cfg_set = 1;
-    ctx->postproc_cfg = *((vp8_postproc_cfg_t *)data);
-    return VPX_CODEC_OK;
-  } else {
-    return VPX_CODEC_INVALID_PARAM;
-  }
-
-#else
   (void)ctx;
   (void)args;
   return VPX_CODEC_INCAPABLE;
-#endif
 }
 
 static vpx_codec_err_t vp8_get_last_ref_updates(vpx_codec_alg_priv_t *ctx,

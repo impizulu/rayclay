@@ -1,8 +1,8 @@
 /*
     theme.h - this app's design tokens
 
-    A desktop's two appearances: graphite or silver panels, a system blue for the one
-    action and the selection, hairlines that barely show. The selector reads only
+    A desktop's two appearances: graphite or silver panels, the app's own green for the
+    one action and the selection, hairlines that barely show. The selector reads only
     rcGetStyle(), so this file restyles the page and the selector together, and the
     button in the page's top bar flips both while they run.
 */
@@ -41,8 +41,10 @@ static inline RC_Style app_style(bool dark) {
         s.border     = rcRgb(208, 208, 213);
     }
     s.chrome       = s.background;
-    s.primary      = rcRgb( 11,  98, 214);     /* the action, the selected row */
-    s.primaryHover = rcRgb( 10, 108, 224);
+    /* Glance's green: the action, the selected row. White reads 5.6:1 on it, and the
+       selected row's quieter date and size (white at 0.863) 4.6:1. */
+    s.primary      = rcRgb( 19, 119,  67);
+    s.primaryHover = rcRgb( 21, 128,  61);
     s.radius       = 8.0f;
     return s;
 }

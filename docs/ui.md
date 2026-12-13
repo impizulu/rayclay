@@ -1,7 +1,6 @@
 # Building the UI
 
-The UI is element macros with designated options in their struct's order; [api.md](api.md) lists
-every call and field.
+The UI is element macros with designated options; [api.md](api.md) lists every call and field.
 
 ## Layout
 
@@ -12,19 +11,18 @@ until sized; its children sit at its start, unstretched (`items-stretch` stretch
   `"50vw"`, `"8rem"`. Clamps (`.wMin`...) take `RC_VAL(n)` px and bound any axis, `%` too.
 - `.align` is two letters, vertical then horizontal: `t` `c` `b`, then `l` `c` `r`. A capital
   `C`, `B` or `R` is CSS's `safe` form, for a scrolling centered pane.
-- `.gap` and padding (`.p`, `.px`...) are px. A set size includes border and padding, as Tailwind's
-  `border-box`; a fit box grows by both.
+- `.gap` and padding (`.p`, `.px`...) are px. A set size includes border and padding
+  (`border-box`); a fit box grows by both.
 - `rcSpacer() {}` grows, pushing later siblings to the far end; one on each side centers a
-  child in a row (`mx-auto` centers only in a column).
+  child in a row (`mx-auto` only in a column).
 - `flex-wrap` (a class only) wraps a row once its width is bounded: `"grow"`, `%`, px, `max-w-*` or
   a stretching parent. Its lines pack at the top, where CSS stretches them; `content-stretch` is
   refused: use `content-between` or a fit height. A `flex-wrap-reverse` row scrolling vertically
   opens on its last line, unlike CSS: `rcScrollToBottom(id)` shows the first.
-- A row's child shrinks no smaller than its content's minimum width, as in CSS: for a title to
-  truncate, give each box between the row and the text `min-w-0`. An overfull row with no `%`
-  child shrinks its widest child first, where CSS shrinks all proportionally: `shrink-0` holds one.
-  A `shrink-0` child holds an unstretched fit-width row around it at least its own width,
-  where CSS lets the child overflow: `overflow-hidden` on the row lets it shrink.
+- A row's child shrinks no smaller than its content's minimum width, as in CSS: to truncate a
+  title, give each box between the row and the text `min-w-0`. A `shrink-0` child holds an
+  unstretched fit-width row around it at least its own width, where CSS lets the child overflow:
+  `overflow-hidden` on the row lets it shrink.
 - A column's child keeps its content's height: a pane that should shrink takes `min-h-0`, or
   `overflow-y-auto` to scroll.
 - `.floating` with its `.to` set is `position: absolute`; unset, `.offset` moves the box as
@@ -63,13 +61,12 @@ static void inbox(RC_App *app, const char *const *subjects, int count, char *que
 
 Other differences from CSS:
 
-- In a row without a fixed height, a stretched `aspect-*` box with no width does not stretch to
-  the row: fix the row's height or give the box a width.
+- A stretched `aspect-*` box with no width does not fill a row without a fixed height:
+  set that width or height.
 - A `flex-1` `aspect-*` box whose height comes from its row narrows to keep the ratio, where CSS
   fills the row: drop the ratio.
-- In an overfull row, a fixed-height `aspect-*` box with a `min-w-*` shrinks as far as that minimum
-  and its height follows the ratio, where CSS keeps the height: add `shrink-0`.
-- An overfull row may push a child below its minimum width: give it `shrink-0`.
+- In an overfull row, a fixed-height `aspect-*` box with a `min-w-*` shrinks to that minimum, its
+  height following the ratio, where CSS keeps the height: add `shrink-0`.
 - Wrapping content can push a stretched `aspect-*` box past its fixed-height row: fix the content's
   height.
 - Stretched `aspect-*` boxes in `min-h-*` `max-h-*` rows keep wide content's width: fix the row's
@@ -91,11 +88,11 @@ A box's, run's or control's look lives in its `.className`: Tailwind v4 utilitie
 `.p = 0` leaves `p-4`, so write `p-0`; a ternary unsets with `RC_UNSET_VAL` or `RC_UNSET_COLOR`.
 The string must live through the frame.
 
-A token takes one responsive prefix, `sm:` to `2xl:`, mobile first, and one state prefix: `hover:`,
-`active:`, `focus:`, `focus-visible:`, `disabled:`, and a control's `checked:` and `open:`. On a
-control they read its state, label included (`hover:text-white`); a box's `focus:` needs
-`.focusable`. A state token beats one without; a class fill gets no implied hover or press shade. A
-text run has no state: color it from `rcShowsHover(id)`.
+A token takes one of `sm:` to `2xl:` (mobile first) or `pointer-coarse:`, and one state prefix:
+`hover:`, `active:`, `focus:`, `focus-visible:`, `disabled:`, and a control's `checked:` and
+`open:`. On a control they read its state, label included (`hover:text-white`); a box's `focus:`
+needs `.focusable`. A state token beats one without; a class fill gets no implied hover or press
+shade. A text run has no state: color it from `rcShowsHover(id)`.
 
 `accent-<color>` colors a control's mark: a checked box's fill, a radio's dot, a toggle's on track,
 a slider's fill. A slider's knob takes `.thumbClassName` (`size-[9px] bg-zinc-800`) and its fill
@@ -121,20 +118,22 @@ Colors are `RC_Color`: `rcColor("#1e293b")` or the palette (`RC_SLATE_800`, `RC_
 
 `RC_Style` holds the role colors and the `radius` every control rounds with; there is no `dark:`.
 Install `rcStyleDark()` (default), `rcStyleLight()` or your own with `rcSetStyle` before the frame's
-first element. To follow the system, read `rcPreferredColorScheme()` in the layout.
+first element, and give `rcWindowSetClearColor` its `background`. To follow the system, read
+`rcPreferredColorScheme()`.
 
 ## Text, fonts and images
 
 Text utilities (`text-*`, `leading-*`, `tracking-*`, `line-clamp-*`) go on the run, not its box.
-`select-*` (CSS `user-select`) goes on a run, widget or box, whose runs take it.
+`select-*` (CSS `user-select`) reaches a box's runs: an app's root says `select-none`, copyable
+text `select-text`.
 
 - `RC_AppOptions.fontSizes` and `.fontCount` load font slot i at `fontSizes[i]` from `.fontPath`,
   else the bundled face; `rcLoadFont` adds one once the window is open. `rcRegisterFont` and
   `rcFont(family, weight, size)` load and find one by family, one static .ttf or CFF .otf per
   weight. Unsized text, fields, tooltips and charts draw at slot 0's size (else 16 px): list your
   body size first.
-- `rcSetRootFontSize(16 * rcPreferredTextScale())` scales every `rem` length by the user's text
-  size; redo it on `RC_APP_EVENT_TEXT_SCALE_CHANGED`.
+- `rcSetRootFontSize(16 * rcPreferredTextScale())` scales `rem` lengths, never unsized text, by the
+  user's text size; redo it on `RC_APP_EVENT_TEXT_SCALE_CHANGED`.
 - Each face and size takes one of 16 slots; past them a new size draws soft and warns once, so
   never animate `.size`.
 - The bundled face covers Western European text; color emoji come from the system. For other
@@ -170,7 +169,7 @@ static bool save_bar(bool *autosave, bool dirty) {
 }
 ```
 
-A control returns true the frame its value changes or it is clicked. Every control takes
+A control returns true the frame its value changes or it is clicked. Such controls take
 `.disabled`; on a box it disables everything inside.
 
 - `rcClicked` makes any box with an `.id` a button.
@@ -180,9 +179,9 @@ A control returns true the frame its value changes or it is clicked. Every contr
   (rise, drag to dismiss, slide out under `.exiting`).
 - A context menu opens on right-click or long press.
 - A table fills its parent and pins its header; `rcTableRow(.id = rowId)` makes
-  a row clickable. A column's `.priority` hides it, highest first, when the parent is narrow;
-  `rcTableHiddenColumns(id)` says which. A GROW column's `.wMin = RC_VAL(160)` keeps it that wide
-  while lesser columns hide.
+  a row clickable. A column's `.priority` hides it, highest first, when the parent (`min-w-0`
+  in a row) is narrow; `rcTableHiddenColumns(id)` says which. A GROW column's
+  `.wMin = RC_VAL(160)` keeps it that wide while lesser columns hide.
 - A box's `.tooltip = "text"` shows on mouse dwell, never on touch.
 - `rcKeyPressed(RC_KEY_S) && rcModDown(RC_MOD_PRIMARY)` is Cmd+S on Apple, Ctrl+S elsewhere and
   either on the web. An Esc that closed a popup or blurred a field reads false. A non-modal panel
@@ -196,14 +195,14 @@ A control returns true the frame its value changes or it is clicked. Every contr
 ## Scrolling, lists, charts and zoom
 
 The window never scrolls: put long content in a box with `.scroll = "v"`, `"h"` or `"b"`, an `.id`
-and a bounded size. Call `rcScrollbar(id)` after the box, on phones too, and any scroll call
-(`rcScrollToBottom`, `rcScrollBy`) before it. `rcGetScrollInfo(id).userMoving` reads the user's own
-scrolling. A finger's fling outlives a scroll call; to end it, declare `.overflow = "hidden"`
-instead of `.scroll` for one frame. Under a mouse, or under every pointer once it takes a
-`.className` (`bg-*` its track, `accent-<color>` its thumb), the bar takes a 12 px band inside its
-edge: pad only for the safe area it avoids. A window scrolls 100 boxes at most, table bodies and
-open modals included; more only clip; RayClay warns once. Use `overflow-hidden` to only clip,
-`rcVirtualList` for long lists.
+and a bounded size. Call `rcScrollbar(id)` after the box, on phones too, and scroll calls before
+it: `rcScrollToBottom` and `rcScrollBy` do nothing on its first frame.
+`rcGetScrollInfo(id).userMoving` reads the user's own scrolling. A finger's fling outlives a
+scroll call; to end it, declare `.overflow = "hidden"` instead of `.scroll` for one frame. Under a
+mouse, or under every pointer once it takes a `.className` (`bg-*` its track, `accent-<color>` its
+thumb), the bar takes a 12 px band inside its edge: pad only for the safe area it avoids. A window
+scrolls 100 boxes at most, table bodies and open modals included; more only clip; RayClay warns
+once. Use `overflow-hidden` to only clip, `rcVirtualList` for long lists.
 
 `rcVirtualList(row, id, count, rowHeight)` declares only the visible rows. It sits directly in the
 scroll box it names, and every row is `rowHeight` tall with an id from its data.

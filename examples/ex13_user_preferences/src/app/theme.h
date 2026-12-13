@@ -30,9 +30,10 @@ enum { BAR_H = 40, RIBBON_W = 48, FILES_W = 240, OUTLINE_W = 216, STATUS_H = 28 
 enum { DIALOG_MAX_W = 1120, DIALOG_MAX_H = 880, DIALOG_MIN_W = 760, DIALOG_MIN_H = 540 };
 enum { DIALOG_FULL_W = 820, SPLIT_MIN_W = 600, RAIL_W = 208, RAIL_GAP = 16, RAIL_PAD = 12 };
 
-/* The title band: what its buttons and the "+N" tab chip take from the tabs, and a tab's
-   width without its close button at the narrowest it still names its note. */
-enum { BAND_CHROME_W = 280, TAB_MIN_W = 92 };
+/* The title band: what its two buttons, their padding and the "+N" tab chip take from the
+   tabs, the window controls apart, and a tab's width without its close button at the
+   narrowest it still names its note. */
+enum { BAND_OWN_W = 142, TAB_MIN_W = 92 };
 
 /* A settings row: its name and line on the left, its control on the right, down to a
    pane of ROW_STACK_W, where the control moves under the words. */
@@ -70,7 +71,7 @@ static inline RC_Color color_mix(RC_Color a, RC_Color b, float t) {
    RC_Style.radius; .borderRadius is a fixed string, so an app's box takes them as a class,
    by one of five names: a card rounds at the style's radius, and an item, what sits in a
    card, at three quarters of that, the ratio the bundled controls use; a tab rounds its top
-   corners only, at an item's size, and a task's tick box at half an item's. The dialog's
+   corners only, at an item's size, and a task's checkbox at half an item's. The dialog's
    page, a sheet, rounds its right corners only, at the panel's own: rcBeginModal's XL
    corner, 1.5 x the radius. */
 static inline const char *corner_class(float px) {
@@ -119,7 +120,7 @@ static inline void app_corners(float radius) {
     rcDefineClass("item", corner_class(radius * 0.75f));
     rcDefineClass("tab", tab_class(radius));
     rcDefineClass("sheet", sheet_class(radius));
-    rcDefineClass("tick", corner_class(radius * 0.375f));
+    rcDefineClass("task-box", corner_class(radius * 0.375f));
 }
 
 /* Whether the installed style is a dark one, whatever Base color scheme says: System

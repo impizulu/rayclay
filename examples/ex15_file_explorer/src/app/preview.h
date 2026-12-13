@@ -39,8 +39,7 @@ static inline void paper_row(const char *line, const char *end, int size, bool s
             rcBox(.align = first ? "cl" : "cr", .overflow = "hidden",
                   .wType = first ? RC_GROW : RC_PX(numberW)) {
                 rcText(cell, .font = (uint16_t)(strong ? rcFontSemibold((float)size) : 0),
-                       .color = ui.ink, .size = (uint16_t)size, .wrap = "e",
-                       .select = RC_SELECT_NONE);
+                       .color = pal.ink, .size = (uint16_t)size, .wrap = "e");
             }
             first = false;
             line  = stop + 1;
@@ -50,14 +49,15 @@ static inline void paper_row(const char *line, const char *end, int size, bool s
 
 /* A sample document's first page: real text on a sheet, cut where the sheet ends. A line holding
    tabs is a row of a table, whose head and whose total read stronger. A document's first line
-   is its title; code and plain text are set in the mono face. */
+   is its title; code and plain text are set in the mono face. The sheet is a picture of the
+   file, not text to copy, so no line or cell on it says select-text. */
 static inline void paper_sheet(AppState *st, const Node *n, float width, float height, int size) {
     bool        mono = n->kind == KIND_CODE || n->kind == KIND_TEXT;
     const char *line = n->body;
     bool        title = !mono, head = true;
 
     rcColumn(.bg = RC_WHITE, .p = (float)(width / 12.0f), .overflow = "hidden",
-             .borderRadius = "all-xs", .border = { .color = ui.paperLine, .width = 1 },
+             .borderRadius = "all-xs", .border = { .color = pal.paperLine, .width = 1 },
              .wType = RC_PX(width), .hType = RC_PX(height),
              .shadow = { .color = rcRgb(0, 0, 0, 36 / 255.0f), .y = 2.0f, .blur = 10.0f }) {
         while (*line) {
@@ -71,7 +71,7 @@ static inline void paper_sheet(AppState *st, const Node *n, float width, float h
                 bool total = line[0] == 'T' && line[1] == 'o' && line[2] == 't';
 
                 paper_row(line, end, size, head || total);
-                if (head) rule();
+                if (head) hairline();
                 head = false;
             } else {
                 RC_String text = rcStringFromCStr(line);
@@ -79,7 +79,7 @@ static inline void paper_sheet(AppState *st, const Node *n, float width, float h
                 text.length = (int)(end - line);
                 rcText(text, .font = (uint16_t)(mono ? mono_face(st)
                                                      : title ? rcFontSemibold((float)size) : 0),
-                       .color = ui.ink, .size = (uint16_t)size, .select = RC_SELECT_NONE);
+                       .color = pal.ink, .size = (uint16_t)size);
                 title = false;
             }
             line = *end ? end + 1 : end;
@@ -87,7 +87,7 @@ static inline void paper_sheet(AppState *st, const Node *n, float width, float h
     }
 }
 
-/* The art, as large as fits @p width by @p height and never stretched. */
+/* The art, as large as fits `width` by `height` and never stretched. */
 static inline void preview_art(AppState *st, int id, float width, float height) {
     const Node     *n   = node_of(st, id);
     const RC_Image *img = n->isDir ? NULL : node_image(st, id);
@@ -100,7 +100,7 @@ static inline void preview_art(AppState *st, int id, float width, float height) 
             w = height * (float)img->width / (float)img->height;
             h = height;
         }
-        rcBox(.bg = ui.well, .borderRadius = "all-sm", .wType = RC_PX(w), .hType = RC_PX(h),
+        rcBox(.bg = pal.well, .borderRadius = "all-sm", .wType = RC_PX(w), .hType = RC_PX(h),
               .shadow = { .color = rcRgb(0, 0, 0, 40 / 255.0f), .y = 1.0f, .blur = 6.0f },
               .image = img, .imageFit = RC_IMAGE_COVER) {}
     } else if (n->body) {
@@ -138,31 +138,38 @@ static inline int child_count(AppState *st, int dir) {
 static inline void fact(const char *label, const char *value) {
     rcRow(.gap = 12, .w = "grow") {
         rcBox(.wType = RC_PX(72)) {
-            rcTextC(label, .color = ui.muted, .size = TEXT_SMALL, .select = RC_SELECT_NONE);
+            rcTextC(label, .color = pal.muted, .size = TEXT_SMALL);
         }
         rcBox(.w = "grow") {
-            rcTextC(value, .color = ui.ink, .size = TEXT_SMALL, .select = RC_SELECT_NONE);
+            rcTextC(value, .color = pal.ink, .size = TEXT_SMALL);
         }
     }
 }
 
 /* The seven tag dots: a click sets the tag, another clears it. Tags live on the sample
-   drive only, as no RayClay call stores one with a real file. @p scope keeps these ids apart
+   drive only, as no RayClay call stores one with a real file. `scope` keeps these ids apart
    from the same row's under an open dialog. */
 static inline void tag_picker(AppState *st, RC_Arena *a, int id, const char *scope) {
-    Node *n = node_of(st, id);
+    Node *n      = node_of(st, id);
+    bool  finger = rcPointerIsCoarse();
     int   t;
 
-    rcRow(.gap = 6, .align = "cl", .w = "grow") {
+    rcRow(.gap = (float)(finger ? 0 : 6), .align = "cl", .w = "grow") {
         for (t = TAG_RED; t < TAG_END; t++) {
             const char *dot = rcFormat(a, "%s_tag%d", scope, t).chars;
             bool        on  = n->tag == t;
 
-            rcBox(.id = dot, .align = "cc", .borderRadius = "all-full",
-                  .border = { .color = on ? ui.ink : RC_UNSET_COLOR, .width = 2 },
-                  .wType = RC_PX(finger() ? 32 : 20), .hType = RC_PX(finger() ? 32 : 20),
+            /* The target is the outer box, HIT under a finger and narrower only where seven
+               do not fit; the chosen tag's ring is the 20 px box inside it at every size. */
+            rcBox(.id = dot, .align = "cc", .wType = finger ? RC_GROW : RC_PX(20),
+                  .hType = RC_PX(finger ? HIT : 20),
+                  .wMax = finger ? RC_VAL(HIT) : RC_UNSET_VAL,
                   .tooltip = node_of(st, st->tags[t])->name) {
-                tag_dot(t, on || rcShowsHover(dot) ? 14.0f : 12.0f, false);
+                rcBox(.align = "cc", .borderRadius = "all-full",
+                      .border = { .color = on ? pal.ink : RC_UNSET_COLOR, .width = 2 },
+                      .wType = RC_PX(20), .hType = RC_PX(20)) {
+                    tag_dot(t, on || rcShowsHover(dot) ? 14.0f : 12.0f, false);
+                }
             }
             if (rcClicked(dot)) {
                 n->tag    = on ? TAG_NONE : (int8_t)t;
@@ -210,19 +217,21 @@ static inline void preview_facts(RC_App *app, AppState *st, int id, const char *
     bool            facts   = n->modified > 0.0 || (img && img->handle) || n->parent >= 0;
     bool            tags    = !n->real && n->parent >= 0 && !in_trash(st, id);
 
-    /* With nothing under them to line up with, the name and count sit under the art's middle. */
+    /* With nothing under them to line up with, the name and count sit under the art's middle.
+       The name is the one line here a person copies: RC_SELECT_TEXT gives it back. */
     rcColumn(.gap = 2, .align = facts || tags ? "tl" : "tc", .w = "grow") {
-        rcText(shown_name(n), .font = rcFontSemibold(TEXT_TITLE), .color = ui.ink);
-        rcText(!n->isDir ? rcFormat(a, "%s  -  %s", n->kindName, size_text(a, n))
-                         : counted ? rcFormat(a, "Folder  -  %d item%s", items,
+        rcText(shown_name(n), .font = rcFontSemibold(TEXT_TITLE), .color = pal.ink,
+               .select = RC_SELECT_TEXT);
+        rcText(!n->isDir ? rcFormat(a, "%s \xc2\xb7 %s", n->kindName, size_text(a, n))
+                         : counted ? rcFormat(a, "Folder \xc2\xb7 %d item%s", items,
                                               items == 1 ? "" : "s")
                                    : rcFormat(a, "Folder"),
-               .color = ui.muted, .size = TEXT_SMALL, .select = RC_SELECT_NONE);
+               .color = pal.muted, .size = TEXT_SMALL);
     }
     if (facts) {
-        rule();
+        hairline();
         rcColumn(.gap = 6, .w = "grow") {
-            section_title("Information", ui.ink);
+            section_title("Information", pal.ink);
             if (n->modified > 0.0) fact("Modified", date_text(a, n->modified, true));
             if (n->scene >= 0) {
                 const Scene *pic = &SCENES[n->scene];
@@ -235,9 +244,9 @@ static inline void preview_facts(RC_App *app, AppState *st, int id, const char *
         }
     }
     if (tags) {
-        rule();
+        hairline();
         rcColumn(.gap = 6, .w = "grow") {
-            section_title("Tags", ui.ink);
+            section_title("Tags", pal.ink);
             tag_picker(st, a, id, scope);
         }
     }
@@ -260,10 +269,10 @@ static inline void preview_column(RC_App *app, AppState *st, int id, float paneW
             preview_facts(app, st, id, "pane");
             if (id == st->cursor && (!n->isDir || can_rename(st, id))) {
                 rcRow(.gap = 8, .w = "grow") {
-                    if (!n->isDir && rcButton("peek_open", "Quick Look", .className = button_h()))
+                    if (!n->isDir && rcButton("peek_open", "Quick Look", .className = BUTTON_H))
                         st->peek = true;
                     if (can_rename(st, id)
-                        && rcButton("peek_rename", "Rename", .className = button_h()))
+                        && rcButton("peek_rename", "Rename", .className = BUTTON_H))
                         start_rename(st, id);
                 }
             }
@@ -287,16 +296,15 @@ static inline void info_pane(RC_App *app, AppState *st) {
             rcColumn(.gap = 8, .align = "cc", .w = "grow", .hType = RC_PX(200)) {
                 rcIconFolderTile(96.0f);
                 rcText(rcFormat(a, "%d items selected", count), .font = rcFontSemibold(TEXT_TITLE),
-                       .color = ui.ink, .select = RC_SELECT_NONE);
+                       .color = pal.ink);
             }
         } else if (st->cursor < 0 && st->search[0]) {
             rcColumn(.gap = 8, .align = "cc", .w = "grow", .hType = RC_PX(200)) {
-                rcIconSearch(48.0f, ui.faint);
+                rcIconSearch(48.0f, pal.faint);
                 rcText(rcFormat(a, "%d result%s", st->rowCount, st->rowCount == 1 ? "" : "s"),
-                       .font = rcFontSemibold(TEXT_TITLE), .color = ui.ink,
-                       .select = RC_SELECT_NONE);
-                rcText(rcFormat(a, "in %s", node_of(st, search_scope(st))->name), .color = ui.muted,
-                       .size = TEXT_SMALL, .textAlign = "c", .select = RC_SELECT_NONE);
+                       .font = rcFontSemibold(TEXT_TITLE), .color = pal.ink);
+                rcText(rcFormat(a, "in %s", node_of(st, search_scope(st))->name),
+                       .color = pal.muted, .size = TEXT_SMALL, .textAlign = "c");
             }
         } else {
             rcBox(.align = "cc", .w = "grow", .hType = RC_PX(200)) {
@@ -317,13 +325,12 @@ static inline void info_dialog(RC_App *app, AppState *st) {
     if (!st->infoOpen) return;
     if (artH < 72.0f) artH = 72.0f;
     if (rcBeginModal("getinfo", &st->infoOpen)) {
-        rcColumn(.gap = 12, .wType = RC_PX(panelW)) {
+        rcColumn(.gap = 12, .wType = RC_PX(panelW), .className = "select-none") {
             rcRow(.align = "cl", .w = "grow") {
                 rcBox(.w = "grow") {
-                    rcTextL("Info", .font = rcFontSemibold(TEXT_BODY), .color = ui.muted,
-                            .select = RC_SELECT_NONE);
+                    rcTextL("Info", .font = rcFontSemibold(TEXT_BODY), .color = pal.muted);
                 }
-                if (tool_button("info_close", rcIconX, "Close", false, false))
+                if (icon_button("info_close", rcIconX, "Close", false, false))
                     st->infoOpen = false;
             }
             rcBox(.align = "cc", .w = "grow", .hType = RC_PX(artH)) {
@@ -357,17 +364,16 @@ static inline void quick_look(RC_App *app, AppState *st) {
     artH   = vp.height - 200.0f > 520.0f ? 520.0f : vp.height - 200.0f;
     if (artH < 120.0f) artH = 120.0f;
     if (rcBeginModal("quicklook", &st->peek)) {
-        rcColumn(.gap = 12, .wType = RC_PX(panelW)) {
+        rcColumn(.gap = 12, .wType = RC_PX(panelW), .className = "select-none") {
             rcRow(.gap = 8, .align = "cl", .w = "grow") {
                 file_icon(n, 16.0f, false);
                 rcBox(.overflow = "hidden", .w = "grow") {
-                    rcText(shown_name(n), .font = rcFontSemibold(TEXT_BODY), .color = ui.ink,
-                           .wrap = "e", .select = RC_SELECT_NONE);
+                    rcText(shown_name(n), .font = rcFontSemibold(TEXT_BODY), .color = pal.ink,
+                           .wrap = "e");
                 }
                 if (!n->isDir)
-                    rcTextC(size_text(rcAppArena(app), n), .color = ui.muted, .size = TEXT_SMALL,
-                            .select = RC_SELECT_NONE);
-                if (tool_button("peek_close", rcIconX, "Close", false, false))
+                    rcTextC(size_text(rcAppArena(app), n), .color = pal.muted, .size = TEXT_SMALL);
+                if (icon_button("peek_close", rcIconX, "Close", false, false))
                     st->peek = false;
             }
             if (art) {

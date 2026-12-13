@@ -11,7 +11,6 @@
 #define APP_HOTKEYS_H
 
 #include "rayclay.h"
-#include "platform/platform.h"
 
 typedef struct {
     RC_Key key;      /* RC_KEY_NONE = no hotkey */
@@ -45,7 +44,7 @@ static const CommandInfo COMMANDS[CMD_COUNT] = {
       { RC_KEY_PERIOD, true, true, false } },
     { "font_smaller", "Decrease font size", "One step down the Font size slider",
       { RC_KEY_COMMA, true, true, false } },
-    { "toggle_theme", "Switch light and dark", "Flip the base color scheme",
+    { "toggle_theme", "Switch between light and dark theme", "Flip the base color scheme",
       { RC_KEY_L, true, true, false } },
     { "toggle_readable", "Toggle readable line length", "Limit notes to the maximum width",
       { RC_KEY_NONE, false, false, false } },
@@ -84,7 +83,7 @@ static const struct {
 };
 enum { KEY_NAME_COUNT = (int)(sizeof KEY_NAMES / sizeof KEY_NAMES[0]) };
 
-static inline bool str_eq(const char *a, const char *b) {
+static inline bool same_text(const char *a, const char *b) {
     for (; *a && *a == *b; a++, b++) {}
     return *a == *b;
 }
@@ -109,10 +108,13 @@ static inline bool chord_equal(Chord a, Chord b) {
            (a.primary == b.primary && a.shift == b.shift && a.alt == b.alt);
 }
 
-/* What the row and the capture dialog print: "Ctrl + Shift + K". */
+/* What the row and the capture dialog print: "Ctrl + Shift + K", in the names this
+   system's users know (Apple's key symbols on a Mac). */
 static inline RC_String chord_text(RC_Arena *a, Chord c) {
-    return rcFormat(a, "%s%s%s%s", c.primary ? PLATFORM_PRIMARY " + " : "",
-                    c.shift ? "Shift + " : "", c.alt ? PLATFORM_ALT " + " : "", key_name(c.key));
+    return rcFormat(a, "%s%s%s%s%s%s%s", c.primary ? rcModLabel(RC_MOD_PRIMARY) : "",
+                    c.primary ? " + " : "", c.shift ? rcModLabel(RC_MOD_SHIFT) : "",
+                    c.shift ? " + " : "", c.alt ? rcModLabel(RC_MOD_ALT) : "",
+                    c.alt ? " + " : "", key_name(c.key));
 }
 
 static inline void str_add(char *dst, size_t cap, const char *src) {
@@ -139,7 +141,7 @@ static inline Chord chord_parse(const char *text) {
     if (str_starts(text, "Shift+"))   { c.shift = true;   text += 6; }
     if (str_starts(text, "Alt+"))     { c.alt = true;     text += 4; }
     for (i = 0; i < KEY_NAME_COUNT; i++)
-        if (str_eq(KEY_NAMES[i].name, text)) c.key = KEY_NAMES[i].key;
+        if (same_text(KEY_NAMES[i].name, text)) c.key = KEY_NAMES[i].key;
     return c;
 }
 
@@ -164,12 +166,21 @@ static inline Chord chord_pressed(void) {
 }
 
 /* Why this chord cannot be a hotkey, or NULL. A bare key would fire while typing, and a
-   text field and the window's zoom own a few chords of their own. */
+   text field and the window's zoom own a few chords of their own. The dialog keeps the
+   answer across frames, so the one that names the modifiers is built once, not per frame. */
 static inline const char *chord_refusal(Chord c) {
-    bool function = c.key >= RC_KEY_F1 && c.key <= RC_KEY_F24;
+    static char plain[80];
+    bool        function = c.key >= RC_KEY_F1 && c.key <= RC_KEY_F24;
 
+    if (!plain[0]) {
+        str_add(plain, sizeof plain, "Add ");
+        str_add(plain, sizeof plain, rcModLabel(RC_MOD_PRIMARY));
+        str_add(plain, sizeof plain, " or ");
+        str_add(plain, sizeof plain, rcModLabel(RC_MOD_ALT));
+        str_add(plain, sizeof plain, ": a plain key would fire while typing.");
+    }
     if (!c.primary && !c.alt && !function)
-        return "Add " PLATFORM_PRIMARY " or " PLATFORM_ALT ": a plain key would fire while typing.";
+        return plain;
     if (c.primary && !c.shift && !c.alt) {
         if (c.key == RC_KEY_EQUAL || c.key == RC_KEY_MINUS || c.key == RC_KEY_0)
             return "The window keeps this one for its zoom.";

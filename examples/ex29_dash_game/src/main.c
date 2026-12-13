@@ -12,8 +12,9 @@
 
     Run it from the repository root or from its own folder: the display face is read
     from examples/assets/fonts/. Launched elsewhere it draws in the bundled face.
-    Build and run the rayclay_ex29_dash_game target. RAYCLAY_MAX_FRAMES=N draws N
-    frames and exits.
+    RAYCLAY_MAX_FRAMES=N draws N frames and exits.
+
+    Build target: rayclay_ex29_dash_game
 */
 #include "app/platformer_app.h"
 
@@ -149,7 +150,7 @@ int main(void) {
         .updateCallback      = demo_update,
         .layoutCallback      = demo_layout,
         .userData            = &state,
-        .titlebar            = { .height = PL_TOPBAR_H }, /* the topbar IS the titlebar */
+        .titlebar            = { .height = PL_TOPBAR_H }, /* the band titlebar() draws */
         .minWidth            = 360,       /* the smallest window the layout is drawn for */
         .minHeight           = 400,
         /* It starts drawing every frame for the demo behind the title screen.

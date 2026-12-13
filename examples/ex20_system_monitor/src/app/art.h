@@ -16,9 +16,9 @@ enum { AURORA_W = 96, AURORA_H = 60, HEAT_W = 120, HEAT_CORE_H = 32,
    Positions are fractions of the picture; radii are of its height. */
 static inline void aurora_paint(RC_Image *out) {
     static const struct { float x, y, radius, r, g, b; } GLOW[] = {
-        { 0.10f, 0.00f, 0.95f,  78.0f,  60.0f, 205.0f },   /* indigo, from the top left */
+        { 0.10f, 0.00f, 0.95f,  40.0f,  78.0f, 170.0f },   /* blue, from the top left   */
         { 0.86f, 0.22f, 0.85f,   8.0f, 128.0f, 142.0f },   /* teal, on the right        */
-        { 0.42f, 1.10f, 0.85f, 104.0f,  36.0f, 150.0f },   /* violet, at the foot       */
+        { 0.42f, 1.10f, 0.85f,   6.0f,  80.0f,  96.0f },   /* deep teal, at the foot    */
     };
     static uint8_t px[AURORA_W * AURORA_H * 4];
     int x, y, g;
